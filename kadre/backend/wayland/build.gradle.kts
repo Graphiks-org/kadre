@@ -52,6 +52,9 @@ tasks.named<Test>("jvmTest") {
     filter.excludeTestsMatching(
         "org.graphiks.kadre.internal.wayland.WaylandStressLinuxTest",
     )
+    filter.excludeTestsMatching(
+        "org.graphiks.kadre.internal.wayland.WaylandExperimentalDomainsUnsupportedTest",
+    )
 }
 
 val onLinux = System.getProperty("os.name", "").contains("Linux", ignoreCase = true)
@@ -74,6 +77,9 @@ val waylandNativeTests = tasks.register<Test>("waylandNativeTests") {
     )
     filter.includeTestsMatching(
         "org.graphiks.kadre.internal.wayland.WaylandMetricsLinuxTest",
+    )
+    filter.includeTestsMatching(
+        "org.graphiks.kadre.internal.wayland.WaylandExperimentalDomainsUnsupportedTest",
     )
     testLogging {
         events("failed")
