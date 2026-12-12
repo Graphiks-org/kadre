@@ -4,7 +4,7 @@ plugins {
     id("com.vanniktech.maven.publish")
 }
 
-group = "org.graphiks"
+group = "org.graphiks.kadre"
 version = (project.findProperty("releaseVersion") as? String)
     ?.trim()
     ?.takeIf { it.isNotBlank() }

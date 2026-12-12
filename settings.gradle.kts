@@ -42,11 +42,11 @@ val releaseVersion = providers.gradleProperty("releaseVersion")
     .takeIf { it.isNotBlank() }
     ?: "1.0.0-SNAPSHOT"
 
-class ProjectIdentityAction(private val releaseVersion: String) : Action<Project> {
-    override fun execute(project: Project) {
-        project.group = "org.graphiks.kadre"
-        project.version = releaseVersion
-    }
-}
-
-gradle.afterProject(ProjectIdentityAction(releaseVersion))
+// Le groupe par défaut est posé avant l'évaluation : un module peut le fixer dans son
+// script de build (runtime et backends internes, drivers de contrat).
+gradle.beforeProject(
+    Action<Project> {
+        group = "org.graphiks.kadre"
+        version = releaseVersion
+    },
+)
