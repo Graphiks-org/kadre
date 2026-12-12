@@ -39,6 +39,15 @@ kotlin {
     }
 }
 
+// Le marquage expérimental se vérifie sur les sources (le dump ABI ne montre pas
+// les annotations) : le test lit la racine des sources communes.
+tasks.named<Test>("jvmTest") {
+    systemProperty(
+        "kadre.foundation.sourceRoot",
+        layout.projectDirectory.dir("src/commonMain/kotlin/org/graphiks/kadre").asFile.absolutePath,
+    )
+}
+
 publishing {
     repositories {
         maven {
