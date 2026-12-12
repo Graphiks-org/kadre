@@ -40,6 +40,9 @@ val contractPublications = tasks.register("publishContractArtifacts") {
     dependsOn(":kadre:foundation:publishAllPublicationsToContractTestRepository")
     dependsOn(":kadre:runtime:publishAllPublicationsToContractTestRepository")
     dependsOn(":kadre:platform:desktop:publishAllPublicationsToContractTestRepository")
+    dependsOn(":kadre:backend:appkit:publishAllPublicationsToContractTestRepository")
+    dependsOn(":kadre:backend:wayland:publishAllPublicationsToContractTestRepository")
+    dependsOn(":kadre:backend:win32:publishAllPublicationsToContractTestRepository")
 }
 
 tasks.register<GradleBuild>("validateKotlinConsumer") {

@@ -12,11 +12,13 @@ permissions:
   contents: read
 
 jobs:
-  # Étage A — cœur : tests portables JVM, ABI, registre, consumers. Sans display.
+  # Étage A — cœur : tests portables JVM, ABI, consumers, portabilité Win32. Sans display.
   core:
     name: Core (JVM)
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout Code
@@ -35,6 +37,9 @@ jobs:
       - name: Check the core
         run: ./gradlew :kadre:check --no-daemon --stacktrace
 
+      - name: Check Win32 off-Windows portability
+        run: ./gradlew :kadre:backend:win32:jvmTest --tests "org.graphiks.kadre.internal.win32.Win32PortabilityContractTest" --no-daemon --stacktrace
+
   # Étage B — cibles : tests de chaque cible, simulateur iOS compris.
   # Une PR hors master reste sur le parcours rapide (étage A seul).
   targets:
@@ -42,6 +47,8 @@ jobs:
     if: github.base_ref == 'master' || github.ref == 'refs/heads/master'
     runs-on: macos-26
     timeout-minutes: 20
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout Code
@@ -59,3 +66,127 @@ jobs:
 
       - name: Run the tests of every target
         run: ./gradlew allTests --no-daemon --stacktrace
+
+  # Étage C — frontière desktop : un job par backend, sur le vrai système.
+  appkit:
+    name: Backend AppKit (macOS)
+    if: github.base_ref == 'master' || github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+          cache: 'gradle'
+
+      - name: Grant Execute Permissions
+        run: chmod +x gradlew scripts/run-backend-tests.sh scripts/lib/process-watchdog.sh
+
+      - name: Run AppKit backend tests
+        run: scripts/run-backend-tests.sh appkit 900 :kadre:backend:appkit:appKitNativeTests
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appkit-failure-diagnostics
+          if-no-files-found: ignore
+          path: |
+            **/build/test-results
+            **/build/reports
+            build/ci-diagnostics
+
+  win32:
+    name: Backend Win32 (Windows)
+    if: github.base_ref == 'master' || github.ref == 'refs/heads/master'
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+          cache: 'gradle'
+
+      - name: Grant Execute Permissions
+        run: chmod +x gradlew scripts/run-backend-tests.sh scripts/lib/process-watchdog.sh
+
+      - name: Run Win32 backend tests
+        run: scripts/run-backend-tests.sh win32 900 :kadre:backend:win32:win32ContractTests
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: win32-failure-diagnostics
+          if-no-files-found: ignore
+          path: |
+            **/build/test-results
+            **/build/reports
+            build/ci-diagnostics
+
+  wayland:
+    name: Backend Wayland (Linux)
+    if: github.base_ref == 'master' || github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install sway compositor
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends sway
+          sway --version
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '25'
+          cache: 'gradle'
+
+      - name: Grant Execute Permissions
+        run: chmod +x gradlew scripts/run-backend-tests.sh scripts/ci-wayland-runtime.sh scripts/lib/process-watchdog.sh
+
+      - name: Run Wayland backend tests
+        run: |
+          scripts/ci-wayland-runtime.sh version
+          scripts/ci-wayland-runtime.sh start
+          trap 'scripts/ci-wayland-runtime.sh stop || true' EXIT
+          source build/wayland/weston.env
+          scripts/run-backend-tests.sh wayland 900 :kadre:backend:wayland:waylandContractTests
+
+      - name: Upload diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wayland-failure-diagnostics
+          if-no-files-found: ignore
+          path: |
+            **/build/test-results
+            **/build/reports
+            build/ci-diagnostics
+            build/wayland

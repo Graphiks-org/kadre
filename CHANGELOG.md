@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Maven coordinates move to `org.graphiks.kadre`.
 
 ### Added
+- Desktop backends for AppKit, Win32 and Wayland, tested on macOS, Windows and Linux.
 - Build skeleton for the desktop core modules on KFFI 0.1.0.
 - Foundation and runtime core of the desktop windowing library, with the experimental API marked.
 - `kadre` Kotlin Multiplatform library foundation targeting JVM, Android, iOS
