@@ -1,0 +1,63 @@
+public final class org/graphiks/kadre/platform/desktop/DesktopBackend : java/lang/Enum {
+	public static final field AppKit Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static final field Auto Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static final field Wayland Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static final field Win32 Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static final field X11 Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+	public static fun values ()[Lorg/graphiks/kadre/platform/desktop/DesktopBackend;
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopHostKt {
+	public static final fun runKadreApplication (Lorg/graphiks/kadre/application/KadreApplicationFactory;Lorg/graphiks/kadre/platform/desktop/DesktopBackend;Lorg/graphiks/kadre/application/KadreRunOptions;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static final fun runKadreApplication (Lorg/graphiks/kadre/application/KadreRunOptions;Lorg/graphiks/kadre/platform/desktop/DesktopBackend;Lorg/graphiks/kadre/application/KadreApplication;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public static synthetic fun runKadreApplication$default (Lorg/graphiks/kadre/application/KadreApplicationFactory;Lorg/graphiks/kadre/platform/desktop/DesktopBackend;Lorg/graphiks/kadre/application/KadreRunOptions;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+	public static synthetic fun runKadreApplication$default (Lorg/graphiks/kadre/application/KadreRunOptions;Lorg/graphiks/kadre/platform/desktop/DesktopBackend;Lorg/graphiks/kadre/application/KadreApplication;Lkotlin/coroutines/Continuation;ILjava/lang/Object;)Ljava/lang/Object;
+}
+
+public abstract interface class org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle {
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle$AppKit : org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle {
+	public final fun component1-s-VKNKU ()J
+	public final fun component2-s-VKNKU ()J
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNsViewAddress-s-VKNKU ()J
+	public final fun getNsWindowAddress-s-VKNKU ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle$Wayland : org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle {
+	public final fun component1-s-VKNKU ()J
+	public final fun component2-s-VKNKU ()J
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplayAddress-s-VKNKU ()J
+	public final fun getSurfaceAddress-s-VKNKU ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle$Win32 : org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle {
+	public final fun component1-s-VKNKU ()J
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHwnd-s-VKNKU ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle$X11 : org/graphiks/kadre/platform/desktop/DesktopNativeWindowHandle {
+	public final fun component1-s-VKNKU ()J
+	public final fun component2-s-VKNKU ()J
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplayAddress-s-VKNKU ()J
+	public final fun getWindow-s-VKNKU ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/platform/desktop/DesktopWindowHandleKt {
+	public static final fun withDesktopHandle (Lorg/graphiks/kadre/window/Window;Lkotlin/jvm/functions/Function1;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
