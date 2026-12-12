@@ -61,6 +61,9 @@ if (System.getProperty("os.name", "").let { name ->
         filter.excludeTestsMatching(
             "org.graphiks.kadre.internal.appkit.KffiAppKitStandaloneActivationMacOsTest",
         )
+        filter.excludeTestsMatching(
+            "org.graphiks.kadre.internal.appkit.AppKitExperimentalDomainsUnsupportedTest",
+        )
         forkEvery = 1
     }
     val appKitStandaloneLoopTest = tasks.register<Test>("appKitStandaloneLoopTest") {
@@ -78,6 +81,9 @@ if (System.getProperty("os.name", "").let { name ->
         )
         filter.includeTestsMatching(
             "org.graphiks.kadre.internal.appkit.KffiAppKitStandaloneActivationMacOsTest",
+        )
+        filter.includeTestsMatching(
+            "org.graphiks.kadre.internal.appkit.AppKitExperimentalDomainsUnsupportedTest",
         )
         forkEvery = 1
         reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/appKitStandaloneLoopTest"))
