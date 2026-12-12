@@ -53,6 +53,7 @@ tasks.named<Test>("jvmTest") {
     // tâche de test, isolée des autres suites du module.
     filter.excludeTestsMatching("org.graphiks.kadre.internal.win32.Win32StressNativeContractTest")
     filter.excludeTestsMatching("org.graphiks.kadre.internal.win32.Win32ClassloaderReuseTest")
+    filter.excludeTestsMatching("org.graphiks.kadre.internal.win32.Win32ExperimentalDomainsUnsupportedTest")
 }
 
 val onWindows = System.getProperty("os.name", "").contains("Windows", ignoreCase = true)
@@ -94,6 +95,7 @@ val win32NativeTests = tasks.register<Test>("win32NativeTests") {
         "org.graphiks.kadre.internal.win32.Win32SurfaceNativeContractTest",
     )
     filter.includeTestsMatching("org.graphiks.kadre.internal.win32.Win32StressNativeContractTest")
+    filter.includeTestsMatching("org.graphiks.kadre.internal.win32.Win32ExperimentalDomainsUnsupportedTest")
     forkEvery = 1
     reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/win32NativeTests"))
 }
