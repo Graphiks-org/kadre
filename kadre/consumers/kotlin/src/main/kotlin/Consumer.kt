@@ -1,3 +1,5 @@
+import org.graphiks.kadre.application.KadreApplication
+import org.graphiks.kadre.application.KadreRunOptions
 import org.graphiks.kadre.application.SessionOutcome
 import org.graphiks.kadre.diagnostics.KadreFailure
 import org.graphiks.kadre.diagnostics.KadreResourceKind
@@ -6,6 +8,7 @@ import org.graphiks.kadre.diagnostics.flatMap
 import org.graphiks.kadre.diagnostics.map
 import org.graphiks.kadre.policy.KadrePolicies
 import org.graphiks.kadre.policy.KadrePolicy
+import org.graphiks.kadre.runKadreApplication
 
 public object Consumer {
     public fun policyCopies(): List<KadrePolicy> = listOf(
@@ -26,6 +29,12 @@ public object Consumer {
             }
 
     public fun rawInputResource(): KadreResourceKind = KadreResourceKind.RawInputAccess
+
+    public fun runnersCompile(): List<Any> {
+        val runner: suspend (KadreRunOptions, KadreApplication) -> KadreResult<SessionOutcome> =
+            ::runKadreApplication
+        return listOf(runner)
+    }
 
     public fun describe(outcome: SessionOutcome): String = when (outcome) {
         SessionOutcome.Completed -> "completed"
