@@ -60,6 +60,14 @@ kotlin {
     }
 }
 
+// Le test structurel qui prouve l'absence des managers expérimentaux lit les classes compilées.
+tasks.named<Test>("jvmTest") {
+    systemProperty(
+        "kadre.runtime.classesDir",
+        layout.buildDirectory.dir("classes/kotlin/jvm/main/org/graphiks/kadre/internal/runtime").get().asFile.absolutePath,
+    )
+}
+
 tasks.withType<BaseKotlinCompile>().configureEach {
     if (name.endsWith("Jvm")) {
         dependsOn(foundationJvmJar)
