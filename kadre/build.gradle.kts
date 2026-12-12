@@ -7,8 +7,23 @@ plugins {
 
 kotlin {
     sourceSets {
+        commonMain.dependencies {
+            api(project(":kadre:foundation"))
+        }
+        jvmMain.dependencies {
+            api(project(":kadre:platform:desktop"))
+        }
         commonTest.dependencies {
             implementation(kotlin("test"))
+        }
+    }
+}
+
+publishing {
+    repositories {
+        maven {
+            name = "contractTest"
+            url = rootProject.layout.buildDirectory.dir("kadre-contract-repository").get().asFile.toURI()
         }
     }
 }

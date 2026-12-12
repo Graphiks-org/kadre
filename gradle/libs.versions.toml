@@ -3,6 +3,17 @@ kotlin = "2.4.10"
 agp = "9.0.0"
 dokka = "2.2.0"
 maven-publish = "0.36.0"
+coroutines = "1.10.1"
+kffi = "0.1.0"
+
+[libraries]
+kotlinx-coroutines-core = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-core", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+kffi-objc = { module = "org.graphiks.kffi:objc", version.ref = "kffi" }
+kffi-win32 = { module = "org.graphiks.kffi:win32", version.ref = "kffi" }
+kffi-win32-test-support = { module = "org.graphiks.kffi:win32-jvm", version.ref = "kffi" }
+kffi-wayland = { module = "org.graphiks.kffi:wayland", version.ref = "kffi" }
+kffi-posix = { module = "org.graphiks.kffi:posix", version.ref = "kffi" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }

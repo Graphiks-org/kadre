@@ -16,8 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced starter-oriented project documentation with `kadre` library guidance.
 - Reframed the published site and support content around the `:kadre` module and
   `org.graphiks:kadre` coordinates.
+- Maven coordinates move to `org.graphiks.kadre`.
 
 ### Added
+- Build skeleton for the desktop core modules on KFFI 0.1.0.
 - `kadre` Kotlin Multiplatform library foundation targeting JVM, Android, iOS
   arm64, and iOS Simulator arm64
 - Contributor-facing MkDocs and Dokka documentation for the library foundation

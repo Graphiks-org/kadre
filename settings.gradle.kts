@@ -25,6 +25,15 @@ dependencyResolutionManagement {
 
 rootProject.name = "kadre-root"
 include(":kadre")
+include(":kadre:foundation")
+include(":kadre:runtime")
+include(":kadre:platform:desktop")
+include(":kadre:backend:appkit")
+include(":kadre:backend:wayland")
+include(":kadre:backend:win32")
+include(":kadre:contracts:validator")
+include(":kadre:contracts:driver:wayland")
+include(":kadre:contracts:driver:win32")
 include(":docs")
 
 val releaseVersion = providers.gradleProperty("releaseVersion")
@@ -35,7 +44,7 @@ val releaseVersion = providers.gradleProperty("releaseVersion")
 
 class ProjectIdentityAction(private val releaseVersion: String) : Action<Project> {
     override fun execute(project: Project) {
-        project.group = "org.graphiks"
+        project.group = "org.graphiks.kadre"
         project.version = releaseVersion
     }
 }
