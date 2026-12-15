@@ -16,6 +16,8 @@ import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.kCGFloatingWindowLevel
+import org.graphiks.kffi.objc.kCGNormalWindowLevel
 import org.graphiks.kffi.objc.managed.allocate
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kadre.CursorControl
@@ -244,8 +246,8 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
 
     override var level: WindowLevel
         get() = when (native.level()) {
-            ALWAYS_ON_TOP_LEVEL -> WindowLevel.ALWAYS_ON_TOP
-            ALWAYS_ON_BOTTOM_LEVEL -> WindowLevel.ALWAYS_ON_BOTTOM
+            FLOATING_LEVEL -> WindowLevel.ALWAYS_ON_TOP
+            BELOW_NORMAL_LEVEL -> WindowLevel.ALWAYS_ON_BOTTOM
             else -> WindowLevel.NORMAL
         }
         set(value) {
@@ -297,16 +299,19 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
 
     private fun nativeLevelOf(level: WindowLevel): Long = when (level) {
         WindowLevel.NORMAL -> NORMAL_LEVEL
-        WindowLevel.ALWAYS_ON_TOP -> ALWAYS_ON_TOP_LEVEL
-        WindowLevel.ALWAYS_ON_BOTTOM -> ALWAYS_ON_BOTTOM_LEVEL
+        WindowLevel.ALWAYS_ON_TOP -> FLOATING_LEVEL
+        WindowLevel.ALWAYS_ON_BOTTOM -> BELOW_NORMAL_LEVEL
     }
 
     private companion object {
         const val UNBOUNDED: Double = 100_000.0
 
-        /** `NSNormalWindowLevel`, `NSFloatingWindowLevel` and one below normal for stacking behind. */
-        const val NORMAL_LEVEL: Long = 0L
-        const val ALWAYS_ON_TOP_LEVEL: Long = 3L
-        const val ALWAYS_ON_BOTTOM_LEVEL: Long = -1L
+        // AppKit names its levels after these two: `NSNormalWindowLevel` and `NSFloatingWindowLevel`
+        // are `static const` copies of the Core Graphics macros, so the macros are the definition.
+        val NORMAL_LEVEL: Long = kCGNormalWindowLevel().toLong()
+        val FLOATING_LEVEL: Long = kCGFloatingWindowLevel().toLong()
+
+        /** AppKit has no named level below normal; stacking behind is one below it. */
+        val BELOW_NORMAL_LEVEL: Long = NORMAL_LEVEL - 1
     }
 }
