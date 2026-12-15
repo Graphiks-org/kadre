@@ -1,0 +1,1554 @@
+// Klib ABI Dump
+// Targets: [iosArm64, iosSimulatorArm64]
+// Rendering settings:
+// - Signature version: 2
+// - Show manifest properties: true
+// - Show declarations: true
+
+// Library unique name: <org.graphiks:kadre>
+final enum class org.graphiks.kadre/Backend : kotlin/Enum<org.graphiks.kadre/Backend> { // org.graphiks.kadre/Backend|null[0]
+    enum entry ANDROID // org.graphiks.kadre/Backend.ANDROID|null[0]
+    enum entry APPKIT // org.graphiks.kadre/Backend.APPKIT|null[0]
+    enum entry AUTO // org.graphiks.kadre/Backend.AUTO|null[0]
+    enum entry HEADLESS // org.graphiks.kadre/Backend.HEADLESS|null[0]
+    enum entry IOS // org.graphiks.kadre/Backend.IOS|null[0]
+    enum entry WAYLAND // org.graphiks.kadre/Backend.WAYLAND|null[0]
+    enum entry WIN32 // org.graphiks.kadre/Backend.WIN32|null[0]
+    enum entry X11 // org.graphiks.kadre/Backend.X11|null[0]
+
+    final val entries // org.graphiks.kadre/Backend.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/Backend> // org.graphiks.kadre/Backend.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/Backend // org.graphiks.kadre/Backend.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/Backend> // org.graphiks.kadre/Backend.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/ButtonState : kotlin/Enum<org.graphiks.kadre/ButtonState> { // org.graphiks.kadre/ButtonState|null[0]
+    enum entry PRESSED // org.graphiks.kadre/ButtonState.PRESSED|null[0]
+    enum entry RELEASED // org.graphiks.kadre/ButtonState.RELEASED|null[0]
+
+    final val entries // org.graphiks.kadre/ButtonState.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/ButtonState> // org.graphiks.kadre/ButtonState.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/ButtonState // org.graphiks.kadre/ButtonState.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/ButtonState> // org.graphiks.kadre/ButtonState.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/Capability : kotlin/Enum<org.graphiks.kadre/Capability> { // org.graphiks.kadre/Capability|null[0]
+    enum entry CURSOR_ICON // org.graphiks.kadre/Capability.CURSOR_ICON|null[0]
+    enum entry CURSOR_POSITION // org.graphiks.kadre/Capability.CURSOR_POSITION|null[0]
+    enum entry DECORATIONS // org.graphiks.kadre/Capability.DECORATIONS|null[0]
+    enum entry DISPLAY_TOPOLOGY // org.graphiks.kadre/Capability.DISPLAY_TOPOLOGY|null[0]
+    enum entry EXCLUSIVE_FULLSCREEN // org.graphiks.kadre/Capability.EXCLUSIVE_FULLSCREEN|null[0]
+    enum entry EXTERNAL_SURFACE // org.graphiks.kadre/Capability.EXTERNAL_SURFACE|null[0]
+    enum entry GAMEPAD // org.graphiks.kadre/Capability.GAMEPAD|null[0]
+    enum entry POINTER_LOCK // org.graphiks.kadre/Capability.POINTER_LOCK|null[0]
+    enum entry TOUCH // org.graphiks.kadre/Capability.TOUCH|null[0]
+    enum entry WINDOW_CHROME // org.graphiks.kadre/Capability.WINDOW_CHROME|null[0]
+    enum entry WINDOW_POSITION // org.graphiks.kadre/Capability.WINDOW_POSITION|null[0]
+
+    final val entries // org.graphiks.kadre/Capability.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/Capability> // org.graphiks.kadre/Capability.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/Capability // org.graphiks.kadre/Capability.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/Capability> // org.graphiks.kadre/Capability.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/CursorIcon : kotlin/Enum<org.graphiks.kadre/CursorIcon> { // org.graphiks.kadre/CursorIcon|null[0]
+    enum entry CROSSHAIR // org.graphiks.kadre/CursorIcon.CROSSHAIR|null[0]
+    enum entry DEFAULT // org.graphiks.kadre/CursorIcon.DEFAULT|null[0]
+    enum entry HELP // org.graphiks.kadre/CursorIcon.HELP|null[0]
+    enum entry MOVE // org.graphiks.kadre/CursorIcon.MOVE|null[0]
+    enum entry NONE // org.graphiks.kadre/CursorIcon.NONE|null[0]
+    enum entry NOT_ALLOWED // org.graphiks.kadre/CursorIcon.NOT_ALLOWED|null[0]
+    enum entry POINTER // org.graphiks.kadre/CursorIcon.POINTER|null[0]
+    enum entry RESIZE_DIAGONAL_NESW // org.graphiks.kadre/CursorIcon.RESIZE_DIAGONAL_NESW|null[0]
+    enum entry RESIZE_DIAGONAL_NWSE // org.graphiks.kadre/CursorIcon.RESIZE_DIAGONAL_NWSE|null[0]
+    enum entry RESIZE_HORIZONTAL // org.graphiks.kadre/CursorIcon.RESIZE_HORIZONTAL|null[0]
+    enum entry RESIZE_VERTICAL // org.graphiks.kadre/CursorIcon.RESIZE_VERTICAL|null[0]
+    enum entry TEXT // org.graphiks.kadre/CursorIcon.TEXT|null[0]
+    enum entry WAIT // org.graphiks.kadre/CursorIcon.WAIT|null[0]
+
+    final val entries // org.graphiks.kadre/CursorIcon.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/CursorIcon> // org.graphiks.kadre/CursorIcon.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/CursorIcon // org.graphiks.kadre/CursorIcon.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/CursorIcon> // org.graphiks.kadre/CursorIcon.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/GamepadAxis : kotlin/Enum<org.graphiks.kadre/GamepadAxis> { // org.graphiks.kadre/GamepadAxis|null[0]
+    enum entry LEFT_STICK_X // org.graphiks.kadre/GamepadAxis.LEFT_STICK_X|null[0]
+    enum entry LEFT_STICK_Y // org.graphiks.kadre/GamepadAxis.LEFT_STICK_Y|null[0]
+    enum entry LEFT_TRIGGER // org.graphiks.kadre/GamepadAxis.LEFT_TRIGGER|null[0]
+    enum entry RIGHT_STICK_X // org.graphiks.kadre/GamepadAxis.RIGHT_STICK_X|null[0]
+    enum entry RIGHT_STICK_Y // org.graphiks.kadre/GamepadAxis.RIGHT_STICK_Y|null[0]
+    enum entry RIGHT_TRIGGER // org.graphiks.kadre/GamepadAxis.RIGHT_TRIGGER|null[0]
+
+    final val entries // org.graphiks.kadre/GamepadAxis.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/GamepadAxis> // org.graphiks.kadre/GamepadAxis.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/GamepadAxis // org.graphiks.kadre/GamepadAxis.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/GamepadAxis> // org.graphiks.kadre/GamepadAxis.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/GamepadButton : kotlin/Enum<org.graphiks.kadre/GamepadButton> { // org.graphiks.kadre/GamepadButton|null[0]
+    enum entry DPAD_DOWN // org.graphiks.kadre/GamepadButton.DPAD_DOWN|null[0]
+    enum entry DPAD_LEFT // org.graphiks.kadre/GamepadButton.DPAD_LEFT|null[0]
+    enum entry DPAD_RIGHT // org.graphiks.kadre/GamepadButton.DPAD_RIGHT|null[0]
+    enum entry DPAD_UP // org.graphiks.kadre/GamepadButton.DPAD_UP|null[0]
+    enum entry EAST // org.graphiks.kadre/GamepadButton.EAST|null[0]
+    enum entry HOME // org.graphiks.kadre/GamepadButton.HOME|null[0]
+    enum entry LEFT_BUMPER // org.graphiks.kadre/GamepadButton.LEFT_BUMPER|null[0]
+    enum entry LEFT_STICK // org.graphiks.kadre/GamepadButton.LEFT_STICK|null[0]
+    enum entry LEFT_TRIGGER // org.graphiks.kadre/GamepadButton.LEFT_TRIGGER|null[0]
+    enum entry NORTH // org.graphiks.kadre/GamepadButton.NORTH|null[0]
+    enum entry RIGHT_BUMPER // org.graphiks.kadre/GamepadButton.RIGHT_BUMPER|null[0]
+    enum entry RIGHT_STICK // org.graphiks.kadre/GamepadButton.RIGHT_STICK|null[0]
+    enum entry RIGHT_TRIGGER // org.graphiks.kadre/GamepadButton.RIGHT_TRIGGER|null[0]
+    enum entry SELECT // org.graphiks.kadre/GamepadButton.SELECT|null[0]
+    enum entry SOUTH // org.graphiks.kadre/GamepadButton.SOUTH|null[0]
+    enum entry START // org.graphiks.kadre/GamepadButton.START|null[0]
+    enum entry WEST // org.graphiks.kadre/GamepadButton.WEST|null[0]
+
+    final val entries // org.graphiks.kadre/GamepadButton.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/GamepadButton> // org.graphiks.kadre/GamepadButton.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/GamepadButton // org.graphiks.kadre/GamepadButton.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/GamepadButton> // org.graphiks.kadre/GamepadButton.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/MouseButton : kotlin/Enum<org.graphiks.kadre/MouseButton> { // org.graphiks.kadre/MouseButton|null[0]
+    enum entry BACK // org.graphiks.kadre/MouseButton.BACK|null[0]
+    enum entry FORWARD // org.graphiks.kadre/MouseButton.FORWARD|null[0]
+    enum entry LEFT // org.graphiks.kadre/MouseButton.LEFT|null[0]
+    enum entry MIDDLE // org.graphiks.kadre/MouseButton.MIDDLE|null[0]
+    enum entry OTHER // org.graphiks.kadre/MouseButton.OTHER|null[0]
+    enum entry RIGHT // org.graphiks.kadre/MouseButton.RIGHT|null[0]
+
+    final val entries // org.graphiks.kadre/MouseButton.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/MouseButton> // org.graphiks.kadre/MouseButton.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/MouseButton // org.graphiks.kadre/MouseButton.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/MouseButton> // org.graphiks.kadre/MouseButton.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/NamedKey : kotlin/Enum<org.graphiks.kadre/NamedKey> { // org.graphiks.kadre/NamedKey|null[0]
+    enum entry ARROW_DOWN // org.graphiks.kadre/NamedKey.ARROW_DOWN|null[0]
+    enum entry ARROW_LEFT // org.graphiks.kadre/NamedKey.ARROW_LEFT|null[0]
+    enum entry ARROW_RIGHT // org.graphiks.kadre/NamedKey.ARROW_RIGHT|null[0]
+    enum entry ARROW_UP // org.graphiks.kadre/NamedKey.ARROW_UP|null[0]
+    enum entry BACKSPACE // org.graphiks.kadre/NamedKey.BACKSPACE|null[0]
+    enum entry DELETE // org.graphiks.kadre/NamedKey.DELETE|null[0]
+    enum entry END // org.graphiks.kadre/NamedKey.END|null[0]
+    enum entry ENTER // org.graphiks.kadre/NamedKey.ENTER|null[0]
+    enum entry ESCAPE // org.graphiks.kadre/NamedKey.ESCAPE|null[0]
+    enum entry F1 // org.graphiks.kadre/NamedKey.F1|null[0]
+    enum entry F10 // org.graphiks.kadre/NamedKey.F10|null[0]
+    enum entry F11 // org.graphiks.kadre/NamedKey.F11|null[0]
+    enum entry F12 // org.graphiks.kadre/NamedKey.F12|null[0]
+    enum entry F2 // org.graphiks.kadre/NamedKey.F2|null[0]
+    enum entry F3 // org.graphiks.kadre/NamedKey.F3|null[0]
+    enum entry F4 // org.graphiks.kadre/NamedKey.F4|null[0]
+    enum entry F5 // org.graphiks.kadre/NamedKey.F5|null[0]
+    enum entry F6 // org.graphiks.kadre/NamedKey.F6|null[0]
+    enum entry F7 // org.graphiks.kadre/NamedKey.F7|null[0]
+    enum entry F8 // org.graphiks.kadre/NamedKey.F8|null[0]
+    enum entry F9 // org.graphiks.kadre/NamedKey.F9|null[0]
+    enum entry HOME // org.graphiks.kadre/NamedKey.HOME|null[0]
+    enum entry INSERT // org.graphiks.kadre/NamedKey.INSERT|null[0]
+    enum entry PAGE_DOWN // org.graphiks.kadre/NamedKey.PAGE_DOWN|null[0]
+    enum entry PAGE_UP // org.graphiks.kadre/NamedKey.PAGE_UP|null[0]
+    enum entry SPACE // org.graphiks.kadre/NamedKey.SPACE|null[0]
+    enum entry TAB // org.graphiks.kadre/NamedKey.TAB|null[0]
+
+    final val entries // org.graphiks.kadre/NamedKey.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/NamedKey> // org.graphiks.kadre/NamedKey.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/NamedKey // org.graphiks.kadre/NamedKey.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/NamedKey> // org.graphiks.kadre/NamedKey.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/PlatformName : kotlin/Enum<org.graphiks.kadre/PlatformName> { // org.graphiks.kadre/PlatformName|null[0]
+    enum entry ANDROID // org.graphiks.kadre/PlatformName.ANDROID|null[0]
+    enum entry HEADLESS // org.graphiks.kadre/PlatformName.HEADLESS|null[0]
+    enum entry IOS // org.graphiks.kadre/PlatformName.IOS|null[0]
+    enum entry LINUX_WAYLAND // org.graphiks.kadre/PlatformName.LINUX_WAYLAND|null[0]
+    enum entry LINUX_X11 // org.graphiks.kadre/PlatformName.LINUX_X11|null[0]
+    enum entry MACOS // org.graphiks.kadre/PlatformName.MACOS|null[0]
+    enum entry WINDOWS // org.graphiks.kadre/PlatformName.WINDOWS|null[0]
+
+    final val entries // org.graphiks.kadre/PlatformName.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/PlatformName> // org.graphiks.kadre/PlatformName.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/PlatformName // org.graphiks.kadre/PlatformName.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/PlatformName> // org.graphiks.kadre/PlatformName.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Scancode> { // org.graphiks.kadre/Scancode|null[0]
+    enum entry A // org.graphiks.kadre/Scancode.A|null[0]
+    enum entry ABNT_C1 // org.graphiks.kadre/Scancode.ABNT_C1|null[0]
+    enum entry ABNT_C2 // org.graphiks.kadre/Scancode.ABNT_C2|null[0]
+    enum entry ALT_LEFT // org.graphiks.kadre/Scancode.ALT_LEFT|null[0]
+    enum entry ALT_RIGHT // org.graphiks.kadre/Scancode.ALT_RIGHT|null[0]
+    enum entry ARROW_DOWN // org.graphiks.kadre/Scancode.ARROW_DOWN|null[0]
+    enum entry ARROW_LEFT // org.graphiks.kadre/Scancode.ARROW_LEFT|null[0]
+    enum entry ARROW_RIGHT // org.graphiks.kadre/Scancode.ARROW_RIGHT|null[0]
+    enum entry ARROW_UP // org.graphiks.kadre/Scancode.ARROW_UP|null[0]
+    enum entry B // org.graphiks.kadre/Scancode.B|null[0]
+    enum entry BACKQUOTE // org.graphiks.kadre/Scancode.BACKQUOTE|null[0]
+    enum entry BACKSLASH // org.graphiks.kadre/Scancode.BACKSLASH|null[0]
+    enum entry BACKSPACE // org.graphiks.kadre/Scancode.BACKSPACE|null[0]
+    enum entry BRACKET_LEFT // org.graphiks.kadre/Scancode.BRACKET_LEFT|null[0]
+    enum entry BRACKET_RIGHT // org.graphiks.kadre/Scancode.BRACKET_RIGHT|null[0]
+    enum entry BRIGHTNESS_DOWN // org.graphiks.kadre/Scancode.BRIGHTNESS_DOWN|null[0]
+    enum entry BRIGHTNESS_UP // org.graphiks.kadre/Scancode.BRIGHTNESS_UP|null[0]
+    enum entry BROWSER_BACK // org.graphiks.kadre/Scancode.BROWSER_BACK|null[0]
+    enum entry BROWSER_FORWARD // org.graphiks.kadre/Scancode.BROWSER_FORWARD|null[0]
+    enum entry BROWSER_HOME // org.graphiks.kadre/Scancode.BROWSER_HOME|null[0]
+    enum entry BROWSER_REFRESH // org.graphiks.kadre/Scancode.BROWSER_REFRESH|null[0]
+    enum entry BROWSER_STOP // org.graphiks.kadre/Scancode.BROWSER_STOP|null[0]
+    enum entry C // org.graphiks.kadre/Scancode.C|null[0]
+    enum entry CAPS_LOCK // org.graphiks.kadre/Scancode.CAPS_LOCK|null[0]
+    enum entry COMMA // org.graphiks.kadre/Scancode.COMMA|null[0]
+    enum entry CONTEXT_MENU // org.graphiks.kadre/Scancode.CONTEXT_MENU|null[0]
+    enum entry CONTROL_LEFT // org.graphiks.kadre/Scancode.CONTROL_LEFT|null[0]
+    enum entry CONTROL_RIGHT // org.graphiks.kadre/Scancode.CONTROL_RIGHT|null[0]
+    enum entry CONVERT // org.graphiks.kadre/Scancode.CONVERT|null[0]
+    enum entry D // org.graphiks.kadre/Scancode.D|null[0]
+    enum entry DELETE // org.graphiks.kadre/Scancode.DELETE|null[0]
+    enum entry DIGIT_0 // org.graphiks.kadre/Scancode.DIGIT_0|null[0]
+    enum entry DIGIT_1 // org.graphiks.kadre/Scancode.DIGIT_1|null[0]
+    enum entry DIGIT_2 // org.graphiks.kadre/Scancode.DIGIT_2|null[0]
+    enum entry DIGIT_3 // org.graphiks.kadre/Scancode.DIGIT_3|null[0]
+    enum entry DIGIT_4 // org.graphiks.kadre/Scancode.DIGIT_4|null[0]
+    enum entry DIGIT_5 // org.graphiks.kadre/Scancode.DIGIT_5|null[0]
+    enum entry DIGIT_6 // org.graphiks.kadre/Scancode.DIGIT_6|null[0]
+    enum entry DIGIT_7 // org.graphiks.kadre/Scancode.DIGIT_7|null[0]
+    enum entry DIGIT_8 // org.graphiks.kadre/Scancode.DIGIT_8|null[0]
+    enum entry DIGIT_9 // org.graphiks.kadre/Scancode.DIGIT_9|null[0]
+    enum entry E // org.graphiks.kadre/Scancode.E|null[0]
+    enum entry EJECT // org.graphiks.kadre/Scancode.EJECT|null[0]
+    enum entry END // org.graphiks.kadre/Scancode.END|null[0]
+    enum entry ENTER // org.graphiks.kadre/Scancode.ENTER|null[0]
+    enum entry EQUAL // org.graphiks.kadre/Scancode.EQUAL|null[0]
+    enum entry ESCAPE // org.graphiks.kadre/Scancode.ESCAPE|null[0]
+    enum entry F // org.graphiks.kadre/Scancode.F|null[0]
+    enum entry F1 // org.graphiks.kadre/Scancode.F1|null[0]
+    enum entry F10 // org.graphiks.kadre/Scancode.F10|null[0]
+    enum entry F11 // org.graphiks.kadre/Scancode.F11|null[0]
+    enum entry F12 // org.graphiks.kadre/Scancode.F12|null[0]
+    enum entry F2 // org.graphiks.kadre/Scancode.F2|null[0]
+    enum entry F3 // org.graphiks.kadre/Scancode.F3|null[0]
+    enum entry F4 // org.graphiks.kadre/Scancode.F4|null[0]
+    enum entry F5 // org.graphiks.kadre/Scancode.F5|null[0]
+    enum entry F6 // org.graphiks.kadre/Scancode.F6|null[0]
+    enum entry F7 // org.graphiks.kadre/Scancode.F7|null[0]
+    enum entry F8 // org.graphiks.kadre/Scancode.F8|null[0]
+    enum entry F9 // org.graphiks.kadre/Scancode.F9|null[0]
+    enum entry G // org.graphiks.kadre/Scancode.G|null[0]
+    enum entry H // org.graphiks.kadre/Scancode.H|null[0]
+    enum entry HENKAN // org.graphiks.kadre/Scancode.HENKAN|null[0]
+    enum entry HOME // org.graphiks.kadre/Scancode.HOME|null[0]
+    enum entry I // org.graphiks.kadre/Scancode.I|null[0]
+    enum entry INSERT // org.graphiks.kadre/Scancode.INSERT|null[0]
+    enum entry INTL_BACKSLASH // org.graphiks.kadre/Scancode.INTL_BACKSLASH|null[0]
+    enum entry INTL_RO // org.graphiks.kadre/Scancode.INTL_RO|null[0]
+    enum entry INTL_YEN // org.graphiks.kadre/Scancode.INTL_YEN|null[0]
+    enum entry ISO_LEVEL3_SHIFT // org.graphiks.kadre/Scancode.ISO_LEVEL3_SHIFT|null[0]
+    enum entry J // org.graphiks.kadre/Scancode.J|null[0]
+    enum entry K // org.graphiks.kadre/Scancode.K|null[0]
+    enum entry KATAKANA_HIRAGANA // org.graphiks.kadre/Scancode.KATAKANA_HIRAGANA|null[0]
+    enum entry KEYBOARD_BACKLIGHT_DOWN // org.graphiks.kadre/Scancode.KEYBOARD_BACKLIGHT_DOWN|null[0]
+    enum entry KEYBOARD_BACKLIGHT_UP // org.graphiks.kadre/Scancode.KEYBOARD_BACKLIGHT_UP|null[0]
+    enum entry L // org.graphiks.kadre/Scancode.L|null[0]
+    enum entry LANG1 // org.graphiks.kadre/Scancode.LANG1|null[0]
+    enum entry LANG2 // org.graphiks.kadre/Scancode.LANG2|null[0]
+    enum entry LANG3 // org.graphiks.kadre/Scancode.LANG3|null[0]
+    enum entry LANG4 // org.graphiks.kadre/Scancode.LANG4|null[0]
+    enum entry LANG5 // org.graphiks.kadre/Scancode.LANG5|null[0]
+    enum entry LAUNCH_APP1 // org.graphiks.kadre/Scancode.LAUNCH_APP1|null[0]
+    enum entry LAUNCH_APP2 // org.graphiks.kadre/Scancode.LAUNCH_APP2|null[0]
+    enum entry LAUNCH_CALCULATOR // org.graphiks.kadre/Scancode.LAUNCH_CALCULATOR|null[0]
+    enum entry LAUNCH_MAIL // org.graphiks.kadre/Scancode.LAUNCH_MAIL|null[0]
+    enum entry LAUNCH_MUSIC // org.graphiks.kadre/Scancode.LAUNCH_MUSIC|null[0]
+    enum entry M // org.graphiks.kadre/Scancode.M|null[0]
+    enum entry MEDIA_NEXT // org.graphiks.kadre/Scancode.MEDIA_NEXT|null[0]
+    enum entry MEDIA_PLAY_PAUSE // org.graphiks.kadre/Scancode.MEDIA_PLAY_PAUSE|null[0]
+    enum entry MEDIA_PREVIOUS // org.graphiks.kadre/Scancode.MEDIA_PREVIOUS|null[0]
+    enum entry MEDIA_STOP // org.graphiks.kadre/Scancode.MEDIA_STOP|null[0]
+    enum entry META_LEFT // org.graphiks.kadre/Scancode.META_LEFT|null[0]
+    enum entry META_RIGHT // org.graphiks.kadre/Scancode.META_RIGHT|null[0]
+    enum entry MINUS // org.graphiks.kadre/Scancode.MINUS|null[0]
+    enum entry MUHENKAN // org.graphiks.kadre/Scancode.MUHENKAN|null[0]
+    enum entry N // org.graphiks.kadre/Scancode.N|null[0]
+    enum entry NON_CONVERT // org.graphiks.kadre/Scancode.NON_CONVERT|null[0]
+    enum entry NUMPAD_0 // org.graphiks.kadre/Scancode.NUMPAD_0|null[0]
+    enum entry NUMPAD_1 // org.graphiks.kadre/Scancode.NUMPAD_1|null[0]
+    enum entry NUMPAD_2 // org.graphiks.kadre/Scancode.NUMPAD_2|null[0]
+    enum entry NUMPAD_3 // org.graphiks.kadre/Scancode.NUMPAD_3|null[0]
+    enum entry NUMPAD_4 // org.graphiks.kadre/Scancode.NUMPAD_4|null[0]
+    enum entry NUMPAD_5 // org.graphiks.kadre/Scancode.NUMPAD_5|null[0]
+    enum entry NUMPAD_6 // org.graphiks.kadre/Scancode.NUMPAD_6|null[0]
+    enum entry NUMPAD_7 // org.graphiks.kadre/Scancode.NUMPAD_7|null[0]
+    enum entry NUMPAD_8 // org.graphiks.kadre/Scancode.NUMPAD_8|null[0]
+    enum entry NUMPAD_9 // org.graphiks.kadre/Scancode.NUMPAD_9|null[0]
+    enum entry NUMPAD_ADD // org.graphiks.kadre/Scancode.NUMPAD_ADD|null[0]
+    enum entry NUMPAD_DECIMAL // org.graphiks.kadre/Scancode.NUMPAD_DECIMAL|null[0]
+    enum entry NUMPAD_DIVIDE // org.graphiks.kadre/Scancode.NUMPAD_DIVIDE|null[0]
+    enum entry NUMPAD_ENTER // org.graphiks.kadre/Scancode.NUMPAD_ENTER|null[0]
+    enum entry NUMPAD_MULTIPLY // org.graphiks.kadre/Scancode.NUMPAD_MULTIPLY|null[0]
+    enum entry NUMPAD_SUBTRACT // org.graphiks.kadre/Scancode.NUMPAD_SUBTRACT|null[0]
+    enum entry NUM_LOCK // org.graphiks.kadre/Scancode.NUM_LOCK|null[0]
+    enum entry O // org.graphiks.kadre/Scancode.O|null[0]
+    enum entry P // org.graphiks.kadre/Scancode.P|null[0]
+    enum entry PAGE_DOWN // org.graphiks.kadre/Scancode.PAGE_DOWN|null[0]
+    enum entry PAGE_UP // org.graphiks.kadre/Scancode.PAGE_UP|null[0]
+    enum entry PAUSE // org.graphiks.kadre/Scancode.PAUSE|null[0]
+    enum entry PERIOD // org.graphiks.kadre/Scancode.PERIOD|null[0]
+    enum entry POWER // org.graphiks.kadre/Scancode.POWER|null[0]
+    enum entry PRINT_SCREEN // org.graphiks.kadre/Scancode.PRINT_SCREEN|null[0]
+    enum entry Q // org.graphiks.kadre/Scancode.Q|null[0]
+    enum entry QUOTE // org.graphiks.kadre/Scancode.QUOTE|null[0]
+    enum entry R // org.graphiks.kadre/Scancode.R|null[0]
+    enum entry S // org.graphiks.kadre/Scancode.S|null[0]
+    enum entry SCROLL_LOCK // org.graphiks.kadre/Scancode.SCROLL_LOCK|null[0]
+    enum entry SEMICOLON // org.graphiks.kadre/Scancode.SEMICOLON|null[0]
+    enum entry SHIFT_LEFT // org.graphiks.kadre/Scancode.SHIFT_LEFT|null[0]
+    enum entry SHIFT_RIGHT // org.graphiks.kadre/Scancode.SHIFT_RIGHT|null[0]
+    enum entry SLASH // org.graphiks.kadre/Scancode.SLASH|null[0]
+    enum entry SLEEP // org.graphiks.kadre/Scancode.SLEEP|null[0]
+    enum entry SPACE // org.graphiks.kadre/Scancode.SPACE|null[0]
+    enum entry T // org.graphiks.kadre/Scancode.T|null[0]
+    enum entry TAB // org.graphiks.kadre/Scancode.TAB|null[0]
+    enum entry U // org.graphiks.kadre/Scancode.U|null[0]
+    enum entry V // org.graphiks.kadre/Scancode.V|null[0]
+    enum entry VOLUME_DOWN // org.graphiks.kadre/Scancode.VOLUME_DOWN|null[0]
+    enum entry VOLUME_MUTE // org.graphiks.kadre/Scancode.VOLUME_MUTE|null[0]
+    enum entry VOLUME_UP // org.graphiks.kadre/Scancode.VOLUME_UP|null[0]
+    enum entry W // org.graphiks.kadre/Scancode.W|null[0]
+    enum entry WAKE // org.graphiks.kadre/Scancode.WAKE|null[0]
+    enum entry X // org.graphiks.kadre/Scancode.X|null[0]
+    enum entry Y // org.graphiks.kadre/Scancode.Y|null[0]
+    enum entry Z // org.graphiks.kadre/Scancode.Z|null[0]
+
+    final val entries // org.graphiks.kadre/Scancode.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/Scancode> // org.graphiks.kadre/Scancode.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/Scancode // org.graphiks.kadre/Scancode.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/Scancode> // org.graphiks.kadre/Scancode.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/TouchPhase : kotlin/Enum<org.graphiks.kadre/TouchPhase> { // org.graphiks.kadre/TouchPhase|null[0]
+    enum entry CANCELLED // org.graphiks.kadre/TouchPhase.CANCELLED|null[0]
+    enum entry ENDED // org.graphiks.kadre/TouchPhase.ENDED|null[0]
+    enum entry MOVED // org.graphiks.kadre/TouchPhase.MOVED|null[0]
+    enum entry STARTED // org.graphiks.kadre/TouchPhase.STARTED|null[0]
+
+    final val entries // org.graphiks.kadre/TouchPhase.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/TouchPhase> // org.graphiks.kadre/TouchPhase.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/TouchPhase // org.graphiks.kadre/TouchPhase.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/TouchPhase> // org.graphiks.kadre/TouchPhase.values|values#static(){}[0]
+}
+
+final enum class org.graphiks.kadre/WindowLevel : kotlin/Enum<org.graphiks.kadre/WindowLevel> { // org.graphiks.kadre/WindowLevel|null[0]
+    enum entry ALWAYS_ON_BOTTOM // org.graphiks.kadre/WindowLevel.ALWAYS_ON_BOTTOM|null[0]
+    enum entry ALWAYS_ON_TOP // org.graphiks.kadre/WindowLevel.ALWAYS_ON_TOP|null[0]
+    enum entry NORMAL // org.graphiks.kadre/WindowLevel.NORMAL|null[0]
+
+    final val entries // org.graphiks.kadre/WindowLevel.entries|#static{}entries[0]
+        final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/WindowLevel> // org.graphiks.kadre/WindowLevel.entries.<get-entries>|<get-entries>#static(){}[0]
+
+    final fun valueOf(kotlin/String): org.graphiks.kadre/WindowLevel // org.graphiks.kadre/WindowLevel.valueOf|valueOf#static(kotlin.String){}[0]
+    final fun values(): kotlin/Array<org.graphiks.kadre/WindowLevel> // org.graphiks.kadre/WindowLevel.values|values#static(){}[0]
+}
+
+abstract interface org.graphiks.kadre/Application { // org.graphiks.kadre/Application|null[0]
+    open fun onAboutToWait(org.graphiks.kadre/ApplicationHost) // org.graphiks.kadre/Application.onAboutToWait|onAboutToWait(org.graphiks.kadre.ApplicationHost){}[0]
+    open fun onDeviceEvent(org.graphiks.kadre/DeviceEvent) // org.graphiks.kadre/Application.onDeviceEvent|onDeviceEvent(org.graphiks.kadre.DeviceEvent){}[0]
+    open fun onExit(org.graphiks.kadre/ApplicationHost) // org.graphiks.kadre/Application.onExit|onExit(org.graphiks.kadre.ApplicationHost){}[0]
+    open fun onResumed(org.graphiks.kadre/ApplicationHost) // org.graphiks.kadre/Application.onResumed|onResumed(org.graphiks.kadre.ApplicationHost){}[0]
+    open fun onStart(org.graphiks.kadre/ApplicationHost) // org.graphiks.kadre/Application.onStart|onStart(org.graphiks.kadre.ApplicationHost){}[0]
+    open fun onSuspended(org.graphiks.kadre/ApplicationHost) // org.graphiks.kadre/Application.onSuspended|onSuspended(org.graphiks.kadre.ApplicationHost){}[0]
+    open fun onWindowEvent(org.graphiks.kadre/WindowId, org.graphiks.kadre/WindowEvent) // org.graphiks.kadre/Application.onWindowEvent|onWindowEvent(org.graphiks.kadre.WindowId;org.graphiks.kadre.WindowEvent){}[0]
+}
+
+abstract interface org.graphiks.kadre/ApplicationHost { // org.graphiks.kadre/ApplicationHost|null[0]
+    abstract var controlFlow // org.graphiks.kadre/ApplicationHost.controlFlow|{}controlFlow[0]
+        abstract fun <get-controlFlow>(): org.graphiks.kadre/ControlFlow // org.graphiks.kadre/ApplicationHost.controlFlow.<get-controlFlow>|<get-controlFlow>(){}[0]
+        abstract fun <set-controlFlow>(org.graphiks.kadre/ControlFlow) // org.graphiks.kadre/ApplicationHost.controlFlow.<set-controlFlow>|<set-controlFlow>(org.graphiks.kadre.ControlFlow){}[0]
+
+    abstract fun createWindow(org.graphiks.kadre/ExternalSurface, org.graphiks.kadre/WindowAttributes = ...): org.graphiks.kadre/RequestResult<org.graphiks.kadre/Window> // org.graphiks.kadre/ApplicationHost.createWindow|createWindow(org.graphiks.kadre.ExternalSurface;org.graphiks.kadre.WindowAttributes){}[0]
+    abstract fun createWindow(org.graphiks.kadre/WindowAttributes = ...): org.graphiks.kadre/RequestResult<org.graphiks.kadre/Window> // org.graphiks.kadre/ApplicationHost.createWindow|createWindow(org.graphiks.kadre.WindowAttributes){}[0]
+    abstract fun displays(): org.graphiks.kadre/DisplayTopology? // org.graphiks.kadre/ApplicationHost.displays|displays(){}[0]
+    abstract fun exit() // org.graphiks.kadre/ApplicationHost.exit|exit(){}[0]
+    abstract fun gamepads(): org.graphiks.kadre/GamepadSource? // org.graphiks.kadre/ApplicationHost.gamepads|gamepads(){}[0]
+    abstract fun now(): kotlin.time/Duration // org.graphiks.kadre/ApplicationHost.now|now(){}[0]
+    abstract fun wakeUp() // org.graphiks.kadre/ApplicationHost.wakeUp|wakeUp(){}[0]
+    abstract fun window(org.graphiks.kadre/WindowId): org.graphiks.kadre/Window? // org.graphiks.kadre/ApplicationHost.window|window(org.graphiks.kadre.WindowId){}[0]
+    abstract fun windows(): kotlin.collections/List<org.graphiks.kadre/Window> // org.graphiks.kadre/ApplicationHost.windows|windows(){}[0]
+}
+
+abstract interface org.graphiks.kadre/CursorControl { // org.graphiks.kadre/CursorControl|null[0]
+    abstract fun setIcon(org.graphiks.kadre/CursorIcon): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/CursorControl.setIcon|setIcon(org.graphiks.kadre.CursorIcon){}[0]
+    abstract fun setPosition(org.graphiks.kadre/PhysicalPosition): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/CursorControl.setPosition|setPosition(org.graphiks.kadre.PhysicalPosition){}[0]
+    abstract fun setVisible(kotlin/Boolean): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/CursorControl.setVisible|setVisible(kotlin.Boolean){}[0]
+}
+
+abstract interface org.graphiks.kadre/DesktopToolkit : org.graphiks.kadre/Toolkit { // org.graphiks.kadre/DesktopToolkit|null[0]
+    abstract fun createEventLoop(org.graphiks.kadre/EventLoopConfig = ...): org.graphiks.kadre/EventLoop // org.graphiks.kadre/DesktopToolkit.createEventLoop|createEventLoop(org.graphiks.kadre.EventLoopConfig){}[0]
+}
+
+abstract interface org.graphiks.kadre/DisplayTopology { // org.graphiks.kadre/DisplayTopology|null[0]
+    abstract val primary // org.graphiks.kadre/DisplayTopology.primary|{}primary[0]
+        abstract fun <get-primary>(): org.graphiks.kadre/Monitor? // org.graphiks.kadre/DisplayTopology.primary.<get-primary>|<get-primary>(){}[0]
+
+    abstract fun monitors(): kotlin.collections/List<org.graphiks.kadre/Monitor> // org.graphiks.kadre/DisplayTopology.monitors|monitors(){}[0]
+}
+
+abstract interface org.graphiks.kadre/EventLoop : kotlin/AutoCloseable { // org.graphiks.kadre/EventLoop|null[0]
+    abstract fun close() // org.graphiks.kadre/EventLoop.close|close(){}[0]
+    abstract fun runBlocking(org.graphiks.kadre/Application) // org.graphiks.kadre/EventLoop.runBlocking|runBlocking(org.graphiks.kadre.Application){}[0]
+    abstract fun wakeUp() // org.graphiks.kadre/EventLoop.wakeUp|wakeUp(){}[0]
+}
+
+abstract interface org.graphiks.kadre/GamepadSource { // org.graphiks.kadre/GamepadSource|null[0]
+    abstract fun gamepads(): kotlin.collections/List<org.graphiks.kadre/GamepadInfo> // org.graphiks.kadre/GamepadSource.gamepads|gamepads(){}[0]
+    abstract fun setRumble(org.graphiks.kadre/GamepadId, kotlin/Double, kotlin/Double, kotlin/Long): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/GamepadSource.setRumble|setRumble(org.graphiks.kadre.GamepadId;kotlin.Double;kotlin.Double;kotlin.Long){}[0]
+}
+
+abstract interface org.graphiks.kadre/Monitor { // org.graphiks.kadre/Monitor|null[0]
+    abstract val name // org.graphiks.kadre/Monitor.name|{}name[0]
+        abstract fun <get-name>(): kotlin/String? // org.graphiks.kadre/Monitor.name.<get-name>|<get-name>(){}[0]
+    abstract val scale // org.graphiks.kadre/Monitor.scale|{}scale[0]
+        abstract fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/Monitor.scale.<get-scale>|<get-scale>(){}[0]
+    abstract val sizePx // org.graphiks.kadre/Monitor.sizePx|{}sizePx[0]
+        abstract fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/Monitor.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+    abstract fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/Monitor.currentVideoMode|currentVideoMode(){}[0]
+    abstract fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/Monitor.videoModes|videoModes(){}[0]
+}
+
+abstract interface org.graphiks.kadre/PointerLock { // org.graphiks.kadre/PointerLock|null[0]
+    abstract val isLocked // org.graphiks.kadre/PointerLock.isLocked|{}isLocked[0]
+        abstract fun <get-isLocked>(): kotlin/Boolean // org.graphiks.kadre/PointerLock.isLocked.<get-isLocked>|<get-isLocked>(){}[0]
+
+    abstract fun setLocked(kotlin/Boolean): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/PointerLock.setLocked|setLocked(kotlin.Boolean){}[0]
+}
+
+abstract interface org.graphiks.kadre/SurfaceHost { // org.graphiks.kadre/SurfaceHost|null[0]
+    abstract val current // org.graphiks.kadre/SurfaceHost.current|{}current[0]
+        abstract fun <get-current>(): org.graphiks.kadre/NativeSurface? // org.graphiks.kadre/SurfaceHost.current.<get-current>|<get-current>(){}[0]
+    abstract val insets // org.graphiks.kadre/SurfaceHost.insets|{}insets[0]
+        abstract fun <get-insets>(): org.graphiks.kadre/Insets // org.graphiks.kadre/SurfaceHost.insets.<get-insets>|<get-insets>(){}[0]
+    abstract val scale // org.graphiks.kadre/SurfaceHost.scale|{}scale[0]
+        abstract fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/SurfaceHost.scale.<get-scale>|<get-scale>(){}[0]
+    abstract val sizeLogical // org.graphiks.kadre/SurfaceHost.sizeLogical|{}sizeLogical[0]
+        abstract fun <get-sizeLogical>(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/SurfaceHost.sizeLogical.<get-sizeLogical>|<get-sizeLogical>(){}[0]
+    abstract val sizePx // org.graphiks.kadre/SurfaceHost.sizePx|{}sizePx[0]
+        abstract fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/SurfaceHost.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+}
+
+abstract interface org.graphiks.kadre/Toolkit { // org.graphiks.kadre/Toolkit|null[0]
+    abstract val platform // org.graphiks.kadre/Toolkit.platform|{}platform[0]
+        abstract fun <get-platform>(): org.graphiks.kadre/PlatformName // org.graphiks.kadre/Toolkit.platform.<get-platform>|<get-platform>(){}[0]
+
+    abstract fun supports(org.graphiks.kadre/Capability): kotlin/Boolean // org.graphiks.kadre/Toolkit.supports|supports(org.graphiks.kadre.Capability){}[0]
+}
+
+abstract interface org.graphiks.kadre/Window : kotlin/AutoCloseable { // org.graphiks.kadre/Window|null[0]
+    abstract val chrome // org.graphiks.kadre/Window.chrome|{}chrome[0]
+        abstract fun <get-chrome>(): org.graphiks.kadre/WindowChrome? // org.graphiks.kadre/Window.chrome.<get-chrome>|<get-chrome>(){}[0]
+    abstract val cursor // org.graphiks.kadre/Window.cursor|{}cursor[0]
+        abstract fun <get-cursor>(): org.graphiks.kadre/CursorControl? // org.graphiks.kadre/Window.cursor.<get-cursor>|<get-cursor>(){}[0]
+    abstract val id // org.graphiks.kadre/Window.id|{}id[0]
+        abstract fun <get-id>(): org.graphiks.kadre/WindowId // org.graphiks.kadre/Window.id.<get-id>|<get-id>(){}[0]
+    abstract val pointerLock // org.graphiks.kadre/Window.pointerLock|{}pointerLock[0]
+        abstract fun <get-pointerLock>(): org.graphiks.kadre/PointerLock? // org.graphiks.kadre/Window.pointerLock.<get-pointerLock>|<get-pointerLock>(){}[0]
+    abstract val surface // org.graphiks.kadre/Window.surface|{}surface[0]
+        abstract fun <get-surface>(): org.graphiks.kadre/SurfaceHost // org.graphiks.kadre/Window.surface.<get-surface>|<get-surface>(){}[0]
+
+    abstract fun close() // org.graphiks.kadre/Window.close|close(){}[0]
+    abstract fun requestClose() // org.graphiks.kadre/Window.requestClose|requestClose(){}[0]
+    abstract fun requestRedraw() // org.graphiks.kadre/Window.requestRedraw|requestRedraw(){}[0]
+}
+
+abstract interface org.graphiks.kadre/WindowChrome { // org.graphiks.kadre/WindowChrome|null[0]
+    abstract var decorations // org.graphiks.kadre/WindowChrome.decorations|{}decorations[0]
+        abstract fun <get-decorations>(): kotlin/Boolean // org.graphiks.kadre/WindowChrome.decorations.<get-decorations>|<get-decorations>(){}[0]
+        abstract fun <set-decorations>(kotlin/Boolean) // org.graphiks.kadre/WindowChrome.decorations.<set-decorations>|<set-decorations>(kotlin.Boolean){}[0]
+    abstract var level // org.graphiks.kadre/WindowChrome.level|{}level[0]
+        abstract fun <get-level>(): org.graphiks.kadre/WindowLevel // org.graphiks.kadre/WindowChrome.level.<get-level>|<get-level>(){}[0]
+        abstract fun <set-level>(org.graphiks.kadre/WindowLevel) // org.graphiks.kadre/WindowChrome.level.<set-level>|<set-level>(org.graphiks.kadre.WindowLevel){}[0]
+    abstract var resizable // org.graphiks.kadre/WindowChrome.resizable|{}resizable[0]
+        abstract fun <get-resizable>(): kotlin/Boolean // org.graphiks.kadre/WindowChrome.resizable.<get-resizable>|<get-resizable>(){}[0]
+        abstract fun <set-resizable>(kotlin/Boolean) // org.graphiks.kadre/WindowChrome.resizable.<set-resizable>|<set-resizable>(kotlin.Boolean){}[0]
+    abstract var title // org.graphiks.kadre/WindowChrome.title|{}title[0]
+        abstract fun <get-title>(): kotlin/String // org.graphiks.kadre/WindowChrome.title.<get-title>|<get-title>(){}[0]
+        abstract fun <set-title>(kotlin/String) // org.graphiks.kadre/WindowChrome.title.<set-title>|<set-title>(kotlin.String){}[0]
+    abstract var visible // org.graphiks.kadre/WindowChrome.visible|{}visible[0]
+        abstract fun <get-visible>(): kotlin/Boolean // org.graphiks.kadre/WindowChrome.visible.<get-visible>|<get-visible>(){}[0]
+        abstract fun <set-visible>(kotlin/Boolean) // org.graphiks.kadre/WindowChrome.visible.<set-visible>|<set-visible>(kotlin.Boolean){}[0]
+
+    abstract fun setFullscreen(org.graphiks.kadre/FullscreenMode?): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/WindowChrome.setFullscreen|setFullscreen(org.graphiks.kadre.FullscreenMode?){}[0]
+    abstract fun setMaxSize(org.graphiks.kadre/LogicalSize?): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/WindowChrome.setMaxSize|setMaxSize(org.graphiks.kadre.LogicalSize?){}[0]
+    abstract fun setMinSize(org.graphiks.kadre/LogicalSize?): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/WindowChrome.setMinSize|setMinSize(org.graphiks.kadre.LogicalSize?){}[0]
+    abstract fun setPosition(org.graphiks.kadre/LogicalPosition): org.graphiks.kadre/RequestResult<kotlin/Unit> // org.graphiks.kadre/WindowChrome.setPosition|setPosition(org.graphiks.kadre.LogicalPosition){}[0]
+}
+
+sealed interface <#A: out kotlin/Any?> org.graphiks.kadre/RequestResult { // org.graphiks.kadre/RequestResult|null[0]
+    open val isSuccess // org.graphiks.kadre/RequestResult.isSuccess|{}isSuccess[0]
+        open fun <get-isSuccess>(): kotlin/Boolean // org.graphiks.kadre/RequestResult.isSuccess.<get-isSuccess>|<get-isSuccess>(){}[0]
+
+    open fun getOrNull(): #A? // org.graphiks.kadre/RequestResult.getOrNull|getOrNull(){}[0]
+
+    final class <#A1: kotlin/Any?> Success : org.graphiks.kadre/RequestResult<#A1> { // org.graphiks.kadre/RequestResult.Success|null[0]
+        constructor <init>(#A1) // org.graphiks.kadre/RequestResult.Success.<init>|<init>(1:0){}[0]
+
+        final val value // org.graphiks.kadre/RequestResult.Success.value|{}value[0]
+            final fun <get-value>(): #A1 // org.graphiks.kadre/RequestResult.Success.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): #A1 // org.graphiks.kadre/RequestResult.Success.component1|component1(){}[0]
+        final fun copy(#A1 = ...): org.graphiks.kadre/RequestResult.Success<#A1> // org.graphiks.kadre/RequestResult.Success.copy|copy(1:0){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/RequestResult.Success.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/RequestResult.Success.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/RequestResult.Success.toString|toString(){}[0]
+    }
+
+    final class Failure : org.graphiks.kadre/RequestResult<kotlin/Nothing> { // org.graphiks.kadre/RequestResult.Failure|null[0]
+        constructor <init>(org.graphiks.kadre/RequestError) // org.graphiks.kadre/RequestResult.Failure.<init>|<init>(org.graphiks.kadre.RequestError){}[0]
+
+        final val error // org.graphiks.kadre/RequestResult.Failure.error|{}error[0]
+            final fun <get-error>(): org.graphiks.kadre/RequestError // org.graphiks.kadre/RequestResult.Failure.error.<get-error>|<get-error>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/RequestError // org.graphiks.kadre/RequestResult.Failure.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/RequestError = ...): org.graphiks.kadre/RequestResult.Failure // org.graphiks.kadre/RequestResult.Failure.copy|copy(org.graphiks.kadre.RequestError){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/RequestResult.Failure.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/RequestResult.Failure.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/RequestResult.Failure.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/ControlFlow { // org.graphiks.kadre/ControlFlow|null[0]
+    final class WaitUntil : org.graphiks.kadre/ControlFlow { // org.graphiks.kadre/ControlFlow.WaitUntil|null[0]
+        constructor <init>(kotlin.time/Duration) // org.graphiks.kadre/ControlFlow.WaitUntil.<init>|<init>(kotlin.time.Duration){}[0]
+
+        final val deadline // org.graphiks.kadre/ControlFlow.WaitUntil.deadline|{}deadline[0]
+            final fun <get-deadline>(): kotlin.time/Duration // org.graphiks.kadre/ControlFlow.WaitUntil.deadline.<get-deadline>|<get-deadline>(){}[0]
+
+        final fun component1(): kotlin.time/Duration // org.graphiks.kadre/ControlFlow.WaitUntil.component1|component1(){}[0]
+        final fun copy(kotlin.time/Duration = ...): org.graphiks.kadre/ControlFlow.WaitUntil // org.graphiks.kadre/ControlFlow.WaitUntil.copy|copy(kotlin.time.Duration){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ControlFlow.WaitUntil.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ControlFlow.WaitUntil.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ControlFlow.WaitUntil.toString|toString(){}[0]
+    }
+
+    final object Poll : org.graphiks.kadre/ControlFlow { // org.graphiks.kadre/ControlFlow.Poll|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ControlFlow.Poll.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ControlFlow.Poll.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ControlFlow.Poll.toString|toString(){}[0]
+    }
+
+    final object Wait : org.graphiks.kadre/ControlFlow { // org.graphiks.kadre/ControlFlow.Wait|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ControlFlow.Wait.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ControlFlow.Wait.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ControlFlow.Wait.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent|null[0]
+    final class GamepadAxisChanged : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged|null[0]
+        constructor <init>(org.graphiks.kadre/GamepadId, org.graphiks.kadre/GamepadAxis, kotlin/Double) // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.<init>|<init>(org.graphiks.kadre.GamepadId;org.graphiks.kadre.GamepadAxis;kotlin.Double){}[0]
+
+        final val axis // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.axis|{}axis[0]
+            final fun <get-axis>(): org.graphiks.kadre/GamepadAxis // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.axis.<get-axis>|<get-axis>(){}[0]
+        final val id // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.id|{}id[0]
+            final fun <get-id>(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.id.<get-id>|<get-id>(){}[0]
+        final val value // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.value|{}value[0]
+            final fun <get-value>(): kotlin/Double // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/GamepadAxis // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.component2|component2(){}[0]
+        final fun component3(): kotlin/Double // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.component3|component3(){}[0]
+        final fun copy(org.graphiks.kadre/GamepadId = ..., org.graphiks.kadre/GamepadAxis = ..., kotlin/Double = ...): org.graphiks.kadre/DeviceEvent.GamepadAxisChanged // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.copy|copy(org.graphiks.kadre.GamepadId;org.graphiks.kadre.GamepadAxis;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.GamepadAxisChanged.toString|toString(){}[0]
+    }
+
+    final class GamepadButtonChanged : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged|null[0]
+        constructor <init>(org.graphiks.kadre/GamepadId, org.graphiks.kadre/GamepadButton, org.graphiks.kadre/ButtonState) // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.<init>|<init>(org.graphiks.kadre.GamepadId;org.graphiks.kadre.GamepadButton;org.graphiks.kadre.ButtonState){}[0]
+
+        final val button // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.button|{}button[0]
+            final fun <get-button>(): org.graphiks.kadre/GamepadButton // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.button.<get-button>|<get-button>(){}[0]
+        final val id // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.id|{}id[0]
+            final fun <get-id>(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.id.<get-id>|<get-id>(){}[0]
+        final val state // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.state|{}state[0]
+            final fun <get-state>(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.state.<get-state>|<get-state>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/GamepadButton // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.component2|component2(){}[0]
+        final fun component3(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.component3|component3(){}[0]
+        final fun copy(org.graphiks.kadre/GamepadId = ..., org.graphiks.kadre/GamepadButton = ..., org.graphiks.kadre/ButtonState = ...): org.graphiks.kadre/DeviceEvent.GamepadButtonChanged // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.copy|copy(org.graphiks.kadre.GamepadId;org.graphiks.kadre.GamepadButton;org.graphiks.kadre.ButtonState){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.GamepadButtonChanged.toString|toString(){}[0]
+    }
+
+    final class GamepadConnected : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent.GamepadConnected|null[0]
+        constructor <init>(org.graphiks.kadre/GamepadId) // org.graphiks.kadre/DeviceEvent.GamepadConnected.<init>|<init>(org.graphiks.kadre.GamepadId){}[0]
+
+        final val id // org.graphiks.kadre/DeviceEvent.GamepadConnected.id|{}id[0]
+            final fun <get-id>(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadConnected.id.<get-id>|<get-id>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadConnected.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/GamepadId = ...): org.graphiks.kadre/DeviceEvent.GamepadConnected // org.graphiks.kadre/DeviceEvent.GamepadConnected.copy|copy(org.graphiks.kadre.GamepadId){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.GamepadConnected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.GamepadConnected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.GamepadConnected.toString|toString(){}[0]
+    }
+
+    final class GamepadDisconnected : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent.GamepadDisconnected|null[0]
+        constructor <init>(org.graphiks.kadre/GamepadId) // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.<init>|<init>(org.graphiks.kadre.GamepadId){}[0]
+
+        final val id // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.id|{}id[0]
+            final fun <get-id>(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.id.<get-id>|<get-id>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/GamepadId = ...): org.graphiks.kadre/DeviceEvent.GamepadDisconnected // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.copy|copy(org.graphiks.kadre.GamepadId){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.GamepadDisconnected.toString|toString(){}[0]
+    }
+
+    final class RawPointerMotion : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEvent.RawPointerMotion|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double) // org.graphiks.kadre/DeviceEvent.RawPointerMotion.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+        final val dx // org.graphiks.kadre/DeviceEvent.RawPointerMotion.dx|{}dx[0]
+            final fun <get-dx>(): kotlin/Double // org.graphiks.kadre/DeviceEvent.RawPointerMotion.dx.<get-dx>|<get-dx>(){}[0]
+        final val dy // org.graphiks.kadre/DeviceEvent.RawPointerMotion.dy|{}dy[0]
+            final fun <get-dy>(): kotlin/Double // org.graphiks.kadre/DeviceEvent.RawPointerMotion.dy.<get-dy>|<get-dy>(){}[0]
+
+        final fun component1(): kotlin/Double // org.graphiks.kadre/DeviceEvent.RawPointerMotion.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // org.graphiks.kadre/DeviceEvent.RawPointerMotion.component2|component2(){}[0]
+        final fun copy(kotlin/Double = ..., kotlin/Double = ...): org.graphiks.kadre/DeviceEvent.RawPointerMotion // org.graphiks.kadre/DeviceEvent.RawPointerMotion.copy|copy(kotlin.Double;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.RawPointerMotion.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.RawPointerMotion.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.RawPointerMotion.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/ExternalSurface { // org.graphiks.kadre/ExternalSurface|null[0]
+    final class AppKitView : org.graphiks.kadre/ExternalSurface { // org.graphiks.kadre/ExternalSurface.AppKitView|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/ExternalSurface.AppKitView.<init>|<init>(org.graphiks.kadre.NativeAddress){}[0]
+
+        final val nsView // org.graphiks.kadre/ExternalSurface.AppKitView.nsView|{}nsView[0]
+            final fun <get-nsView>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.AppKitView.nsView.<get-nsView>|<get-nsView>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.AppKitView.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/ExternalSurface.AppKitView // org.graphiks.kadre/ExternalSurface.AppKitView.copy|copy(org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ExternalSurface.AppKitView.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ExternalSurface.AppKitView.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ExternalSurface.AppKitView.toString|toString(){}[0]
+    }
+
+    final class WaylandSurface : org.graphiks.kadre/ExternalSurface { // org.graphiks.kadre/ExternalSurface.WaylandSurface|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress, org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/ExternalSurface.WaylandSurface.<init>|<init>(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+
+        final val display // org.graphiks.kadre/ExternalSurface.WaylandSurface.display|{}display[0]
+            final fun <get-display>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.WaylandSurface.display.<get-display>|<get-display>(){}[0]
+        final val surface // org.graphiks.kadre/ExternalSurface.WaylandSurface.surface|{}surface[0]
+            final fun <get-surface>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.WaylandSurface.surface.<get-surface>|<get-surface>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.WaylandSurface.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.WaylandSurface.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ..., org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/ExternalSurface.WaylandSurface // org.graphiks.kadre/ExternalSurface.WaylandSurface.copy|copy(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ExternalSurface.WaylandSurface.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ExternalSurface.WaylandSurface.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ExternalSurface.WaylandSurface.toString|toString(){}[0]
+    }
+
+    final class Win32Window : org.graphiks.kadre/ExternalSurface { // org.graphiks.kadre/ExternalSurface.Win32Window|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/ExternalSurface.Win32Window.<init>|<init>(org.graphiks.kadre.NativeAddress){}[0]
+
+        final val hwnd // org.graphiks.kadre/ExternalSurface.Win32Window.hwnd|{}hwnd[0]
+            final fun <get-hwnd>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.Win32Window.hwnd.<get-hwnd>|<get-hwnd>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.Win32Window.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/ExternalSurface.Win32Window // org.graphiks.kadre/ExternalSurface.Win32Window.copy|copy(org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ExternalSurface.Win32Window.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ExternalSurface.Win32Window.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ExternalSurface.Win32Window.toString|toString(){}[0]
+    }
+
+    final class XlibWindow : org.graphiks.kadre/ExternalSurface { // org.graphiks.kadre/ExternalSurface.XlibWindow|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress, kotlin/Long) // org.graphiks.kadre/ExternalSurface.XlibWindow.<init>|<init>(org.graphiks.kadre.NativeAddress;kotlin.Long){}[0]
+
+        final val display // org.graphiks.kadre/ExternalSurface.XlibWindow.display|{}display[0]
+            final fun <get-display>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.XlibWindow.display.<get-display>|<get-display>(){}[0]
+        final val window // org.graphiks.kadre/ExternalSurface.XlibWindow.window|{}window[0]
+            final fun <get-window>(): kotlin/Long // org.graphiks.kadre/ExternalSurface.XlibWindow.window.<get-window>|<get-window>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/ExternalSurface.XlibWindow.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // org.graphiks.kadre/ExternalSurface.XlibWindow.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ..., kotlin/Long = ...): org.graphiks.kadre/ExternalSurface.XlibWindow // org.graphiks.kadre/ExternalSurface.XlibWindow.copy|copy(org.graphiks.kadre.NativeAddress;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ExternalSurface.XlibWindow.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ExternalSurface.XlibWindow.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ExternalSurface.XlibWindow.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/FullscreenMode { // org.graphiks.kadre/FullscreenMode|null[0]
+    final class Exclusive : org.graphiks.kadre/FullscreenMode { // org.graphiks.kadre/FullscreenMode.Exclusive|null[0]
+        constructor <init>(org.graphiks.kadre/Monitor? = ..., org.graphiks.kadre/VideoMode? = ...) // org.graphiks.kadre/FullscreenMode.Exclusive.<init>|<init>(org.graphiks.kadre.Monitor?;org.graphiks.kadre.VideoMode?){}[0]
+
+        final val mode // org.graphiks.kadre/FullscreenMode.Exclusive.mode|{}mode[0]
+            final fun <get-mode>(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/FullscreenMode.Exclusive.mode.<get-mode>|<get-mode>(){}[0]
+        final val monitor // org.graphiks.kadre/FullscreenMode.Exclusive.monitor|{}monitor[0]
+            final fun <get-monitor>(): org.graphiks.kadre/Monitor? // org.graphiks.kadre/FullscreenMode.Exclusive.monitor.<get-monitor>|<get-monitor>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/Monitor? // org.graphiks.kadre/FullscreenMode.Exclusive.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/FullscreenMode.Exclusive.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/Monitor? = ..., org.graphiks.kadre/VideoMode? = ...): org.graphiks.kadre/FullscreenMode.Exclusive // org.graphiks.kadre/FullscreenMode.Exclusive.copy|copy(org.graphiks.kadre.Monitor?;org.graphiks.kadre.VideoMode?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/FullscreenMode.Exclusive.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/FullscreenMode.Exclusive.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/FullscreenMode.Exclusive.toString|toString(){}[0]
+    }
+
+    final object Borderless : org.graphiks.kadre/FullscreenMode { // org.graphiks.kadre/FullscreenMode.Borderless|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/FullscreenMode.Borderless.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/FullscreenMode.Borderless.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/FullscreenMode.Borderless.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/Key { // org.graphiks.kadre/Key|null[0]
+    final class Character : org.graphiks.kadre/Key { // org.graphiks.kadre/Key.Character|null[0]
+        constructor <init>(kotlin/Char) // org.graphiks.kadre/Key.Character.<init>|<init>(kotlin.Char){}[0]
+
+        final val value // org.graphiks.kadre/Key.Character.value|{}value[0]
+            final fun <get-value>(): kotlin/Char // org.graphiks.kadre/Key.Character.value.<get-value>|<get-value>(){}[0]
+
+        final fun component1(): kotlin/Char // org.graphiks.kadre/Key.Character.component1|component1(){}[0]
+        final fun copy(kotlin/Char = ...): org.graphiks.kadre/Key.Character // org.graphiks.kadre/Key.Character.copy|copy(kotlin.Char){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Key.Character.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/Key.Character.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/Key.Character.toString|toString(){}[0]
+    }
+
+    final class Dead : org.graphiks.kadre/Key { // org.graphiks.kadre/Key.Dead|null[0]
+        constructor <init>(kotlin/Char?) // org.graphiks.kadre/Key.Dead.<init>|<init>(kotlin.Char?){}[0]
+
+        final val accent // org.graphiks.kadre/Key.Dead.accent|{}accent[0]
+            final fun <get-accent>(): kotlin/Char? // org.graphiks.kadre/Key.Dead.accent.<get-accent>|<get-accent>(){}[0]
+
+        final fun component1(): kotlin/Char? // org.graphiks.kadre/Key.Dead.component1|component1(){}[0]
+        final fun copy(kotlin/Char? = ...): org.graphiks.kadre/Key.Dead // org.graphiks.kadre/Key.Dead.copy|copy(kotlin.Char?){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Key.Dead.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/Key.Dead.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/Key.Dead.toString|toString(){}[0]
+    }
+
+    final class Named : org.graphiks.kadre/Key { // org.graphiks.kadre/Key.Named|null[0]
+        constructor <init>(org.graphiks.kadre/NamedKey) // org.graphiks.kadre/Key.Named.<init>|<init>(org.graphiks.kadre.NamedKey){}[0]
+
+        final val name // org.graphiks.kadre/Key.Named.name|{}name[0]
+            final fun <get-name>(): org.graphiks.kadre/NamedKey // org.graphiks.kadre/Key.Named.name.<get-name>|<get-name>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NamedKey // org.graphiks.kadre/Key.Named.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/NamedKey = ...): org.graphiks.kadre/Key.Named // org.graphiks.kadre/Key.Named.copy|copy(org.graphiks.kadre.NamedKey){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Key.Named.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/Key.Named.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/Key.Named.toString|toString(){}[0]
+    }
+
+    final object Unidentified : org.graphiks.kadre/Key { // org.graphiks.kadre/Key.Unidentified|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Key.Unidentified.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/Key.Unidentified.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/Key.Unidentified.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface|null[0]
+    final class Android : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.Android|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/NativeSurface.Android.<init>|<init>(org.graphiks.kadre.NativeAddress){}[0]
+
+        final val nativeWindow // org.graphiks.kadre/NativeSurface.Android.nativeWindow|{}nativeWindow[0]
+            final fun <get-nativeWindow>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Android.nativeWindow.<get-nativeWindow>|<get-nativeWindow>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Android.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/NativeSurface.Android // org.graphiks.kadre/NativeSurface.Android.copy|copy(org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.Android.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.Android.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.Android.toString|toString(){}[0]
+    }
+
+    final class Headless : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.Headless|null[0]
+        constructor <init>(org.graphiks.kadre/PhysicalSize) // org.graphiks.kadre/NativeSurface.Headless.<init>|<init>(org.graphiks.kadre.PhysicalSize){}[0]
+
+        final val sizePx // org.graphiks.kadre/NativeSurface.Headless.sizePx|{}sizePx[0]
+            final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/NativeSurface.Headless.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/NativeSurface.Headless.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/PhysicalSize = ...): org.graphiks.kadre/NativeSurface.Headless // org.graphiks.kadre/NativeSurface.Headless.copy|copy(org.graphiks.kadre.PhysicalSize){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.Headless.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.Headless.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.Headless.toString|toString(){}[0]
+    }
+
+    final class MetalLayer : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.MetalLayer|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/NativeSurface.MetalLayer.<init>|<init>(org.graphiks.kadre.NativeAddress){}[0]
+
+        final val layer // org.graphiks.kadre/NativeSurface.MetalLayer.layer|{}layer[0]
+            final fun <get-layer>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.MetalLayer.layer.<get-layer>|<get-layer>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.MetalLayer.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/NativeSurface.MetalLayer // org.graphiks.kadre/NativeSurface.MetalLayer.copy|copy(org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.MetalLayer.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.MetalLayer.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.MetalLayer.toString|toString(){}[0]
+    }
+
+    final class Wayland : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.Wayland|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress, org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/NativeSurface.Wayland.<init>|<init>(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+
+        final val display // org.graphiks.kadre/NativeSurface.Wayland.display|{}display[0]
+            final fun <get-display>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Wayland.display.<get-display>|<get-display>(){}[0]
+        final val surface // org.graphiks.kadre/NativeSurface.Wayland.surface|{}surface[0]
+            final fun <get-surface>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Wayland.surface.<get-surface>|<get-surface>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Wayland.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Wayland.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ..., org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/NativeSurface.Wayland // org.graphiks.kadre/NativeSurface.Wayland.copy|copy(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.Wayland.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.Wayland.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.Wayland.toString|toString(){}[0]
+    }
+
+    final class Win32 : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.Win32|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress, org.graphiks.kadre/NativeAddress) // org.graphiks.kadre/NativeSurface.Win32.<init>|<init>(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+
+        final val hinstance // org.graphiks.kadre/NativeSurface.Win32.hinstance|{}hinstance[0]
+            final fun <get-hinstance>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Win32.hinstance.<get-hinstance>|<get-hinstance>(){}[0]
+        final val hwnd // org.graphiks.kadre/NativeSurface.Win32.hwnd|{}hwnd[0]
+            final fun <get-hwnd>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Win32.hwnd.<get-hwnd>|<get-hwnd>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Win32.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Win32.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ..., org.graphiks.kadre/NativeAddress = ...): org.graphiks.kadre/NativeSurface.Win32 // org.graphiks.kadre/NativeSurface.Win32.copy|copy(org.graphiks.kadre.NativeAddress;org.graphiks.kadre.NativeAddress){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.Win32.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.Win32.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.Win32.toString|toString(){}[0]
+    }
+
+    final class Xlib : org.graphiks.kadre/NativeSurface { // org.graphiks.kadre/NativeSurface.Xlib|null[0]
+        constructor <init>(org.graphiks.kadre/NativeAddress, kotlin/Long) // org.graphiks.kadre/NativeSurface.Xlib.<init>|<init>(org.graphiks.kadre.NativeAddress;kotlin.Long){}[0]
+
+        final val display // org.graphiks.kadre/NativeSurface.Xlib.display|{}display[0]
+            final fun <get-display>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Xlib.display.<get-display>|<get-display>(){}[0]
+        final val window // org.graphiks.kadre/NativeSurface.Xlib.window|{}window[0]
+            final fun <get-window>(): kotlin/Long // org.graphiks.kadre/NativeSurface.Xlib.window.<get-window>|<get-window>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeSurface.Xlib.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // org.graphiks.kadre/NativeSurface.Xlib.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/NativeAddress = ..., kotlin/Long = ...): org.graphiks.kadre/NativeSurface.Xlib // org.graphiks.kadre/NativeSurface.Xlib.copy|copy(org.graphiks.kadre.NativeAddress;kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeSurface.Xlib.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeSurface.Xlib.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/NativeSurface.Xlib.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey|null[0]
+    final class Named : org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey.Named|null[0]
+        constructor <init>(org.graphiks.kadre/Scancode) // org.graphiks.kadre/PhysicalKey.Named.<init>|<init>(org.graphiks.kadre.Scancode){}[0]
+
+        final val code // org.graphiks.kadre/PhysicalKey.Named.code|{}code[0]
+            final fun <get-code>(): org.graphiks.kadre/Scancode // org.graphiks.kadre/PhysicalKey.Named.code.<get-code>|<get-code>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/Scancode // org.graphiks.kadre/PhysicalKey.Named.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/Scancode = ...): org.graphiks.kadre/PhysicalKey.Named // org.graphiks.kadre/PhysicalKey.Named.copy|copy(org.graphiks.kadre.Scancode){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalKey.Named.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalKey.Named.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalKey.Named.toString|toString(){}[0]
+    }
+
+    final class Native : org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey.Native|null[0]
+        constructor <init>(kotlin/Long) // org.graphiks.kadre/PhysicalKey.Native.<init>|<init>(kotlin.Long){}[0]
+
+        final val code // org.graphiks.kadre/PhysicalKey.Native.code|{}code[0]
+            final fun <get-code>(): kotlin/Long // org.graphiks.kadre/PhysicalKey.Native.code.<get-code>|<get-code>(){}[0]
+
+        final fun component1(): kotlin/Long // org.graphiks.kadre/PhysicalKey.Native.component1|component1(){}[0]
+        final fun copy(kotlin/Long = ...): org.graphiks.kadre/PhysicalKey.Native // org.graphiks.kadre/PhysicalKey.Native.copy|copy(kotlin.Long){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalKey.Native.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalKey.Native.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalKey.Native.toString|toString(){}[0]
+    }
+
+    final object Unidentified : org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey.Unidentified|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalKey.Unidentified.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalKey.Unidentified.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalKey.Unidentified.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/RequestError { // org.graphiks.kadre/RequestError|null[0]
+    abstract val message // org.graphiks.kadre/RequestError.message|{}message[0]
+        abstract fun <get-message>(): kotlin/String // org.graphiks.kadre/RequestError.message.<get-message>|<get-message>(){}[0]
+
+    final class Invalid : org.graphiks.kadre/RequestError { // org.graphiks.kadre/RequestError.Invalid|null[0]
+        constructor <init>(kotlin/String) // org.graphiks.kadre/RequestError.Invalid.<init>|<init>(kotlin.String){}[0]
+
+        final val message // org.graphiks.kadre/RequestError.Invalid.message|{}message[0]
+            final fun <get-message>(): kotlin/String // org.graphiks.kadre/RequestError.Invalid.message.<get-message>|<get-message>(){}[0]
+
+        final fun component1(): kotlin/String // org.graphiks.kadre/RequestError.Invalid.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): org.graphiks.kadre/RequestError.Invalid // org.graphiks.kadre/RequestError.Invalid.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/RequestError.Invalid.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/RequestError.Invalid.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/RequestError.Invalid.toString|toString(){}[0]
+    }
+
+    final class Platform : org.graphiks.kadre/RequestError { // org.graphiks.kadre/RequestError.Platform|null[0]
+        constructor <init>(kotlin/Long, kotlin/String) // org.graphiks.kadre/RequestError.Platform.<init>|<init>(kotlin.Long;kotlin.String){}[0]
+
+        final val code // org.graphiks.kadre/RequestError.Platform.code|{}code[0]
+            final fun <get-code>(): kotlin/Long // org.graphiks.kadre/RequestError.Platform.code.<get-code>|<get-code>(){}[0]
+        final val message // org.graphiks.kadre/RequestError.Platform.message|{}message[0]
+            final fun <get-message>(): kotlin/String // org.graphiks.kadre/RequestError.Platform.message.<get-message>|<get-message>(){}[0]
+
+        final fun component1(): kotlin/Long // org.graphiks.kadre/RequestError.Platform.component1|component1(){}[0]
+        final fun component2(): kotlin/String // org.graphiks.kadre/RequestError.Platform.component2|component2(){}[0]
+        final fun copy(kotlin/Long = ..., kotlin/String = ...): org.graphiks.kadre/RequestError.Platform // org.graphiks.kadre/RequestError.Platform.copy|copy(kotlin.Long;kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/RequestError.Platform.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/RequestError.Platform.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/RequestError.Platform.toString|toString(){}[0]
+    }
+
+    final class Unsupported : org.graphiks.kadre/RequestError { // org.graphiks.kadre/RequestError.Unsupported|null[0]
+        constructor <init>(kotlin/String) // org.graphiks.kadre/RequestError.Unsupported.<init>|<init>(kotlin.String){}[0]
+
+        final val message // org.graphiks.kadre/RequestError.Unsupported.message|{}message[0]
+            final fun <get-message>(): kotlin/String // org.graphiks.kadre/RequestError.Unsupported.message.<get-message>|<get-message>(){}[0]
+
+        final fun component1(): kotlin/String // org.graphiks.kadre/RequestError.Unsupported.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): org.graphiks.kadre/RequestError.Unsupported // org.graphiks.kadre/RequestError.Unsupported.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/RequestError.Unsupported.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/RequestError.Unsupported.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/RequestError.Unsupported.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/ScrollDelta { // org.graphiks.kadre/ScrollDelta|null[0]
+    final class Lines : org.graphiks.kadre/ScrollDelta { // org.graphiks.kadre/ScrollDelta.Lines|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double) // org.graphiks.kadre/ScrollDelta.Lines.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+        final val x // org.graphiks.kadre/ScrollDelta.Lines.x|{}x[0]
+            final fun <get-x>(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Lines.x.<get-x>|<get-x>(){}[0]
+        final val y // org.graphiks.kadre/ScrollDelta.Lines.y|{}y[0]
+            final fun <get-y>(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Lines.y.<get-y>|<get-y>(){}[0]
+
+        final fun component1(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Lines.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Lines.component2|component2(){}[0]
+        final fun copy(kotlin/Double = ..., kotlin/Double = ...): org.graphiks.kadre/ScrollDelta.Lines // org.graphiks.kadre/ScrollDelta.Lines.copy|copy(kotlin.Double;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ScrollDelta.Lines.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ScrollDelta.Lines.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ScrollDelta.Lines.toString|toString(){}[0]
+    }
+
+    final class Pixels : org.graphiks.kadre/ScrollDelta { // org.graphiks.kadre/ScrollDelta.Pixels|null[0]
+        constructor <init>(kotlin/Double, kotlin/Double) // org.graphiks.kadre/ScrollDelta.Pixels.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+        final val x // org.graphiks.kadre/ScrollDelta.Pixels.x|{}x[0]
+            final fun <get-x>(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Pixels.x.<get-x>|<get-x>(){}[0]
+        final val y // org.graphiks.kadre/ScrollDelta.Pixels.y|{}y[0]
+            final fun <get-y>(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Pixels.y.<get-y>|<get-y>(){}[0]
+
+        final fun component1(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Pixels.component1|component1(){}[0]
+        final fun component2(): kotlin/Double // org.graphiks.kadre/ScrollDelta.Pixels.component2|component2(){}[0]
+        final fun copy(kotlin/Double = ..., kotlin/Double = ...): org.graphiks.kadre/ScrollDelta.Pixels // org.graphiks.kadre/ScrollDelta.Pixels.copy|copy(kotlin.Double;kotlin.Double){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ScrollDelta.Pixels.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/ScrollDelta.Pixels.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/ScrollDelta.Pixels.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/SurfaceEvent { // org.graphiks.kadre/SurfaceEvent|null[0]
+    final class Created : org.graphiks.kadre/SurfaceEvent { // org.graphiks.kadre/SurfaceEvent.Created|null[0]
+        constructor <init>(org.graphiks.kadre/NativeSurface, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor) // org.graphiks.kadre/SurfaceEvent.Created.<init>|<init>(org.graphiks.kadre.NativeSurface;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+
+        final val scale // org.graphiks.kadre/SurfaceEvent.Created.scale|{}scale[0]
+            final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/SurfaceEvent.Created.scale.<get-scale>|<get-scale>(){}[0]
+        final val sizePx // org.graphiks.kadre/SurfaceEvent.Created.sizePx|{}sizePx[0]
+            final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/SurfaceEvent.Created.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+        final val surface // org.graphiks.kadre/SurfaceEvent.Created.surface|{}surface[0]
+            final fun <get-surface>(): org.graphiks.kadre/NativeSurface // org.graphiks.kadre/SurfaceEvent.Created.surface.<get-surface>|<get-surface>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/NativeSurface // org.graphiks.kadre/SurfaceEvent.Created.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/SurfaceEvent.Created.component2|component2(){}[0]
+        final fun component3(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/SurfaceEvent.Created.component3|component3(){}[0]
+        final fun copy(org.graphiks.kadre/NativeSurface = ..., org.graphiks.kadre/PhysicalSize = ..., org.graphiks.kadre/ScaleFactor = ...): org.graphiks.kadre/SurfaceEvent.Created // org.graphiks.kadre/SurfaceEvent.Created.copy|copy(org.graphiks.kadre.NativeSurface;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/SurfaceEvent.Created.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/SurfaceEvent.Created.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/SurfaceEvent.Created.toString|toString(){}[0]
+    }
+
+    final class Resized : org.graphiks.kadre/SurfaceEvent { // org.graphiks.kadre/SurfaceEvent.Resized|null[0]
+        constructor <init>(org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor) // org.graphiks.kadre/SurfaceEvent.Resized.<init>|<init>(org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+
+        final val scale // org.graphiks.kadre/SurfaceEvent.Resized.scale|{}scale[0]
+            final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/SurfaceEvent.Resized.scale.<get-scale>|<get-scale>(){}[0]
+        final val sizePx // org.graphiks.kadre/SurfaceEvent.Resized.sizePx|{}sizePx[0]
+            final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/SurfaceEvent.Resized.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/SurfaceEvent.Resized.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/SurfaceEvent.Resized.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/PhysicalSize = ..., org.graphiks.kadre/ScaleFactor = ...): org.graphiks.kadre/SurfaceEvent.Resized // org.graphiks.kadre/SurfaceEvent.Resized.copy|copy(org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/SurfaceEvent.Resized.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/SurfaceEvent.Resized.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/SurfaceEvent.Resized.toString|toString(){}[0]
+    }
+
+    final object Lost : org.graphiks.kadre/SurfaceEvent { // org.graphiks.kadre/SurfaceEvent.Lost|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/SurfaceEvent.Lost.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/SurfaceEvent.Lost.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/SurfaceEvent.Lost.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent|null[0]
+    final class Focused : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Focused|null[0]
+        constructor <init>(kotlin/Boolean) // org.graphiks.kadre/WindowEvent.Focused.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val focused // org.graphiks.kadre/WindowEvent.Focused.focused|{}focused[0]
+            final fun <get-focused>(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Focused.focused.<get-focused>|<get-focused>(){}[0]
+
+        final fun component1(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Focused.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): org.graphiks.kadre/WindowEvent.Focused // org.graphiks.kadre/WindowEvent.Focused.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Focused.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Focused.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Focused.toString|toString(){}[0]
+    }
+
+    final class Key : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Key|null[0]
+        constructor <init>(org.graphiks.kadre/PhysicalKey, org.graphiks.kadre/WindowEvent.Key?, org.graphiks.kadre/ButtonState, kotlin/Boolean, org.graphiks.kadre/Modifiers) // org.graphiks.kadre/WindowEvent.Key.<init>|<init>(org.graphiks.kadre.PhysicalKey;org.graphiks.kadre.WindowEvent.Key?;org.graphiks.kadre.ButtonState;kotlin.Boolean;org.graphiks.kadre.Modifiers){}[0]
+
+        final val logical // org.graphiks.kadre/WindowEvent.Key.logical|{}logical[0]
+            final fun <get-logical>(): org.graphiks.kadre/WindowEvent.Key? // org.graphiks.kadre/WindowEvent.Key.logical.<get-logical>|<get-logical>(){}[0]
+        final val modifiers // org.graphiks.kadre/WindowEvent.Key.modifiers|{}modifiers[0]
+            final fun <get-modifiers>(): org.graphiks.kadre/Modifiers // org.graphiks.kadre/WindowEvent.Key.modifiers.<get-modifiers>|<get-modifiers>(){}[0]
+        final val physical // org.graphiks.kadre/WindowEvent.Key.physical|{}physical[0]
+            final fun <get-physical>(): org.graphiks.kadre/PhysicalKey // org.graphiks.kadre/WindowEvent.Key.physical.<get-physical>|<get-physical>(){}[0]
+        final val repeat // org.graphiks.kadre/WindowEvent.Key.repeat|{}repeat[0]
+            final fun <get-repeat>(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Key.repeat.<get-repeat>|<get-repeat>(){}[0]
+        final val state // org.graphiks.kadre/WindowEvent.Key.state|{}state[0]
+            final fun <get-state>(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/WindowEvent.Key.state.<get-state>|<get-state>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/PhysicalKey // org.graphiks.kadre/WindowEvent.Key.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/WindowEvent.Key? // org.graphiks.kadre/WindowEvent.Key.component2|component2(){}[0]
+        final fun component3(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/WindowEvent.Key.component3|component3(){}[0]
+        final fun component4(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Key.component4|component4(){}[0]
+        final fun component5(): org.graphiks.kadre/Modifiers // org.graphiks.kadre/WindowEvent.Key.component5|component5(){}[0]
+        final fun copy(org.graphiks.kadre/PhysicalKey = ..., org.graphiks.kadre/WindowEvent.Key? = ..., org.graphiks.kadre/ButtonState = ..., kotlin/Boolean = ..., org.graphiks.kadre/Modifiers = ...): org.graphiks.kadre/WindowEvent.Key // org.graphiks.kadre/WindowEvent.Key.copy|copy(org.graphiks.kadre.PhysicalKey;org.graphiks.kadre.WindowEvent.Key?;org.graphiks.kadre.ButtonState;kotlin.Boolean;org.graphiks.kadre.Modifiers){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Key.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Key.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Key.toString|toString(){}[0]
+    }
+
+    final class PointerButton : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.PointerButton|null[0]
+        constructor <init>(org.graphiks.kadre/MouseButton, org.graphiks.kadre/ButtonState, org.graphiks.kadre/PhysicalPosition) // org.graphiks.kadre/WindowEvent.PointerButton.<init>|<init>(org.graphiks.kadre.MouseButton;org.graphiks.kadre.ButtonState;org.graphiks.kadre.PhysicalPosition){}[0]
+
+        final val button // org.graphiks.kadre/WindowEvent.PointerButton.button|{}button[0]
+            final fun <get-button>(): org.graphiks.kadre/MouseButton // org.graphiks.kadre/WindowEvent.PointerButton.button.<get-button>|<get-button>(){}[0]
+        final val position // org.graphiks.kadre/WindowEvent.PointerButton.position|{}position[0]
+            final fun <get-position>(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.PointerButton.position.<get-position>|<get-position>(){}[0]
+        final val state // org.graphiks.kadre/WindowEvent.PointerButton.state|{}state[0]
+            final fun <get-state>(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/WindowEvent.PointerButton.state.<get-state>|<get-state>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/MouseButton // org.graphiks.kadre/WindowEvent.PointerButton.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/ButtonState // org.graphiks.kadre/WindowEvent.PointerButton.component2|component2(){}[0]
+        final fun component3(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.PointerButton.component3|component3(){}[0]
+        final fun copy(org.graphiks.kadre/MouseButton = ..., org.graphiks.kadre/ButtonState = ..., org.graphiks.kadre/PhysicalPosition = ...): org.graphiks.kadre/WindowEvent.PointerButton // org.graphiks.kadre/WindowEvent.PointerButton.copy|copy(org.graphiks.kadre.MouseButton;org.graphiks.kadre.ButtonState;org.graphiks.kadre.PhysicalPosition){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.PointerButton.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.PointerButton.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.PointerButton.toString|toString(){}[0]
+    }
+
+    final class PointerEntered : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.PointerEntered|null[0]
+        constructor <init>(kotlin/Boolean) // org.graphiks.kadre/WindowEvent.PointerEntered.<init>|<init>(kotlin.Boolean){}[0]
+
+        final val entered // org.graphiks.kadre/WindowEvent.PointerEntered.entered|{}entered[0]
+            final fun <get-entered>(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.PointerEntered.entered.<get-entered>|<get-entered>(){}[0]
+
+        final fun component1(): kotlin/Boolean // org.graphiks.kadre/WindowEvent.PointerEntered.component1|component1(){}[0]
+        final fun copy(kotlin/Boolean = ...): org.graphiks.kadre/WindowEvent.PointerEntered // org.graphiks.kadre/WindowEvent.PointerEntered.copy|copy(kotlin.Boolean){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.PointerEntered.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.PointerEntered.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.PointerEntered.toString|toString(){}[0]
+    }
+
+    final class PointerMoved : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.PointerMoved|null[0]
+        constructor <init>(org.graphiks.kadre/PhysicalPosition) // org.graphiks.kadre/WindowEvent.PointerMoved.<init>|<init>(org.graphiks.kadre.PhysicalPosition){}[0]
+
+        final val position // org.graphiks.kadre/WindowEvent.PointerMoved.position|{}position[0]
+            final fun <get-position>(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.PointerMoved.position.<get-position>|<get-position>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.PointerMoved.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/PhysicalPosition = ...): org.graphiks.kadre/WindowEvent.PointerMoved // org.graphiks.kadre/WindowEvent.PointerMoved.copy|copy(org.graphiks.kadre.PhysicalPosition){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.PointerMoved.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.PointerMoved.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.PointerMoved.toString|toString(){}[0]
+    }
+
+    final class Resized : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Resized|null[0]
+        constructor <init>(org.graphiks.kadre/LogicalSize, org.graphiks.kadre/ScaleFactor) // org.graphiks.kadre/WindowEvent.Resized.<init>|<init>(org.graphiks.kadre.LogicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+
+        final val scale // org.graphiks.kadre/WindowEvent.Resized.scale|{}scale[0]
+            final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/WindowEvent.Resized.scale.<get-scale>|<get-scale>(){}[0]
+        final val sizeLogical // org.graphiks.kadre/WindowEvent.Resized.sizeLogical|{}sizeLogical[0]
+            final fun <get-sizeLogical>(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/WindowEvent.Resized.sizeLogical.<get-sizeLogical>|<get-sizeLogical>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/WindowEvent.Resized.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/WindowEvent.Resized.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/ScaleFactor = ...): org.graphiks.kadre/WindowEvent.Resized // org.graphiks.kadre/WindowEvent.Resized.copy|copy(org.graphiks.kadre.LogicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Resized.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Resized.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Resized.toString|toString(){}[0]
+    }
+
+    final class ScaleFactorChanged : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.ScaleFactorChanged|null[0]
+        constructor <init>(org.graphiks.kadre/ScaleFactor, org.graphiks.kadre/PhysicalSize) // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.<init>|<init>(org.graphiks.kadre.ScaleFactor;org.graphiks.kadre.PhysicalSize){}[0]
+
+        final val scale // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.scale|{}scale[0]
+            final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.scale.<get-scale>|<get-scale>(){}[0]
+        final val sizePx // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.sizePx|{}sizePx[0]
+            final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/ScaleFactor = ..., org.graphiks.kadre/PhysicalSize = ...): org.graphiks.kadre/WindowEvent.ScaleFactorChanged // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.copy|copy(org.graphiks.kadre.ScaleFactor;org.graphiks.kadre.PhysicalSize){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.ScaleFactorChanged.toString|toString(){}[0]
+    }
+
+    final class Scroll : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Scroll|null[0]
+        constructor <init>(org.graphiks.kadre/ScrollDelta, org.graphiks.kadre/PhysicalPosition) // org.graphiks.kadre/WindowEvent.Scroll.<init>|<init>(org.graphiks.kadre.ScrollDelta;org.graphiks.kadre.PhysicalPosition){}[0]
+
+        final val delta // org.graphiks.kadre/WindowEvent.Scroll.delta|{}delta[0]
+            final fun <get-delta>(): org.graphiks.kadre/ScrollDelta // org.graphiks.kadre/WindowEvent.Scroll.delta.<get-delta>|<get-delta>(){}[0]
+        final val position // org.graphiks.kadre/WindowEvent.Scroll.position|{}position[0]
+            final fun <get-position>(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.Scroll.position.<get-position>|<get-position>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/ScrollDelta // org.graphiks.kadre/WindowEvent.Scroll.component1|component1(){}[0]
+        final fun component2(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.Scroll.component2|component2(){}[0]
+        final fun copy(org.graphiks.kadre/ScrollDelta = ..., org.graphiks.kadre/PhysicalPosition = ...): org.graphiks.kadre/WindowEvent.Scroll // org.graphiks.kadre/WindowEvent.Scroll.copy|copy(org.graphiks.kadre.ScrollDelta;org.graphiks.kadre.PhysicalPosition){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Scroll.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Scroll.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Scroll.toString|toString(){}[0]
+    }
+
+    final class Surface : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Surface|null[0]
+        constructor <init>(org.graphiks.kadre/SurfaceEvent) // org.graphiks.kadre/WindowEvent.Surface.<init>|<init>(org.graphiks.kadre.SurfaceEvent){}[0]
+
+        final val event // org.graphiks.kadre/WindowEvent.Surface.event|{}event[0]
+            final fun <get-event>(): org.graphiks.kadre/SurfaceEvent // org.graphiks.kadre/WindowEvent.Surface.event.<get-event>|<get-event>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/SurfaceEvent // org.graphiks.kadre/WindowEvent.Surface.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/SurfaceEvent = ...): org.graphiks.kadre/WindowEvent.Surface // org.graphiks.kadre/WindowEvent.Surface.copy|copy(org.graphiks.kadre.SurfaceEvent){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Surface.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Surface.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Surface.toString|toString(){}[0]
+    }
+
+    final class Text : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Text|null[0]
+        constructor <init>(kotlin/String) // org.graphiks.kadre/WindowEvent.Text.<init>|<init>(kotlin.String){}[0]
+
+        final val text // org.graphiks.kadre/WindowEvent.Text.text|{}text[0]
+            final fun <get-text>(): kotlin/String // org.graphiks.kadre/WindowEvent.Text.text.<get-text>|<get-text>(){}[0]
+
+        final fun component1(): kotlin/String // org.graphiks.kadre/WindowEvent.Text.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): org.graphiks.kadre/WindowEvent.Text // org.graphiks.kadre/WindowEvent.Text.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Text.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Text.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Text.toString|toString(){}[0]
+    }
+
+    final class Touch : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.Touch|null[0]
+        constructor <init>(org.graphiks.kadre/TouchPhase, kotlin/Long, org.graphiks.kadre/PhysicalPosition) // org.graphiks.kadre/WindowEvent.Touch.<init>|<init>(org.graphiks.kadre.TouchPhase;kotlin.Long;org.graphiks.kadre.PhysicalPosition){}[0]
+
+        final val id // org.graphiks.kadre/WindowEvent.Touch.id|{}id[0]
+            final fun <get-id>(): kotlin/Long // org.graphiks.kadre/WindowEvent.Touch.id.<get-id>|<get-id>(){}[0]
+        final val phase // org.graphiks.kadre/WindowEvent.Touch.phase|{}phase[0]
+            final fun <get-phase>(): org.graphiks.kadre/TouchPhase // org.graphiks.kadre/WindowEvent.Touch.phase.<get-phase>|<get-phase>(){}[0]
+        final val position // org.graphiks.kadre/WindowEvent.Touch.position|{}position[0]
+            final fun <get-position>(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.Touch.position.<get-position>|<get-position>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/TouchPhase // org.graphiks.kadre/WindowEvent.Touch.component1|component1(){}[0]
+        final fun component2(): kotlin/Long // org.graphiks.kadre/WindowEvent.Touch.component2|component2(){}[0]
+        final fun component3(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/WindowEvent.Touch.component3|component3(){}[0]
+        final fun copy(org.graphiks.kadre/TouchPhase = ..., kotlin/Long = ..., org.graphiks.kadre/PhysicalPosition = ...): org.graphiks.kadre/WindowEvent.Touch // org.graphiks.kadre/WindowEvent.Touch.copy|copy(org.graphiks.kadre.TouchPhase;kotlin.Long;org.graphiks.kadre.PhysicalPosition){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.Touch.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.Touch.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.Touch.toString|toString(){}[0]
+    }
+
+    final object CloseRequested : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.CloseRequested|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.CloseRequested.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.CloseRequested.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.CloseRequested.toString|toString(){}[0]
+    }
+
+    final object RedrawRequested : org.graphiks.kadre/WindowEvent { // org.graphiks.kadre/WindowEvent.RedrawRequested|null[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowEvent.RedrawRequested.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowEvent.RedrawRequested.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/WindowEvent.RedrawRequested.toString|toString(){}[0]
+    }
+}
+
+final class org.graphiks.kadre.headless/HeadlessEventLoop : org.graphiks.kadre/EventLoop { // org.graphiks.kadre.headless/HeadlessEventLoop|null[0]
+    final var wakeUps // org.graphiks.kadre.headless/HeadlessEventLoop.wakeUps|{}wakeUps[0]
+        final fun <get-wakeUps>(): kotlin/Int // org.graphiks.kadre.headless/HeadlessEventLoop.wakeUps.<get-wakeUps>|<get-wakeUps>(){}[0]
+
+    final fun close() // org.graphiks.kadre.headless/HeadlessEventLoop.close|close(){}[0]
+    final fun createSurface(org.graphiks.kadre/Window, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ...) // org.graphiks.kadre.headless/HeadlessEventLoop.createSurface|createSurface(org.graphiks.kadre.Window;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+    final fun enqueue(org.graphiks.kadre/DeviceEvent) // org.graphiks.kadre.headless/HeadlessEventLoop.enqueue|enqueue(org.graphiks.kadre.DeviceEvent){}[0]
+    final fun enqueue(org.graphiks.kadre/Window, org.graphiks.kadre/WindowEvent) // org.graphiks.kadre.headless/HeadlessEventLoop.enqueue|enqueue(org.graphiks.kadre.Window;org.graphiks.kadre.WindowEvent){}[0]
+    final fun loseSurface(org.graphiks.kadre/Window) // org.graphiks.kadre.headless/HeadlessEventLoop.loseSurface|loseSurface(org.graphiks.kadre.Window){}[0]
+    final fun resizeSurface(org.graphiks.kadre/Window, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ...) // org.graphiks.kadre.headless/HeadlessEventLoop.resizeSurface|resizeSurface(org.graphiks.kadre.Window;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
+    final fun runBlocking(org.graphiks.kadre/Application) // org.graphiks.kadre.headless/HeadlessEventLoop.runBlocking|runBlocking(org.graphiks.kadre.Application){}[0]
+    final fun step(org.graphiks.kadre/Application): kotlin/Boolean // org.graphiks.kadre.headless/HeadlessEventLoop.step|step(org.graphiks.kadre.Application){}[0]
+    final fun wakeUp() // org.graphiks.kadre.headless/HeadlessEventLoop.wakeUp|wakeUp(){}[0]
+}
+
+final class org.graphiks.kadre.headless/HeadlessToolkit : org.graphiks.kadre/DesktopToolkit { // org.graphiks.kadre.headless/HeadlessToolkit|null[0]
+    constructor <init>(org.graphiks.kadre.headless/ManualClock = ...) // org.graphiks.kadre.headless/HeadlessToolkit.<init>|<init>(org.graphiks.kadre.headless.ManualClock){}[0]
+
+    final val clock // org.graphiks.kadre.headless/HeadlessToolkit.clock|{}clock[0]
+        final fun <get-clock>(): org.graphiks.kadre.headless/ManualClock // org.graphiks.kadre.headless/HeadlessToolkit.clock.<get-clock>|<get-clock>(){}[0]
+    final val platform // org.graphiks.kadre.headless/HeadlessToolkit.platform|{}platform[0]
+        final fun <get-platform>(): org.graphiks.kadre/PlatformName // org.graphiks.kadre.headless/HeadlessToolkit.platform.<get-platform>|<get-platform>(){}[0]
+
+    final fun createEventLoop(org.graphiks.kadre/EventLoopConfig): org.graphiks.kadre/EventLoop // org.graphiks.kadre.headless/HeadlessToolkit.createEventLoop|createEventLoop(org.graphiks.kadre.EventLoopConfig){}[0]
+    final fun supports(org.graphiks.kadre/Capability): kotlin/Boolean // org.graphiks.kadre.headless/HeadlessToolkit.supports|supports(org.graphiks.kadre.Capability){}[0]
+}
+
+final class org.graphiks.kadre.headless/ManualClock { // org.graphiks.kadre.headless/ManualClock|null[0]
+    constructor <init>(kotlin.time/Duration = ...) // org.graphiks.kadre.headless/ManualClock.<init>|<init>(kotlin.time.Duration){}[0]
+
+    final var now // org.graphiks.kadre.headless/ManualClock.now|{}now[0]
+        final fun <get-now>(): kotlin.time/Duration // org.graphiks.kadre.headless/ManualClock.now.<get-now>|<get-now>(){}[0]
+
+    final fun advance(kotlin.time/Duration) // org.graphiks.kadre.headless/ManualClock.advance|advance(kotlin.time.Duration){}[0]
+    final fun advanceTo(kotlin.time/Duration) // org.graphiks.kadre.headless/ManualClock.advanceTo|advanceTo(kotlin.time.Duration){}[0]
+}
+
+final class org.graphiks.kadre/EventLoopConfig { // org.graphiks.kadre/EventLoopConfig|null[0]
+    constructor <init>(org.graphiks.kadre/Backend = ..., kotlin/Boolean = ...) // org.graphiks.kadre/EventLoopConfig.<init>|<init>(org.graphiks.kadre.Backend;kotlin.Boolean){}[0]
+
+    final val anyThread // org.graphiks.kadre/EventLoopConfig.anyThread|{}anyThread[0]
+        final fun <get-anyThread>(): kotlin/Boolean // org.graphiks.kadre/EventLoopConfig.anyThread.<get-anyThread>|<get-anyThread>(){}[0]
+    final val backend // org.graphiks.kadre/EventLoopConfig.backend|{}backend[0]
+        final fun <get-backend>(): org.graphiks.kadre/Backend // org.graphiks.kadre/EventLoopConfig.backend.<get-backend>|<get-backend>(){}[0]
+
+    final fun component1(): org.graphiks.kadre/Backend // org.graphiks.kadre/EventLoopConfig.component1|component1(){}[0]
+    final fun component2(): kotlin/Boolean // org.graphiks.kadre/EventLoopConfig.component2|component2(){}[0]
+    final fun copy(org.graphiks.kadre/Backend = ..., kotlin/Boolean = ...): org.graphiks.kadre/EventLoopConfig // org.graphiks.kadre/EventLoopConfig.copy|copy(org.graphiks.kadre.Backend;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/EventLoopConfig.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/EventLoopConfig.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/EventLoopConfig.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/GamepadInfo { // org.graphiks.kadre/GamepadInfo|null[0]
+    constructor <init>(org.graphiks.kadre/GamepadId, kotlin/String?, kotlin/Int, kotlin/Int) // org.graphiks.kadre/GamepadInfo.<init>|<init>(org.graphiks.kadre.GamepadId;kotlin.String?;kotlin.Int;kotlin.Int){}[0]
+
+    final val axisCount // org.graphiks.kadre/GamepadInfo.axisCount|{}axisCount[0]
+        final fun <get-axisCount>(): kotlin/Int // org.graphiks.kadre/GamepadInfo.axisCount.<get-axisCount>|<get-axisCount>(){}[0]
+    final val buttonCount // org.graphiks.kadre/GamepadInfo.buttonCount|{}buttonCount[0]
+        final fun <get-buttonCount>(): kotlin/Int // org.graphiks.kadre/GamepadInfo.buttonCount.<get-buttonCount>|<get-buttonCount>(){}[0]
+    final val id // org.graphiks.kadre/GamepadInfo.id|{}id[0]
+        final fun <get-id>(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/GamepadInfo.id.<get-id>|<get-id>(){}[0]
+    final val name // org.graphiks.kadre/GamepadInfo.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // org.graphiks.kadre/GamepadInfo.name.<get-name>|<get-name>(){}[0]
+
+    final fun component1(): org.graphiks.kadre/GamepadId // org.graphiks.kadre/GamepadInfo.component1|component1(){}[0]
+    final fun component2(): kotlin/String? // org.graphiks.kadre/GamepadInfo.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // org.graphiks.kadre/GamepadInfo.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // org.graphiks.kadre/GamepadInfo.component4|component4(){}[0]
+    final fun copy(org.graphiks.kadre/GamepadId = ..., kotlin/String? = ..., kotlin/Int = ..., kotlin/Int = ...): org.graphiks.kadre/GamepadInfo // org.graphiks.kadre/GamepadInfo.copy|copy(org.graphiks.kadre.GamepadId;kotlin.String?;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/GamepadInfo.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/GamepadInfo.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/GamepadInfo.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/Insets { // org.graphiks.kadre/Insets|null[0]
+    constructor <init>(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...) // org.graphiks.kadre/Insets.<init>|<init>(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+
+    final val bottom // org.graphiks.kadre/Insets.bottom|{}bottom[0]
+        final fun <get-bottom>(): kotlin/Int // org.graphiks.kadre/Insets.bottom.<get-bottom>|<get-bottom>(){}[0]
+    final val left // org.graphiks.kadre/Insets.left|{}left[0]
+        final fun <get-left>(): kotlin/Int // org.graphiks.kadre/Insets.left.<get-left>|<get-left>(){}[0]
+    final val right // org.graphiks.kadre/Insets.right|{}right[0]
+        final fun <get-right>(): kotlin/Int // org.graphiks.kadre/Insets.right.<get-right>|<get-right>(){}[0]
+    final val top // org.graphiks.kadre/Insets.top|{}top[0]
+        final fun <get-top>(): kotlin/Int // org.graphiks.kadre/Insets.top.<get-top>|<get-top>(){}[0]
+
+    final fun component1(): kotlin/Int // org.graphiks.kadre/Insets.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // org.graphiks.kadre/Insets.component2|component2(){}[0]
+    final fun component3(): kotlin/Int // org.graphiks.kadre/Insets.component3|component3(){}[0]
+    final fun component4(): kotlin/Int // org.graphiks.kadre/Insets.component4|component4(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ...): org.graphiks.kadre/Insets // org.graphiks.kadre/Insets.copy|copy(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Insets.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/Insets.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/Insets.toString|toString(){}[0]
+
+    final object Companion { // org.graphiks.kadre/Insets.Companion|null[0]
+        final val ZERO // org.graphiks.kadre/Insets.Companion.ZERO|{}ZERO[0]
+            final fun <get-ZERO>(): org.graphiks.kadre/Insets // org.graphiks.kadre/Insets.Companion.ZERO.<get-ZERO>|<get-ZERO>(){}[0]
+    }
+}
+
+final class org.graphiks.kadre/KadreRequestException : kotlin/IllegalStateException { // org.graphiks.kadre/KadreRequestException|null[0]
+    constructor <init>(org.graphiks.kadre/RequestError) // org.graphiks.kadre/KadreRequestException.<init>|<init>(org.graphiks.kadre.RequestError){}[0]
+
+    final val error // org.graphiks.kadre/KadreRequestException.error|{}error[0]
+        final fun <get-error>(): org.graphiks.kadre/RequestError // org.graphiks.kadre/KadreRequestException.error.<get-error>|<get-error>(){}[0]
+}
+
+final class org.graphiks.kadre/LogicalPosition { // org.graphiks.kadre/LogicalPosition|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double) // org.graphiks.kadre/LogicalPosition.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+    final val x // org.graphiks.kadre/LogicalPosition.x|{}x[0]
+        final fun <get-x>(): kotlin/Double // org.graphiks.kadre/LogicalPosition.x.<get-x>|<get-x>(){}[0]
+    final val y // org.graphiks.kadre/LogicalPosition.y|{}y[0]
+        final fun <get-y>(): kotlin/Double // org.graphiks.kadre/LogicalPosition.y.<get-y>|<get-y>(){}[0]
+
+    final fun component1(): kotlin/Double // org.graphiks.kadre/LogicalPosition.component1|component1(){}[0]
+    final fun component2(): kotlin/Double // org.graphiks.kadre/LogicalPosition.component2|component2(){}[0]
+    final fun copy(kotlin/Double = ..., kotlin/Double = ...): org.graphiks.kadre/LogicalPosition // org.graphiks.kadre/LogicalPosition.copy|copy(kotlin.Double;kotlin.Double){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/LogicalPosition.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/LogicalPosition.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/LogicalPosition.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/LogicalSize { // org.graphiks.kadre/LogicalSize|null[0]
+    constructor <init>(kotlin/Double, kotlin/Double) // org.graphiks.kadre/LogicalSize.<init>|<init>(kotlin.Double;kotlin.Double){}[0]
+
+    final val height // org.graphiks.kadre/LogicalSize.height|{}height[0]
+        final fun <get-height>(): kotlin/Double // org.graphiks.kadre/LogicalSize.height.<get-height>|<get-height>(){}[0]
+    final val width // org.graphiks.kadre/LogicalSize.width|{}width[0]
+        final fun <get-width>(): kotlin/Double // org.graphiks.kadre/LogicalSize.width.<get-width>|<get-width>(){}[0]
+
+    final fun component1(): kotlin/Double // org.graphiks.kadre/LogicalSize.component1|component1(){}[0]
+    final fun component2(): kotlin/Double // org.graphiks.kadre/LogicalSize.component2|component2(){}[0]
+    final fun copy(kotlin/Double = ..., kotlin/Double = ...): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/LogicalSize.copy|copy(kotlin.Double;kotlin.Double){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/LogicalSize.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/LogicalSize.hashCode|hashCode(){}[0]
+    final fun toPhysical(org.graphiks.kadre/ScaleFactor): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/LogicalSize.toPhysical|toPhysical(org.graphiks.kadre.ScaleFactor){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/LogicalSize.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/PhysicalPosition { // org.graphiks.kadre/PhysicalPosition|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // org.graphiks.kadre/PhysicalPosition.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val x // org.graphiks.kadre/PhysicalPosition.x|{}x[0]
+        final fun <get-x>(): kotlin/Int // org.graphiks.kadre/PhysicalPosition.x.<get-x>|<get-x>(){}[0]
+    final val y // org.graphiks.kadre/PhysicalPosition.y|{}y[0]
+        final fun <get-y>(): kotlin/Int // org.graphiks.kadre/PhysicalPosition.y.<get-y>|<get-y>(){}[0]
+
+    final fun component1(): kotlin/Int // org.graphiks.kadre/PhysicalPosition.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // org.graphiks.kadre/PhysicalPosition.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ...): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/PhysicalPosition.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalPosition.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalPosition.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalPosition.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/PhysicalSize { // org.graphiks.kadre/PhysicalSize|null[0]
+    constructor <init>(kotlin/Int, kotlin/Int) // org.graphiks.kadre/PhysicalSize.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
+
+    final val height // org.graphiks.kadre/PhysicalSize.height|{}height[0]
+        final fun <get-height>(): kotlin/Int // org.graphiks.kadre/PhysicalSize.height.<get-height>|<get-height>(){}[0]
+    final val width // org.graphiks.kadre/PhysicalSize.width|{}width[0]
+        final fun <get-width>(): kotlin/Int // org.graphiks.kadre/PhysicalSize.width.<get-width>|<get-width>(){}[0]
+
+    final fun component1(): kotlin/Int // org.graphiks.kadre/PhysicalSize.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // org.graphiks.kadre/PhysicalSize.component2|component2(){}[0]
+    final fun copy(kotlin/Int = ..., kotlin/Int = ...): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/PhysicalSize.copy|copy(kotlin.Int;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalSize.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalSize.hashCode|hashCode(){}[0]
+    final fun toLogical(org.graphiks.kadre/ScaleFactor): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/PhysicalSize.toLogical|toLogical(org.graphiks.kadre.ScaleFactor){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalSize.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/SurfaceRequirements { // org.graphiks.kadre/SurfaceRequirements|null[0]
+    constructor <init>(kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Boolean = ...) // org.graphiks.kadre/SurfaceRequirements.<init>|<init>(kotlin.Boolean;kotlin.Long?;kotlin.Boolean){}[0]
+
+    final val layerBacked // org.graphiks.kadre/SurfaceRequirements.layerBacked|{}layerBacked[0]
+        final fun <get-layerBacked>(): kotlin/Boolean // org.graphiks.kadre/SurfaceRequirements.layerBacked.<get-layerBacked>|<get-layerBacked>(){}[0]
+    final val waylandEglWindow // org.graphiks.kadre/SurfaceRequirements.waylandEglWindow|{}waylandEglWindow[0]
+        final fun <get-waylandEglWindow>(): kotlin/Boolean // org.graphiks.kadre/SurfaceRequirements.waylandEglWindow.<get-waylandEglWindow>|<get-waylandEglWindow>(){}[0]
+    final val x11VisualId // org.graphiks.kadre/SurfaceRequirements.x11VisualId|{}x11VisualId[0]
+        final fun <get-x11VisualId>(): kotlin/Long? // org.graphiks.kadre/SurfaceRequirements.x11VisualId.<get-x11VisualId>|<get-x11VisualId>(){}[0]
+
+    final fun component1(): kotlin/Boolean // org.graphiks.kadre/SurfaceRequirements.component1|component1(){}[0]
+    final fun component2(): kotlin/Long? // org.graphiks.kadre/SurfaceRequirements.component2|component2(){}[0]
+    final fun component3(): kotlin/Boolean // org.graphiks.kadre/SurfaceRequirements.component3|component3(){}[0]
+    final fun copy(kotlin/Boolean = ..., kotlin/Long? = ..., kotlin/Boolean = ...): org.graphiks.kadre/SurfaceRequirements // org.graphiks.kadre/SurfaceRequirements.copy|copy(kotlin.Boolean;kotlin.Long?;kotlin.Boolean){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/SurfaceRequirements.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/SurfaceRequirements.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/SurfaceRequirements.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/VideoMode { // org.graphiks.kadre/VideoMode|null[0]
+    constructor <init>(org.graphiks.kadre/PhysicalSize, kotlin/Int) // org.graphiks.kadre/VideoMode.<init>|<init>(org.graphiks.kadre.PhysicalSize;kotlin.Int){}[0]
+
+    final val refreshRateHertz // org.graphiks.kadre/VideoMode.refreshRateHertz|{}refreshRateHertz[0]
+        final fun <get-refreshRateHertz>(): kotlin/Double // org.graphiks.kadre/VideoMode.refreshRateHertz.<get-refreshRateHertz>|<get-refreshRateHertz>(){}[0]
+    final val refreshRateMilliHertz // org.graphiks.kadre/VideoMode.refreshRateMilliHertz|{}refreshRateMilliHertz[0]
+        final fun <get-refreshRateMilliHertz>(): kotlin/Int // org.graphiks.kadre/VideoMode.refreshRateMilliHertz.<get-refreshRateMilliHertz>|<get-refreshRateMilliHertz>(){}[0]
+    final val size // org.graphiks.kadre/VideoMode.size|{}size[0]
+        final fun <get-size>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/VideoMode.size.<get-size>|<get-size>(){}[0]
+
+    final fun component1(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/VideoMode.component1|component1(){}[0]
+    final fun component2(): kotlin/Int // org.graphiks.kadre/VideoMode.component2|component2(){}[0]
+    final fun copy(org.graphiks.kadre/PhysicalSize = ..., kotlin/Int = ...): org.graphiks.kadre/VideoMode // org.graphiks.kadre/VideoMode.copy|copy(org.graphiks.kadre.PhysicalSize;kotlin.Int){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/VideoMode.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/VideoMode.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/VideoMode.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/WindowAttributes { // org.graphiks.kadre/WindowAttributes|null[0]
+    constructor <init>(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ...) // org.graphiks.kadre/WindowAttributes.<init>|<init>(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements){}[0]
+
+    final val decorations // org.graphiks.kadre/WindowAttributes.decorations|{}decorations[0]
+        final fun <get-decorations>(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.decorations.<get-decorations>|<get-decorations>(){}[0]
+    final val fullscreen // org.graphiks.kadre/WindowAttributes.fullscreen|{}fullscreen[0]
+        final fun <get-fullscreen>(): org.graphiks.kadre/FullscreenMode? // org.graphiks.kadre/WindowAttributes.fullscreen.<get-fullscreen>|<get-fullscreen>(){}[0]
+    final val level // org.graphiks.kadre/WindowAttributes.level|{}level[0]
+        final fun <get-level>(): org.graphiks.kadre/WindowLevel // org.graphiks.kadre/WindowAttributes.level.<get-level>|<get-level>(){}[0]
+    final val minSize // org.graphiks.kadre/WindowAttributes.minSize|{}minSize[0]
+        final fun <get-minSize>(): org.graphiks.kadre/LogicalSize? // org.graphiks.kadre/WindowAttributes.minSize.<get-minSize>|<get-minSize>(){}[0]
+    final val resizable // org.graphiks.kadre/WindowAttributes.resizable|{}resizable[0]
+        final fun <get-resizable>(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.resizable.<get-resizable>|<get-resizable>(){}[0]
+    final val size // org.graphiks.kadre/WindowAttributes.size|{}size[0]
+        final fun <get-size>(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/WindowAttributes.size.<get-size>|<get-size>(){}[0]
+    final val surfaceRequirements // org.graphiks.kadre/WindowAttributes.surfaceRequirements|{}surfaceRequirements[0]
+        final fun <get-surfaceRequirements>(): org.graphiks.kadre/SurfaceRequirements // org.graphiks.kadre/WindowAttributes.surfaceRequirements.<get-surfaceRequirements>|<get-surfaceRequirements>(){}[0]
+    final val title // org.graphiks.kadre/WindowAttributes.title|{}title[0]
+        final fun <get-title>(): kotlin/String // org.graphiks.kadre/WindowAttributes.title.<get-title>|<get-title>(){}[0]
+    final val visible // org.graphiks.kadre/WindowAttributes.visible|{}visible[0]
+        final fun <get-visible>(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.visible.<get-visible>|<get-visible>(){}[0]
+
+    final fun component1(): kotlin/String // org.graphiks.kadre/WindowAttributes.component1|component1(){}[0]
+    final fun component2(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/WindowAttributes.component2|component2(){}[0]
+    final fun component3(): org.graphiks.kadre/LogicalSize? // org.graphiks.kadre/WindowAttributes.component3|component3(){}[0]
+    final fun component4(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.component4|component4(){}[0]
+    final fun component5(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.component5|component5(){}[0]
+    final fun component6(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.component6|component6(){}[0]
+    final fun component7(): org.graphiks.kadre/WindowLevel // org.graphiks.kadre/WindowAttributes.component7|component7(){}[0]
+    final fun component8(): org.graphiks.kadre/FullscreenMode? // org.graphiks.kadre/WindowAttributes.component8|component8(){}[0]
+    final fun component9(): org.graphiks.kadre/SurfaceRequirements // org.graphiks.kadre/WindowAttributes.component9|component9(){}[0]
+    final fun copy(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ...): org.graphiks.kadre/WindowAttributes // org.graphiks.kadre/WindowAttributes.copy|copy(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowAttributes.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/WindowAttributes.toString|toString(){}[0]
+}
+
+final value class org.graphiks.kadre/GamepadId { // org.graphiks.kadre/GamepadId|null[0]
+    constructor <init>(kotlin/Long) // org.graphiks.kadre/GamepadId.<init>|<init>(kotlin.Long){}[0]
+
+    final val raw // org.graphiks.kadre/GamepadId.raw|{}raw[0]
+        final fun <get-raw>(): kotlin/Long // org.graphiks.kadre/GamepadId.raw.<get-raw>|<get-raw>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/GamepadId.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/GamepadId.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/GamepadId.toString|toString(){}[0]
+}
+
+final value class org.graphiks.kadre/Modifiers { // org.graphiks.kadre/Modifiers|null[0]
+    constructor <init>(kotlin/Int) // org.graphiks.kadre/Modifiers.<init>|<init>(kotlin.Int){}[0]
+
+    final val alt // org.graphiks.kadre/Modifiers.alt|{}alt[0]
+        final fun <get-alt>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.alt.<get-alt>|<get-alt>(){}[0]
+    final val bits // org.graphiks.kadre/Modifiers.bits|{}bits[0]
+        final fun <get-bits>(): kotlin/Int // org.graphiks.kadre/Modifiers.bits.<get-bits>|<get-bits>(){}[0]
+    final val capsLock // org.graphiks.kadre/Modifiers.capsLock|{}capsLock[0]
+        final fun <get-capsLock>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.capsLock.<get-capsLock>|<get-capsLock>(){}[0]
+    final val control // org.graphiks.kadre/Modifiers.control|{}control[0]
+        final fun <get-control>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.control.<get-control>|<get-control>(){}[0]
+    final val meta // org.graphiks.kadre/Modifiers.meta|{}meta[0]
+        final fun <get-meta>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.meta.<get-meta>|<get-meta>(){}[0]
+    final val numLock // org.graphiks.kadre/Modifiers.numLock|{}numLock[0]
+        final fun <get-numLock>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.numLock.<get-numLock>|<get-numLock>(){}[0]
+    final val shift // org.graphiks.kadre/Modifiers.shift|{}shift[0]
+        final fun <get-shift>(): kotlin/Boolean // org.graphiks.kadre/Modifiers.shift.<get-shift>|<get-shift>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/Modifiers.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/Modifiers.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/Modifiers.toString|toString(){}[0]
+
+    final object Companion { // org.graphiks.kadre/Modifiers.Companion|null[0]
+        final const val ALT // org.graphiks.kadre/Modifiers.Companion.ALT|{}ALT[0]
+            final fun <get-ALT>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.ALT.<get-ALT>|<get-ALT>(){}[0]
+        final const val CAPS_LOCK // org.graphiks.kadre/Modifiers.Companion.CAPS_LOCK|{}CAPS_LOCK[0]
+            final fun <get-CAPS_LOCK>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.CAPS_LOCK.<get-CAPS_LOCK>|<get-CAPS_LOCK>(){}[0]
+        final const val CONTROL // org.graphiks.kadre/Modifiers.Companion.CONTROL|{}CONTROL[0]
+            final fun <get-CONTROL>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.CONTROL.<get-CONTROL>|<get-CONTROL>(){}[0]
+        final const val META // org.graphiks.kadre/Modifiers.Companion.META|{}META[0]
+            final fun <get-META>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.META.<get-META>|<get-META>(){}[0]
+        final const val NUM_LOCK // org.graphiks.kadre/Modifiers.Companion.NUM_LOCK|{}NUM_LOCK[0]
+            final fun <get-NUM_LOCK>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.NUM_LOCK.<get-NUM_LOCK>|<get-NUM_LOCK>(){}[0]
+        final const val SHIFT // org.graphiks.kadre/Modifiers.Companion.SHIFT|{}SHIFT[0]
+            final fun <get-SHIFT>(): kotlin/Int // org.graphiks.kadre/Modifiers.Companion.SHIFT.<get-SHIFT>|<get-SHIFT>(){}[0]
+
+        final val NONE // org.graphiks.kadre/Modifiers.Companion.NONE|{}NONE[0]
+            final fun <get-NONE>(): org.graphiks.kadre/Modifiers // org.graphiks.kadre/Modifiers.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
+    }
+}
+
+final value class org.graphiks.kadre/NativeAddress { // org.graphiks.kadre/NativeAddress|null[0]
+    constructor <init>(kotlin/Long) // org.graphiks.kadre/NativeAddress.<init>|<init>(kotlin.Long){}[0]
+
+    final val raw // org.graphiks.kadre/NativeAddress.raw|{}raw[0]
+        final fun <get-raw>(): kotlin/Long // org.graphiks.kadre/NativeAddress.raw.<get-raw>|<get-raw>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/NativeAddress.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/NativeAddress.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/NativeAddress.toString|toString(){}[0]
+
+    final object Companion { // org.graphiks.kadre/NativeAddress.Companion|null[0]
+        final val NULL // org.graphiks.kadre/NativeAddress.Companion.NULL|{}NULL[0]
+            final fun <get-NULL>(): org.graphiks.kadre/NativeAddress // org.graphiks.kadre/NativeAddress.Companion.NULL.<get-NULL>|<get-NULL>(){}[0]
+    }
+}
+
+final value class org.graphiks.kadre/ScaleFactor { // org.graphiks.kadre/ScaleFactor|null[0]
+    constructor <init>(kotlin/Double) // org.graphiks.kadre/ScaleFactor.<init>|<init>(kotlin.Double){}[0]
+
+    final val value // org.graphiks.kadre/ScaleFactor.value|{}value[0]
+        final fun <get-value>(): kotlin/Double // org.graphiks.kadre/ScaleFactor.value.<get-value>|<get-value>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/ScaleFactor.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/ScaleFactor.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/ScaleFactor.toString|toString(){}[0]
+
+    final object Companion { // org.graphiks.kadre/ScaleFactor.Companion|null[0]
+        final val ONE // org.graphiks.kadre/ScaleFactor.Companion.ONE|{}ONE[0]
+            final fun <get-ONE>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/ScaleFactor.Companion.ONE.<get-ONE>|<get-ONE>(){}[0]
+    }
+}
+
+final value class org.graphiks.kadre/WindowId { // org.graphiks.kadre/WindowId|null[0]
+    constructor <init>(kotlin/Long) // org.graphiks.kadre/WindowId.<init>|<init>(kotlin.Long){}[0]
+
+    final val raw // org.graphiks.kadre/WindowId.raw|{}raw[0]
+        final fun <get-raw>(): kotlin/Long // org.graphiks.kadre/WindowId.raw.<get-raw>|<get-raw>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowId.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowId.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/WindowId.toString|toString(){}[0]
+}
+
+final fun <#A: kotlin/Any?> (org.graphiks.kadre/RequestResult<#A>).org.graphiks.kadre/getOrElse(kotlin/Function0<#A>): #A // org.graphiks.kadre/getOrElse|getOrElse@org.graphiks.kadre.RequestResult<0:0>(kotlin.Function0<0:0>){0§<kotlin.Any?>}[0]
+final fun <#A: kotlin/Any?> (org.graphiks.kadre/RequestResult<#A>).org.graphiks.kadre/getOrThrow(): #A // org.graphiks.kadre/getOrThrow|getOrThrow@org.graphiks.kadre.RequestResult<0:0>(){0§<kotlin.Any?>}[0]

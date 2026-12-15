@@ -1,0 +1,1382 @@
+public abstract interface class org/graphiks/kadre/Application {
+	public fun onAboutToWait (Lorg/graphiks/kadre/ApplicationHost;)V
+	public fun onDeviceEvent (Lorg/graphiks/kadre/DeviceEvent;)V
+	public fun onExit (Lorg/graphiks/kadre/ApplicationHost;)V
+	public fun onResumed (Lorg/graphiks/kadre/ApplicationHost;)V
+	public fun onStart (Lorg/graphiks/kadre/ApplicationHost;)V
+	public fun onSuspended (Lorg/graphiks/kadre/ApplicationHost;)V
+	public fun onWindowEvent-opUVeHw (JLorg/graphiks/kadre/WindowEvent;)V
+}
+
+public final class org/graphiks/kadre/Application$DefaultImpls {
+	public static fun onAboutToWait (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/ApplicationHost;)V
+	public static fun onDeviceEvent (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/DeviceEvent;)V
+	public static fun onExit (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/ApplicationHost;)V
+	public static fun onResumed (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/ApplicationHost;)V
+	public static fun onStart (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/ApplicationHost;)V
+	public static fun onSuspended (Lorg/graphiks/kadre/Application;Lorg/graphiks/kadre/ApplicationHost;)V
+	public static fun onWindowEvent-opUVeHw (Lorg/graphiks/kadre/Application;JLorg/graphiks/kadre/WindowEvent;)V
+}
+
+public abstract interface class org/graphiks/kadre/ApplicationHost {
+	public abstract fun createWindow (Lorg/graphiks/kadre/ExternalSurface;Lorg/graphiks/kadre/WindowAttributes;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun createWindow (Lorg/graphiks/kadre/WindowAttributes;)Lorg/graphiks/kadre/RequestResult;
+	public static synthetic fun createWindow$default (Lorg/graphiks/kadre/ApplicationHost;Lorg/graphiks/kadre/ExternalSurface;Lorg/graphiks/kadre/WindowAttributes;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult;
+	public static synthetic fun createWindow$default (Lorg/graphiks/kadre/ApplicationHost;Lorg/graphiks/kadre/WindowAttributes;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun displays ()Lorg/graphiks/kadre/DisplayTopology;
+	public abstract fun exit ()V
+	public abstract fun gamepads ()Lorg/graphiks/kadre/GamepadSource;
+	public abstract fun getControlFlow ()Lorg/graphiks/kadre/ControlFlow;
+	public abstract fun now-UwyO8pc ()J
+	public abstract fun setControlFlow (Lorg/graphiks/kadre/ControlFlow;)V
+	public abstract fun wakeUp ()V
+	public abstract fun window-9TTrqj8 (J)Lorg/graphiks/kadre/Window;
+	public abstract fun windows ()Ljava/util/List;
+}
+
+public final class org/graphiks/kadre/ApplicationHost$DefaultImpls {
+	public static synthetic fun createWindow$default (Lorg/graphiks/kadre/ApplicationHost;Lorg/graphiks/kadre/ExternalSurface;Lorg/graphiks/kadre/WindowAttributes;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult;
+	public static synthetic fun createWindow$default (Lorg/graphiks/kadre/ApplicationHost;Lorg/graphiks/kadre/WindowAttributes;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult;
+}
+
+public final class org/graphiks/kadre/Backend : java/lang/Enum {
+	public static final field ANDROID Lorg/graphiks/kadre/Backend;
+	public static final field APPKIT Lorg/graphiks/kadre/Backend;
+	public static final field AUTO Lorg/graphiks/kadre/Backend;
+	public static final field HEADLESS Lorg/graphiks/kadre/Backend;
+	public static final field IOS Lorg/graphiks/kadre/Backend;
+	public static final field WAYLAND Lorg/graphiks/kadre/Backend;
+	public static final field WIN32 Lorg/graphiks/kadre/Backend;
+	public static final field X11 Lorg/graphiks/kadre/Backend;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/Backend;
+	public static fun values ()[Lorg/graphiks/kadre/Backend;
+}
+
+public final class org/graphiks/kadre/ButtonState : java/lang/Enum {
+	public static final field PRESSED Lorg/graphiks/kadre/ButtonState;
+	public static final field RELEASED Lorg/graphiks/kadre/ButtonState;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/ButtonState;
+	public static fun values ()[Lorg/graphiks/kadre/ButtonState;
+}
+
+public final class org/graphiks/kadre/Capability : java/lang/Enum {
+	public static final field CURSOR_ICON Lorg/graphiks/kadre/Capability;
+	public static final field CURSOR_POSITION Lorg/graphiks/kadre/Capability;
+	public static final field DECORATIONS Lorg/graphiks/kadre/Capability;
+	public static final field DISPLAY_TOPOLOGY Lorg/graphiks/kadre/Capability;
+	public static final field EXCLUSIVE_FULLSCREEN Lorg/graphiks/kadre/Capability;
+	public static final field EXTERNAL_SURFACE Lorg/graphiks/kadre/Capability;
+	public static final field GAMEPAD Lorg/graphiks/kadre/Capability;
+	public static final field POINTER_LOCK Lorg/graphiks/kadre/Capability;
+	public static final field TOUCH Lorg/graphiks/kadre/Capability;
+	public static final field WINDOW_CHROME Lorg/graphiks/kadre/Capability;
+	public static final field WINDOW_POSITION Lorg/graphiks/kadre/Capability;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/Capability;
+	public static fun values ()[Lorg/graphiks/kadre/Capability;
+}
+
+public abstract interface class org/graphiks/kadre/ControlFlow {
+}
+
+public final class org/graphiks/kadre/ControlFlow$Poll : org/graphiks/kadre/ControlFlow {
+	public static final field INSTANCE Lorg/graphiks/kadre/ControlFlow$Poll;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ControlFlow$Wait : org/graphiks/kadre/ControlFlow {
+	public static final field INSTANCE Lorg/graphiks/kadre/ControlFlow$Wait;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ControlFlow$WaitUntil : org/graphiks/kadre/ControlFlow {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun copy-LRDsOJo (J)Lorg/graphiks/kadre/ControlFlow$WaitUntil;
+	public static synthetic fun copy-LRDsOJo$default (Lorg/graphiks/kadre/ControlFlow$WaitUntil;JILjava/lang/Object;)Lorg/graphiks/kadre/ControlFlow$WaitUntil;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDeadline-UwyO8pc ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/CursorControl {
+	public abstract fun setIcon (Lorg/graphiks/kadre/CursorIcon;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setPosition (Lorg/graphiks/kadre/PhysicalPosition;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setVisible (Z)Lorg/graphiks/kadre/RequestResult;
+}
+
+public final class org/graphiks/kadre/CursorIcon : java/lang/Enum {
+	public static final field CROSSHAIR Lorg/graphiks/kadre/CursorIcon;
+	public static final field DEFAULT Lorg/graphiks/kadre/CursorIcon;
+	public static final field HELP Lorg/graphiks/kadre/CursorIcon;
+	public static final field MOVE Lorg/graphiks/kadre/CursorIcon;
+	public static final field NONE Lorg/graphiks/kadre/CursorIcon;
+	public static final field NOT_ALLOWED Lorg/graphiks/kadre/CursorIcon;
+	public static final field POINTER Lorg/graphiks/kadre/CursorIcon;
+	public static final field RESIZE_DIAGONAL_NESW Lorg/graphiks/kadre/CursorIcon;
+	public static final field RESIZE_DIAGONAL_NWSE Lorg/graphiks/kadre/CursorIcon;
+	public static final field RESIZE_HORIZONTAL Lorg/graphiks/kadre/CursorIcon;
+	public static final field RESIZE_VERTICAL Lorg/graphiks/kadre/CursorIcon;
+	public static final field TEXT Lorg/graphiks/kadre/CursorIcon;
+	public static final field WAIT Lorg/graphiks/kadre/CursorIcon;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/CursorIcon;
+	public static fun values ()[Lorg/graphiks/kadre/CursorIcon;
+}
+
+public abstract interface class org/graphiks/kadre/DesktopToolkit : org/graphiks/kadre/Toolkit {
+	public abstract fun createEventLoop (Lorg/graphiks/kadre/EventLoopConfig;)Lorg/graphiks/kadre/EventLoop;
+	public static synthetic fun createEventLoop$default (Lorg/graphiks/kadre/DesktopToolkit;Lorg/graphiks/kadre/EventLoopConfig;ILjava/lang/Object;)Lorg/graphiks/kadre/EventLoop;
+}
+
+public final class org/graphiks/kadre/DesktopToolkit$DefaultImpls {
+	public static synthetic fun createEventLoop$default (Lorg/graphiks/kadre/DesktopToolkit;Lorg/graphiks/kadre/EventLoopConfig;ILjava/lang/Object;)Lorg/graphiks/kadre/EventLoop;
+}
+
+public abstract interface class org/graphiks/kadre/DeviceEvent {
+}
+
+public final class org/graphiks/kadre/DeviceEvent$GamepadAxisChanged : org/graphiks/kadre/DeviceEvent {
+	public synthetic fun <init> (JLorg/graphiks/kadre/GamepadAxis;DLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-ieXD6B0 ()J
+	public final fun component2 ()Lorg/graphiks/kadre/GamepadAxis;
+	public final fun component3 ()D
+	public final fun copy-38kXqSs (JLorg/graphiks/kadre/GamepadAxis;D)Lorg/graphiks/kadre/DeviceEvent$GamepadAxisChanged;
+	public static synthetic fun copy-38kXqSs$default (Lorg/graphiks/kadre/DeviceEvent$GamepadAxisChanged;JLorg/graphiks/kadre/GamepadAxis;DILjava/lang/Object;)Lorg/graphiks/kadre/DeviceEvent$GamepadAxisChanged;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAxis ()Lorg/graphiks/kadre/GamepadAxis;
+	public final fun getId-ieXD6B0 ()J
+	public final fun getValue ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DeviceEvent$GamepadButtonChanged : org/graphiks/kadre/DeviceEvent {
+	public synthetic fun <init> (JLorg/graphiks/kadre/GamepadButton;Lorg/graphiks/kadre/ButtonState;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-ieXD6B0 ()J
+	public final fun component2 ()Lorg/graphiks/kadre/GamepadButton;
+	public final fun component3 ()Lorg/graphiks/kadre/ButtonState;
+	public final fun copy-38kXqSs (JLorg/graphiks/kadre/GamepadButton;Lorg/graphiks/kadre/ButtonState;)Lorg/graphiks/kadre/DeviceEvent$GamepadButtonChanged;
+	public static synthetic fun copy-38kXqSs$default (Lorg/graphiks/kadre/DeviceEvent$GamepadButtonChanged;JLorg/graphiks/kadre/GamepadButton;Lorg/graphiks/kadre/ButtonState;ILjava/lang/Object;)Lorg/graphiks/kadre/DeviceEvent$GamepadButtonChanged;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getButton ()Lorg/graphiks/kadre/GamepadButton;
+	public final fun getId-ieXD6B0 ()J
+	public final fun getState ()Lorg/graphiks/kadre/ButtonState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DeviceEvent$GamepadConnected : org/graphiks/kadre/DeviceEvent {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-ieXD6B0 ()J
+	public final fun copy-3JnbG1I (J)Lorg/graphiks/kadre/DeviceEvent$GamepadConnected;
+	public static synthetic fun copy-3JnbG1I$default (Lorg/graphiks/kadre/DeviceEvent$GamepadConnected;JILjava/lang/Object;)Lorg/graphiks/kadre/DeviceEvent$GamepadConnected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId-ieXD6B0 ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DeviceEvent$GamepadDisconnected : org/graphiks/kadre/DeviceEvent {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-ieXD6B0 ()J
+	public final fun copy-3JnbG1I (J)Lorg/graphiks/kadre/DeviceEvent$GamepadDisconnected;
+	public static synthetic fun copy-3JnbG1I$default (Lorg/graphiks/kadre/DeviceEvent$GamepadDisconnected;JILjava/lang/Object;)Lorg/graphiks/kadre/DeviceEvent$GamepadDisconnected;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId-ieXD6B0 ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DeviceEvent$RawPointerMotion : org/graphiks/kadre/DeviceEvent {
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lorg/graphiks/kadre/DeviceEvent$RawPointerMotion;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DeviceEvent$RawPointerMotion;DDILjava/lang/Object;)Lorg/graphiks/kadre/DeviceEvent$RawPointerMotion;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDx ()D
+	public final fun getDy ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/DisplayTopology {
+	public abstract fun getPrimary ()Lorg/graphiks/kadre/Monitor;
+	public abstract fun monitors ()Ljava/util/List;
+}
+
+public abstract interface class org/graphiks/kadre/EventLoop : java/lang/AutoCloseable {
+	public abstract fun close ()V
+	public abstract fun runBlocking (Lorg/graphiks/kadre/Application;)V
+	public abstract fun wakeUp ()V
+}
+
+public final class org/graphiks/kadre/EventLoopConfig {
+	public fun <init> ()V
+	public fun <init> (Lorg/graphiks/kadre/Backend;Z)V
+	public synthetic fun <init> (Lorg/graphiks/kadre/Backend;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/Backend;
+	public final fun component2 ()Z
+	public final fun copy (Lorg/graphiks/kadre/Backend;Z)Lorg/graphiks/kadre/EventLoopConfig;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/EventLoopConfig;Lorg/graphiks/kadre/Backend;ZILjava/lang/Object;)Lorg/graphiks/kadre/EventLoopConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAnyThread ()Z
+	public final fun getBackend ()Lorg/graphiks/kadre/Backend;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/ExternalSurface {
+}
+
+public final class org/graphiks/kadre/ExternalSurface$AppKitView : org/graphiks/kadre/ExternalSurface {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun copy-0PUHrRc (J)Lorg/graphiks/kadre/ExternalSurface$AppKitView;
+	public static synthetic fun copy-0PUHrRc$default (Lorg/graphiks/kadre/ExternalSurface$AppKitView;JILjava/lang/Object;)Lorg/graphiks/kadre/ExternalSurface$AppKitView;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNsView-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ExternalSurface$WaylandSurface : org/graphiks/kadre/ExternalSurface {
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun component2-wZWzAzM ()J
+	public final fun copy-40is-M0 (JJ)Lorg/graphiks/kadre/ExternalSurface$WaylandSurface;
+	public static synthetic fun copy-40is-M0$default (Lorg/graphiks/kadre/ExternalSurface$WaylandSurface;JJILjava/lang/Object;)Lorg/graphiks/kadre/ExternalSurface$WaylandSurface;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplay-wZWzAzM ()J
+	public final fun getSurface-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ExternalSurface$Win32Window : org/graphiks/kadre/ExternalSurface {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun copy-0PUHrRc (J)Lorg/graphiks/kadre/ExternalSurface$Win32Window;
+	public static synthetic fun copy-0PUHrRc$default (Lorg/graphiks/kadre/ExternalSurface$Win32Window;JILjava/lang/Object;)Lorg/graphiks/kadre/ExternalSurface$Win32Window;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHwnd-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ExternalSurface$XlibWindow : org/graphiks/kadre/ExternalSurface {
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun component2 ()J
+	public final fun copy-rQSHk90 (JJ)Lorg/graphiks/kadre/ExternalSurface$XlibWindow;
+	public static synthetic fun copy-rQSHk90$default (Lorg/graphiks/kadre/ExternalSurface$XlibWindow;JJILjava/lang/Object;)Lorg/graphiks/kadre/ExternalSurface$XlibWindow;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplay-wZWzAzM ()J
+	public final fun getWindow ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/FullscreenMode {
+}
+
+public final class org/graphiks/kadre/FullscreenMode$Borderless : org/graphiks/kadre/FullscreenMode {
+	public static final field INSTANCE Lorg/graphiks/kadre/FullscreenMode$Borderless;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/FullscreenMode$Exclusive : org/graphiks/kadre/FullscreenMode {
+	public fun <init> ()V
+	public fun <init> (Lorg/graphiks/kadre/Monitor;Lorg/graphiks/kadre/VideoMode;)V
+	public synthetic fun <init> (Lorg/graphiks/kadre/Monitor;Lorg/graphiks/kadre/VideoMode;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/Monitor;
+	public final fun component2 ()Lorg/graphiks/kadre/VideoMode;
+	public final fun copy (Lorg/graphiks/kadre/Monitor;Lorg/graphiks/kadre/VideoMode;)Lorg/graphiks/kadre/FullscreenMode$Exclusive;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/FullscreenMode$Exclusive;Lorg/graphiks/kadre/Monitor;Lorg/graphiks/kadre/VideoMode;ILjava/lang/Object;)Lorg/graphiks/kadre/FullscreenMode$Exclusive;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMode ()Lorg/graphiks/kadre/VideoMode;
+	public final fun getMonitor ()Lorg/graphiks/kadre/Monitor;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/GamepadAxis : java/lang/Enum {
+	public static final field LEFT_STICK_X Lorg/graphiks/kadre/GamepadAxis;
+	public static final field LEFT_STICK_Y Lorg/graphiks/kadre/GamepadAxis;
+	public static final field LEFT_TRIGGER Lorg/graphiks/kadre/GamepadAxis;
+	public static final field RIGHT_STICK_X Lorg/graphiks/kadre/GamepadAxis;
+	public static final field RIGHT_STICK_Y Lorg/graphiks/kadre/GamepadAxis;
+	public static final field RIGHT_TRIGGER Lorg/graphiks/kadre/GamepadAxis;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/GamepadAxis;
+	public static fun values ()[Lorg/graphiks/kadre/GamepadAxis;
+}
+
+public final class org/graphiks/kadre/GamepadButton : java/lang/Enum {
+	public static final field DPAD_DOWN Lorg/graphiks/kadre/GamepadButton;
+	public static final field DPAD_LEFT Lorg/graphiks/kadre/GamepadButton;
+	public static final field DPAD_RIGHT Lorg/graphiks/kadre/GamepadButton;
+	public static final field DPAD_UP Lorg/graphiks/kadre/GamepadButton;
+	public static final field EAST Lorg/graphiks/kadre/GamepadButton;
+	public static final field HOME Lorg/graphiks/kadre/GamepadButton;
+	public static final field LEFT_BUMPER Lorg/graphiks/kadre/GamepadButton;
+	public static final field LEFT_STICK Lorg/graphiks/kadre/GamepadButton;
+	public static final field LEFT_TRIGGER Lorg/graphiks/kadre/GamepadButton;
+	public static final field NORTH Lorg/graphiks/kadre/GamepadButton;
+	public static final field RIGHT_BUMPER Lorg/graphiks/kadre/GamepadButton;
+	public static final field RIGHT_STICK Lorg/graphiks/kadre/GamepadButton;
+	public static final field RIGHT_TRIGGER Lorg/graphiks/kadre/GamepadButton;
+	public static final field SELECT Lorg/graphiks/kadre/GamepadButton;
+	public static final field SOUTH Lorg/graphiks/kadre/GamepadButton;
+	public static final field START Lorg/graphiks/kadre/GamepadButton;
+	public static final field WEST Lorg/graphiks/kadre/GamepadButton;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/GamepadButton;
+	public static fun values ()[Lorg/graphiks/kadre/GamepadButton;
+}
+
+public final class org/graphiks/kadre/GamepadId {
+	public static final synthetic fun box-impl (J)Lorg/graphiks/kadre/GamepadId;
+	public static fun constructor-impl (J)J
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (JLjava/lang/Object;)Z
+	public static final fun equals-impl0 (JJ)Z
+	public final fun getRaw ()J
+	public fun hashCode ()I
+	public static fun hashCode-impl (J)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (J)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()J
+}
+
+public final class org/graphiks/kadre/GamepadInfo {
+	public synthetic fun <init> (JLjava/lang/String;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-ieXD6B0 ()J
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy-C6GtTJ8 (JLjava/lang/String;II)Lorg/graphiks/kadre/GamepadInfo;
+	public static synthetic fun copy-C6GtTJ8$default (Lorg/graphiks/kadre/GamepadInfo;JLjava/lang/String;IIILjava/lang/Object;)Lorg/graphiks/kadre/GamepadInfo;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAxisCount ()I
+	public final fun getButtonCount ()I
+	public final fun getId-ieXD6B0 ()J
+	public final fun getName ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/GamepadSource {
+	public abstract fun gamepads ()Ljava/util/List;
+	public abstract fun setRumble-C6GtTJ8 (JDDJ)Lorg/graphiks/kadre/RequestResult;
+}
+
+public final class org/graphiks/kadre/Insets {
+	public static final field Companion Lorg/graphiks/kadre/Insets$Companion;
+	public fun <init> ()V
+	public fun <init> (IIII)V
+	public synthetic fun <init> (IIIIILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun component4 ()I
+	public final fun copy (IIII)Lorg/graphiks/kadre/Insets;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/Insets;IIIIILjava/lang/Object;)Lorg/graphiks/kadre/Insets;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBottom ()I
+	public final fun getLeft ()I
+	public final fun getRight ()I
+	public final fun getTop ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/Insets$Companion {
+	public final fun getZERO ()Lorg/graphiks/kadre/Insets;
+}
+
+public final class org/graphiks/kadre/KadreRequestException : java/lang/IllegalStateException {
+	public fun <init> (Lorg/graphiks/kadre/RequestError;)V
+	public final fun getError ()Lorg/graphiks/kadre/RequestError;
+}
+
+public abstract interface class org/graphiks/kadre/Key {
+}
+
+public final class org/graphiks/kadre/Key$Character : org/graphiks/kadre/Key {
+	public fun <init> (C)V
+	public final fun component1 ()C
+	public final fun copy (C)Lorg/graphiks/kadre/Key$Character;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/Key$Character;CILjava/lang/Object;)Lorg/graphiks/kadre/Key$Character;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()C
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/Key$Dead : org/graphiks/kadre/Key {
+	public fun <init> (Ljava/lang/Character;)V
+	public final fun component1 ()Ljava/lang/Character;
+	public final fun copy (Ljava/lang/Character;)Lorg/graphiks/kadre/Key$Dead;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/Key$Dead;Ljava/lang/Character;ILjava/lang/Object;)Lorg/graphiks/kadre/Key$Dead;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAccent ()Ljava/lang/Character;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/Key$Named : org/graphiks/kadre/Key {
+	public fun <init> (Lorg/graphiks/kadre/NamedKey;)V
+	public final fun component1 ()Lorg/graphiks/kadre/NamedKey;
+	public final fun copy (Lorg/graphiks/kadre/NamedKey;)Lorg/graphiks/kadre/Key$Named;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/Key$Named;Lorg/graphiks/kadre/NamedKey;ILjava/lang/Object;)Lorg/graphiks/kadre/Key$Named;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getName ()Lorg/graphiks/kadre/NamedKey;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/Key$Unidentified : org/graphiks/kadre/Key {
+	public static final field INSTANCE Lorg/graphiks/kadre/Key$Unidentified;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/LogicalPosition {
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lorg/graphiks/kadre/LogicalPosition;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/LogicalPosition;DDILjava/lang/Object;)Lorg/graphiks/kadre/LogicalPosition;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX ()D
+	public final fun getY ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/LogicalSize {
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lorg/graphiks/kadre/LogicalSize;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/LogicalSize;DDILjava/lang/Object;)Lorg/graphiks/kadre/LogicalSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()D
+	public final fun getWidth ()D
+	public fun hashCode ()I
+	public final fun toPhysical-8L4MzP4 (D)Lorg/graphiks/kadre/PhysicalSize;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/Modifiers {
+	public static final field ALT I
+	public static final field CAPS_LOCK I
+	public static final field CONTROL I
+	public static final field Companion Lorg/graphiks/kadre/Modifiers$Companion;
+	public static final field META I
+	public static final field NUM_LOCK I
+	public static final field SHIFT I
+	public static final synthetic fun box-impl (I)Lorg/graphiks/kadre/Modifiers;
+	public static fun constructor-impl (I)I
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (ILjava/lang/Object;)Z
+	public static final fun equals-impl0 (II)Z
+	public static final fun getAlt-impl (I)Z
+	public final fun getBits ()I
+	public static final fun getCapsLock-impl (I)Z
+	public static final fun getControl-impl (I)Z
+	public static final fun getMeta-impl (I)Z
+	public static final fun getNumLock-impl (I)Z
+	public static final fun getShift-impl (I)Z
+	public fun hashCode ()I
+	public static fun hashCode-impl (I)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (I)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()I
+}
+
+public final class org/graphiks/kadre/Modifiers$Companion {
+	public final fun getNONE-9JGvesw ()I
+}
+
+public abstract interface class org/graphiks/kadre/Monitor {
+	public abstract fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
+	public abstract fun getName ()Ljava/lang/String;
+	public abstract fun getScale-bYRMArA ()D
+	public abstract fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public abstract fun videoModes ()Ljava/util/List;
+}
+
+public final class org/graphiks/kadre/MouseButton : java/lang/Enum {
+	public static final field BACK Lorg/graphiks/kadre/MouseButton;
+	public static final field FORWARD Lorg/graphiks/kadre/MouseButton;
+	public static final field LEFT Lorg/graphiks/kadre/MouseButton;
+	public static final field MIDDLE Lorg/graphiks/kadre/MouseButton;
+	public static final field OTHER Lorg/graphiks/kadre/MouseButton;
+	public static final field RIGHT Lorg/graphiks/kadre/MouseButton;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/MouseButton;
+	public static fun values ()[Lorg/graphiks/kadre/MouseButton;
+}
+
+public final class org/graphiks/kadre/NamedKey : java/lang/Enum {
+	public static final field ARROW_DOWN Lorg/graphiks/kadre/NamedKey;
+	public static final field ARROW_LEFT Lorg/graphiks/kadre/NamedKey;
+	public static final field ARROW_RIGHT Lorg/graphiks/kadre/NamedKey;
+	public static final field ARROW_UP Lorg/graphiks/kadre/NamedKey;
+	public static final field BACKSPACE Lorg/graphiks/kadre/NamedKey;
+	public static final field DELETE Lorg/graphiks/kadre/NamedKey;
+	public static final field END Lorg/graphiks/kadre/NamedKey;
+	public static final field ENTER Lorg/graphiks/kadre/NamedKey;
+	public static final field ESCAPE Lorg/graphiks/kadre/NamedKey;
+	public static final field F1 Lorg/graphiks/kadre/NamedKey;
+	public static final field F10 Lorg/graphiks/kadre/NamedKey;
+	public static final field F11 Lorg/graphiks/kadre/NamedKey;
+	public static final field F12 Lorg/graphiks/kadre/NamedKey;
+	public static final field F2 Lorg/graphiks/kadre/NamedKey;
+	public static final field F3 Lorg/graphiks/kadre/NamedKey;
+	public static final field F4 Lorg/graphiks/kadre/NamedKey;
+	public static final field F5 Lorg/graphiks/kadre/NamedKey;
+	public static final field F6 Lorg/graphiks/kadre/NamedKey;
+	public static final field F7 Lorg/graphiks/kadre/NamedKey;
+	public static final field F8 Lorg/graphiks/kadre/NamedKey;
+	public static final field F9 Lorg/graphiks/kadre/NamedKey;
+	public static final field HOME Lorg/graphiks/kadre/NamedKey;
+	public static final field INSERT Lorg/graphiks/kadre/NamedKey;
+	public static final field PAGE_DOWN Lorg/graphiks/kadre/NamedKey;
+	public static final field PAGE_UP Lorg/graphiks/kadre/NamedKey;
+	public static final field SPACE Lorg/graphiks/kadre/NamedKey;
+	public static final field TAB Lorg/graphiks/kadre/NamedKey;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/NamedKey;
+	public static fun values ()[Lorg/graphiks/kadre/NamedKey;
+}
+
+public final class org/graphiks/kadre/NativeAddress {
+	public static final field Companion Lorg/graphiks/kadre/NativeAddress$Companion;
+	public static final synthetic fun box-impl (J)Lorg/graphiks/kadre/NativeAddress;
+	public static fun constructor-impl (J)J
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (JLjava/lang/Object;)Z
+	public static final fun equals-impl0 (JJ)Z
+	public final fun getRaw ()J
+	public fun hashCode ()I
+	public static fun hashCode-impl (J)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (J)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()J
+}
+
+public final class org/graphiks/kadre/NativeAddress$Companion {
+	public final fun getNULL-wZWzAzM ()J
+}
+
+public abstract interface class org/graphiks/kadre/NativeSurface {
+}
+
+public final class org/graphiks/kadre/NativeSurface$Android : org/graphiks/kadre/NativeSurface {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun copy-0PUHrRc (J)Lorg/graphiks/kadre/NativeSurface$Android;
+	public static synthetic fun copy-0PUHrRc$default (Lorg/graphiks/kadre/NativeSurface$Android;JILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$Android;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getNativeWindow-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/NativeSurface$Headless : org/graphiks/kadre/NativeSurface {
+	public fun <init> (Lorg/graphiks/kadre/PhysicalSize;)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun copy (Lorg/graphiks/kadre/PhysicalSize;)Lorg/graphiks/kadre/NativeSurface$Headless;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/NativeSurface$Headless;Lorg/graphiks/kadre/PhysicalSize;ILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$Headless;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/NativeSurface$MetalLayer : org/graphiks/kadre/NativeSurface {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun copy-0PUHrRc (J)Lorg/graphiks/kadre/NativeSurface$MetalLayer;
+	public static synthetic fun copy-0PUHrRc$default (Lorg/graphiks/kadre/NativeSurface$MetalLayer;JILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$MetalLayer;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLayer-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/NativeSurface$Wayland : org/graphiks/kadre/NativeSurface {
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun component2-wZWzAzM ()J
+	public final fun copy-40is-M0 (JJ)Lorg/graphiks/kadre/NativeSurface$Wayland;
+	public static synthetic fun copy-40is-M0$default (Lorg/graphiks/kadre/NativeSurface$Wayland;JJILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$Wayland;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplay-wZWzAzM ()J
+	public final fun getSurface-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/NativeSurface$Win32 : org/graphiks/kadre/NativeSurface {
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun component2-wZWzAzM ()J
+	public final fun copy-40is-M0 (JJ)Lorg/graphiks/kadre/NativeSurface$Win32;
+	public static synthetic fun copy-40is-M0$default (Lorg/graphiks/kadre/NativeSurface$Win32;JJILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$Win32;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHinstance-wZWzAzM ()J
+	public final fun getHwnd-wZWzAzM ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/NativeSurface$Xlib : org/graphiks/kadre/NativeSurface {
+	public synthetic fun <init> (JJLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-wZWzAzM ()J
+	public final fun component2 ()J
+	public final fun copy-rQSHk90 (JJ)Lorg/graphiks/kadre/NativeSurface$Xlib;
+	public static synthetic fun copy-rQSHk90$default (Lorg/graphiks/kadre/NativeSurface$Xlib;JJILjava/lang/Object;)Lorg/graphiks/kadre/NativeSurface$Xlib;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDisplay-wZWzAzM ()J
+	public final fun getWindow ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/PhysicalKey {
+}
+
+public final class org/graphiks/kadre/PhysicalKey$Named : org/graphiks/kadre/PhysicalKey {
+	public fun <init> (Lorg/graphiks/kadre/Scancode;)V
+	public final fun component1 ()Lorg/graphiks/kadre/Scancode;
+	public final fun copy (Lorg/graphiks/kadre/Scancode;)Lorg/graphiks/kadre/PhysicalKey$Named;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/PhysicalKey$Named;Lorg/graphiks/kadre/Scancode;ILjava/lang/Object;)Lorg/graphiks/kadre/PhysicalKey$Named;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()Lorg/graphiks/kadre/Scancode;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PhysicalKey$Native : org/graphiks/kadre/PhysicalKey {
+	public fun <init> (J)V
+	public final fun component1 ()J
+	public final fun copy (J)Lorg/graphiks/kadre/PhysicalKey$Native;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/PhysicalKey$Native;JILjava/lang/Object;)Lorg/graphiks/kadre/PhysicalKey$Native;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PhysicalKey$Unidentified : org/graphiks/kadre/PhysicalKey {
+	public static final field INSTANCE Lorg/graphiks/kadre/PhysicalKey$Unidentified;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PhysicalPosition {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lorg/graphiks/kadre/PhysicalPosition;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/PhysicalPosition;IIILjava/lang/Object;)Lorg/graphiks/kadre/PhysicalPosition;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX ()I
+	public final fun getY ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PhysicalSize {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lorg/graphiks/kadre/PhysicalSize;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/PhysicalSize;IIILjava/lang/Object;)Lorg/graphiks/kadre/PhysicalSize;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getHeight ()I
+	public final fun getWidth ()I
+	public fun hashCode ()I
+	public final fun toLogical-8L4MzP4 (D)Lorg/graphiks/kadre/LogicalSize;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PlatformName : java/lang/Enum {
+	public static final field ANDROID Lorg/graphiks/kadre/PlatformName;
+	public static final field HEADLESS Lorg/graphiks/kadre/PlatformName;
+	public static final field IOS Lorg/graphiks/kadre/PlatformName;
+	public static final field LINUX_WAYLAND Lorg/graphiks/kadre/PlatformName;
+	public static final field LINUX_X11 Lorg/graphiks/kadre/PlatformName;
+	public static final field MACOS Lorg/graphiks/kadre/PlatformName;
+	public static final field WINDOWS Lorg/graphiks/kadre/PlatformName;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/PlatformName;
+	public static fun values ()[Lorg/graphiks/kadre/PlatformName;
+}
+
+public abstract interface class org/graphiks/kadre/PointerLock {
+	public abstract fun isLocked ()Z
+	public abstract fun setLocked (Z)Lorg/graphiks/kadre/RequestResult;
+}
+
+public abstract interface class org/graphiks/kadre/RequestError {
+	public abstract fun getMessage ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/RequestError$Invalid : org/graphiks/kadre/RequestError {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lorg/graphiks/kadre/RequestError$Invalid;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/RequestError$Invalid;Ljava/lang/String;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestError$Invalid;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/RequestError$Platform : org/graphiks/kadre/RequestError {
+	public fun <init> (JLjava/lang/String;)V
+	public final fun component1 ()J
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (JLjava/lang/String;)Lorg/graphiks/kadre/RequestError$Platform;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/RequestError$Platform;JLjava/lang/String;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestError$Platform;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCode ()J
+	public fun getMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/RequestError$Unsupported : org/graphiks/kadre/RequestError {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lorg/graphiks/kadre/RequestError$Unsupported;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/RequestError$Unsupported;Ljava/lang/String;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestError$Unsupported;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getMessage ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/RequestResult {
+	public fun getOrNull ()Ljava/lang/Object;
+	public fun isSuccess ()Z
+}
+
+public final class org/graphiks/kadre/RequestResult$DefaultImpls {
+	public static fun getOrNull (Lorg/graphiks/kadre/RequestResult;)Ljava/lang/Object;
+	public static fun isSuccess (Lorg/graphiks/kadre/RequestResult;)Z
+}
+
+public final class org/graphiks/kadre/RequestResult$Failure : org/graphiks/kadre/RequestResult {
+	public fun <init> (Lorg/graphiks/kadre/RequestError;)V
+	public final fun component1 ()Lorg/graphiks/kadre/RequestError;
+	public final fun copy (Lorg/graphiks/kadre/RequestError;)Lorg/graphiks/kadre/RequestResult$Failure;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/RequestResult$Failure;Lorg/graphiks/kadre/RequestError;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult$Failure;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lorg/graphiks/kadre/RequestError;
+	public synthetic fun getOrNull ()Ljava/lang/Object;
+	public fun getOrNull ()Ljava/lang/Void;
+	public fun hashCode ()I
+	public fun isSuccess ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/RequestResult$Success : org/graphiks/kadre/RequestResult {
+	public fun <init> (Ljava/lang/Object;)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun copy (Ljava/lang/Object;)Lorg/graphiks/kadre/RequestResult$Success;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/RequestResult$Success;Ljava/lang/Object;ILjava/lang/Object;)Lorg/graphiks/kadre/RequestResult$Success;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getOrNull ()Ljava/lang/Object;
+	public final fun getValue ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun isSuccess ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/RequestResultKt {
+	public static final fun getOrElse (Lorg/graphiks/kadre/RequestResult;Lkotlin/jvm/functions/Function0;)Ljava/lang/Object;
+	public static final fun getOrThrow (Lorg/graphiks/kadre/RequestResult;)Ljava/lang/Object;
+}
+
+public final class org/graphiks/kadre/ScaleFactor {
+	public static final field Companion Lorg/graphiks/kadre/ScaleFactor$Companion;
+	public static final synthetic fun box-impl (D)Lorg/graphiks/kadre/ScaleFactor;
+	public static fun constructor-impl (D)D
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (DLjava/lang/Object;)Z
+	public static final fun equals-impl0 (DD)Z
+	public final fun getValue ()D
+	public fun hashCode ()I
+	public static fun hashCode-impl (D)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (D)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()D
+}
+
+public final class org/graphiks/kadre/ScaleFactor$Companion {
+	public final fun getONE-bYRMArA ()D
+}
+
+public final class org/graphiks/kadre/Scancode : java/lang/Enum {
+	public static final field A Lorg/graphiks/kadre/Scancode;
+	public static final field ABNT_C1 Lorg/graphiks/kadre/Scancode;
+	public static final field ABNT_C2 Lorg/graphiks/kadre/Scancode;
+	public static final field ALT_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field ALT_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field ARROW_DOWN Lorg/graphiks/kadre/Scancode;
+	public static final field ARROW_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field ARROW_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field ARROW_UP Lorg/graphiks/kadre/Scancode;
+	public static final field B Lorg/graphiks/kadre/Scancode;
+	public static final field BACKQUOTE Lorg/graphiks/kadre/Scancode;
+	public static final field BACKSLASH Lorg/graphiks/kadre/Scancode;
+	public static final field BACKSPACE Lorg/graphiks/kadre/Scancode;
+	public static final field BRACKET_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field BRACKET_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field BRIGHTNESS_DOWN Lorg/graphiks/kadre/Scancode;
+	public static final field BRIGHTNESS_UP Lorg/graphiks/kadre/Scancode;
+	public static final field BROWSER_BACK Lorg/graphiks/kadre/Scancode;
+	public static final field BROWSER_FORWARD Lorg/graphiks/kadre/Scancode;
+	public static final field BROWSER_HOME Lorg/graphiks/kadre/Scancode;
+	public static final field BROWSER_REFRESH Lorg/graphiks/kadre/Scancode;
+	public static final field BROWSER_STOP Lorg/graphiks/kadre/Scancode;
+	public static final field C Lorg/graphiks/kadre/Scancode;
+	public static final field CAPS_LOCK Lorg/graphiks/kadre/Scancode;
+	public static final field COMMA Lorg/graphiks/kadre/Scancode;
+	public static final field CONTEXT_MENU Lorg/graphiks/kadre/Scancode;
+	public static final field CONTROL_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field CONTROL_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field CONVERT Lorg/graphiks/kadre/Scancode;
+	public static final field D Lorg/graphiks/kadre/Scancode;
+	public static final field DELETE Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_0 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_1 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_2 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_3 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_4 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_5 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_6 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_7 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_8 Lorg/graphiks/kadre/Scancode;
+	public static final field DIGIT_9 Lorg/graphiks/kadre/Scancode;
+	public static final field E Lorg/graphiks/kadre/Scancode;
+	public static final field EJECT Lorg/graphiks/kadre/Scancode;
+	public static final field END Lorg/graphiks/kadre/Scancode;
+	public static final field ENTER Lorg/graphiks/kadre/Scancode;
+	public static final field EQUAL Lorg/graphiks/kadre/Scancode;
+	public static final field ESCAPE Lorg/graphiks/kadre/Scancode;
+	public static final field F Lorg/graphiks/kadre/Scancode;
+	public static final field F1 Lorg/graphiks/kadre/Scancode;
+	public static final field F10 Lorg/graphiks/kadre/Scancode;
+	public static final field F11 Lorg/graphiks/kadre/Scancode;
+	public static final field F12 Lorg/graphiks/kadre/Scancode;
+	public static final field F2 Lorg/graphiks/kadre/Scancode;
+	public static final field F3 Lorg/graphiks/kadre/Scancode;
+	public static final field F4 Lorg/graphiks/kadre/Scancode;
+	public static final field F5 Lorg/graphiks/kadre/Scancode;
+	public static final field F6 Lorg/graphiks/kadre/Scancode;
+	public static final field F7 Lorg/graphiks/kadre/Scancode;
+	public static final field F8 Lorg/graphiks/kadre/Scancode;
+	public static final field F9 Lorg/graphiks/kadre/Scancode;
+	public static final field G Lorg/graphiks/kadre/Scancode;
+	public static final field H Lorg/graphiks/kadre/Scancode;
+	public static final field HENKAN Lorg/graphiks/kadre/Scancode;
+	public static final field HOME Lorg/graphiks/kadre/Scancode;
+	public static final field I Lorg/graphiks/kadre/Scancode;
+	public static final field INSERT Lorg/graphiks/kadre/Scancode;
+	public static final field INTL_BACKSLASH Lorg/graphiks/kadre/Scancode;
+	public static final field INTL_RO Lorg/graphiks/kadre/Scancode;
+	public static final field INTL_YEN Lorg/graphiks/kadre/Scancode;
+	public static final field ISO_LEVEL3_SHIFT Lorg/graphiks/kadre/Scancode;
+	public static final field J Lorg/graphiks/kadre/Scancode;
+	public static final field K Lorg/graphiks/kadre/Scancode;
+	public static final field KATAKANA_HIRAGANA Lorg/graphiks/kadre/Scancode;
+	public static final field KEYBOARD_BACKLIGHT_DOWN Lorg/graphiks/kadre/Scancode;
+	public static final field KEYBOARD_BACKLIGHT_UP Lorg/graphiks/kadre/Scancode;
+	public static final field L Lorg/graphiks/kadre/Scancode;
+	public static final field LANG1 Lorg/graphiks/kadre/Scancode;
+	public static final field LANG2 Lorg/graphiks/kadre/Scancode;
+	public static final field LANG3 Lorg/graphiks/kadre/Scancode;
+	public static final field LANG4 Lorg/graphiks/kadre/Scancode;
+	public static final field LANG5 Lorg/graphiks/kadre/Scancode;
+	public static final field LAUNCH_APP1 Lorg/graphiks/kadre/Scancode;
+	public static final field LAUNCH_APP2 Lorg/graphiks/kadre/Scancode;
+	public static final field LAUNCH_CALCULATOR Lorg/graphiks/kadre/Scancode;
+	public static final field LAUNCH_MAIL Lorg/graphiks/kadre/Scancode;
+	public static final field LAUNCH_MUSIC Lorg/graphiks/kadre/Scancode;
+	public static final field M Lorg/graphiks/kadre/Scancode;
+	public static final field MEDIA_NEXT Lorg/graphiks/kadre/Scancode;
+	public static final field MEDIA_PLAY_PAUSE Lorg/graphiks/kadre/Scancode;
+	public static final field MEDIA_PREVIOUS Lorg/graphiks/kadre/Scancode;
+	public static final field MEDIA_STOP Lorg/graphiks/kadre/Scancode;
+	public static final field META_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field META_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field MINUS Lorg/graphiks/kadre/Scancode;
+	public static final field MUHENKAN Lorg/graphiks/kadre/Scancode;
+	public static final field N Lorg/graphiks/kadre/Scancode;
+	public static final field NON_CONVERT Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_0 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_1 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_2 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_3 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_4 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_5 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_6 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_7 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_8 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_9 Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_ADD Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_DECIMAL Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_DIVIDE Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_ENTER Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_MULTIPLY Lorg/graphiks/kadre/Scancode;
+	public static final field NUMPAD_SUBTRACT Lorg/graphiks/kadre/Scancode;
+	public static final field NUM_LOCK Lorg/graphiks/kadre/Scancode;
+	public static final field O Lorg/graphiks/kadre/Scancode;
+	public static final field P Lorg/graphiks/kadre/Scancode;
+	public static final field PAGE_DOWN Lorg/graphiks/kadre/Scancode;
+	public static final field PAGE_UP Lorg/graphiks/kadre/Scancode;
+	public static final field PAUSE Lorg/graphiks/kadre/Scancode;
+	public static final field PERIOD Lorg/graphiks/kadre/Scancode;
+	public static final field POWER Lorg/graphiks/kadre/Scancode;
+	public static final field PRINT_SCREEN Lorg/graphiks/kadre/Scancode;
+	public static final field Q Lorg/graphiks/kadre/Scancode;
+	public static final field QUOTE Lorg/graphiks/kadre/Scancode;
+	public static final field R Lorg/graphiks/kadre/Scancode;
+	public static final field S Lorg/graphiks/kadre/Scancode;
+	public static final field SCROLL_LOCK Lorg/graphiks/kadre/Scancode;
+	public static final field SEMICOLON Lorg/graphiks/kadre/Scancode;
+	public static final field SHIFT_LEFT Lorg/graphiks/kadre/Scancode;
+	public static final field SHIFT_RIGHT Lorg/graphiks/kadre/Scancode;
+	public static final field SLASH Lorg/graphiks/kadre/Scancode;
+	public static final field SLEEP Lorg/graphiks/kadre/Scancode;
+	public static final field SPACE Lorg/graphiks/kadre/Scancode;
+	public static final field T Lorg/graphiks/kadre/Scancode;
+	public static final field TAB Lorg/graphiks/kadre/Scancode;
+	public static final field U Lorg/graphiks/kadre/Scancode;
+	public static final field V Lorg/graphiks/kadre/Scancode;
+	public static final field VOLUME_DOWN Lorg/graphiks/kadre/Scancode;
+	public static final field VOLUME_MUTE Lorg/graphiks/kadre/Scancode;
+	public static final field VOLUME_UP Lorg/graphiks/kadre/Scancode;
+	public static final field W Lorg/graphiks/kadre/Scancode;
+	public static final field WAKE Lorg/graphiks/kadre/Scancode;
+	public static final field X Lorg/graphiks/kadre/Scancode;
+	public static final field Y Lorg/graphiks/kadre/Scancode;
+	public static final field Z Lorg/graphiks/kadre/Scancode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/Scancode;
+	public static fun values ()[Lorg/graphiks/kadre/Scancode;
+}
+
+public abstract interface class org/graphiks/kadre/ScrollDelta {
+}
+
+public final class org/graphiks/kadre/ScrollDelta$Lines : org/graphiks/kadre/ScrollDelta {
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lorg/graphiks/kadre/ScrollDelta$Lines;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/ScrollDelta$Lines;DDILjava/lang/Object;)Lorg/graphiks/kadre/ScrollDelta$Lines;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX ()D
+	public final fun getY ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/ScrollDelta$Pixels : org/graphiks/kadre/ScrollDelta {
+	public fun <init> (DD)V
+	public final fun component1 ()D
+	public final fun component2 ()D
+	public final fun copy (DD)Lorg/graphiks/kadre/ScrollDelta$Pixels;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/ScrollDelta$Pixels;DDILjava/lang/Object;)Lorg/graphiks/kadre/ScrollDelta$Pixels;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getX ()D
+	public final fun getY ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/SurfaceEvent {
+}
+
+public final class org/graphiks/kadre/SurfaceEvent$Created : org/graphiks/kadre/SurfaceEvent {
+	public synthetic fun <init> (Lorg/graphiks/kadre/NativeSurface;Lorg/graphiks/kadre/PhysicalSize;DLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/NativeSurface;
+	public final fun component2 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun component3-bYRMArA ()D
+	public final fun copy-tWxaLaU (Lorg/graphiks/kadre/NativeSurface;Lorg/graphiks/kadre/PhysicalSize;D)Lorg/graphiks/kadre/SurfaceEvent$Created;
+	public static synthetic fun copy-tWxaLaU$default (Lorg/graphiks/kadre/SurfaceEvent$Created;Lorg/graphiks/kadre/NativeSurface;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)Lorg/graphiks/kadre/SurfaceEvent$Created;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getScale-bYRMArA ()D
+	public final fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun getSurface ()Lorg/graphiks/kadre/NativeSurface;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/SurfaceEvent$Lost : org/graphiks/kadre/SurfaceEvent {
+	public static final field INSTANCE Lorg/graphiks/kadre/SurfaceEvent$Lost;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/SurfaceEvent$Resized : org/graphiks/kadre/SurfaceEvent {
+	public synthetic fun <init> (Lorg/graphiks/kadre/PhysicalSize;DLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun component2-bYRMArA ()D
+	public final fun copy-YZGYt64 (Lorg/graphiks/kadre/PhysicalSize;D)Lorg/graphiks/kadre/SurfaceEvent$Resized;
+	public static synthetic fun copy-YZGYt64$default (Lorg/graphiks/kadre/SurfaceEvent$Resized;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)Lorg/graphiks/kadre/SurfaceEvent$Resized;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getScale-bYRMArA ()D
+	public final fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/SurfaceHost {
+	public abstract fun getCurrent ()Lorg/graphiks/kadre/NativeSurface;
+	public abstract fun getInsets ()Lorg/graphiks/kadre/Insets;
+	public abstract fun getScale-bYRMArA ()D
+	public abstract fun getSizeLogical ()Lorg/graphiks/kadre/LogicalSize;
+	public abstract fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+}
+
+public final class org/graphiks/kadre/SurfaceRequirements {
+	public fun <init> ()V
+	public fun <init> (ZLjava/lang/Long;Z)V
+	public synthetic fun <init> (ZLjava/lang/Long;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Ljava/lang/Long;
+	public final fun component3 ()Z
+	public final fun copy (ZLjava/lang/Long;Z)Lorg/graphiks/kadre/SurfaceRequirements;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/SurfaceRequirements;ZLjava/lang/Long;ZILjava/lang/Object;)Lorg/graphiks/kadre/SurfaceRequirements;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLayerBacked ()Z
+	public final fun getWaylandEglWindow ()Z
+	public final fun getX11VisualId ()Ljava/lang/Long;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/Toolkit {
+	public abstract fun getPlatform ()Lorg/graphiks/kadre/PlatformName;
+	public abstract fun supports (Lorg/graphiks/kadre/Capability;)Z
+}
+
+public final class org/graphiks/kadre/TouchPhase : java/lang/Enum {
+	public static final field CANCELLED Lorg/graphiks/kadre/TouchPhase;
+	public static final field ENDED Lorg/graphiks/kadre/TouchPhase;
+	public static final field MOVED Lorg/graphiks/kadre/TouchPhase;
+	public static final field STARTED Lorg/graphiks/kadre/TouchPhase;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/TouchPhase;
+	public static fun values ()[Lorg/graphiks/kadre/TouchPhase;
+}
+
+public final class org/graphiks/kadre/VideoMode {
+	public fun <init> (Lorg/graphiks/kadre/PhysicalSize;I)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun component2 ()I
+	public final fun copy (Lorg/graphiks/kadre/PhysicalSize;I)Lorg/graphiks/kadre/VideoMode;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/PhysicalSize;IILjava/lang/Object;)Lorg/graphiks/kadre/VideoMode;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRefreshRateHertz ()D
+	public final fun getRefreshRateMilliHertz ()I
+	public final fun getSize ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/Window : java/lang/AutoCloseable {
+	public abstract fun close ()V
+	public abstract fun getChrome ()Lorg/graphiks/kadre/WindowChrome;
+	public abstract fun getCursor ()Lorg/graphiks/kadre/CursorControl;
+	public abstract fun getId-YaBfDAE ()J
+	public abstract fun getPointerLock ()Lorg/graphiks/kadre/PointerLock;
+	public abstract fun getSurface ()Lorg/graphiks/kadre/SurfaceHost;
+	public abstract fun requestClose ()V
+	public abstract fun requestRedraw ()V
+}
+
+public final class org/graphiks/kadre/WindowAttributes {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;)V
+	public synthetic fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun component3 ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun component4 ()Z
+	public final fun component5 ()Z
+	public final fun component6 ()Z
+	public final fun component7 ()Lorg/graphiks/kadre/WindowLevel;
+	public final fun component8 ()Lorg/graphiks/kadre/FullscreenMode;
+	public final fun component9 ()Lorg/graphiks/kadre/SurfaceRequirements;
+	public final fun copy (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;)Lorg/graphiks/kadre/WindowAttributes;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowAttributes;Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowAttributes;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDecorations ()Z
+	public final fun getFullscreen ()Lorg/graphiks/kadre/FullscreenMode;
+	public final fun getLevel ()Lorg/graphiks/kadre/WindowLevel;
+	public final fun getMinSize ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun getResizable ()Z
+	public final fun getSize ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun getSurfaceRequirements ()Lorg/graphiks/kadre/SurfaceRequirements;
+	public final fun getTitle ()Ljava/lang/String;
+	public final fun getVisible ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/WindowChrome {
+	public abstract fun getDecorations ()Z
+	public abstract fun getLevel ()Lorg/graphiks/kadre/WindowLevel;
+	public abstract fun getResizable ()Z
+	public abstract fun getTitle ()Ljava/lang/String;
+	public abstract fun getVisible ()Z
+	public abstract fun setDecorations (Z)V
+	public abstract fun setFullscreen (Lorg/graphiks/kadre/FullscreenMode;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setLevel (Lorg/graphiks/kadre/WindowLevel;)V
+	public abstract fun setMaxSize (Lorg/graphiks/kadre/LogicalSize;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setMinSize (Lorg/graphiks/kadre/LogicalSize;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setPosition (Lorg/graphiks/kadre/LogicalPosition;)Lorg/graphiks/kadre/RequestResult;
+	public abstract fun setResizable (Z)V
+	public abstract fun setTitle (Ljava/lang/String;)V
+	public abstract fun setVisible (Z)V
+}
+
+public abstract interface class org/graphiks/kadre/WindowEvent {
+}
+
+public final class org/graphiks/kadre/WindowEvent$CloseRequested : org/graphiks/kadre/WindowEvent {
+	public static final field INSTANCE Lorg/graphiks/kadre/WindowEvent$CloseRequested;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Focused : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Z)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lorg/graphiks/kadre/WindowEvent$Focused;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$Focused;ZILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Focused;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getFocused ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Key : org/graphiks/kadre/WindowEvent {
+	public synthetic fun <init> (Lorg/graphiks/kadre/PhysicalKey;Lorg/graphiks/kadre/WindowEvent$Key;Lorg/graphiks/kadre/ButtonState;ZILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalKey;
+	public final fun component2 ()Lorg/graphiks/kadre/WindowEvent$Key;
+	public final fun component3 ()Lorg/graphiks/kadre/ButtonState;
+	public final fun component4 ()Z
+	public final fun component5-9JGvesw ()I
+	public final fun copy-3PAWCOA (Lorg/graphiks/kadre/PhysicalKey;Lorg/graphiks/kadre/WindowEvent$Key;Lorg/graphiks/kadre/ButtonState;ZI)Lorg/graphiks/kadre/WindowEvent$Key;
+	public static synthetic fun copy-3PAWCOA$default (Lorg/graphiks/kadre/WindowEvent$Key;Lorg/graphiks/kadre/PhysicalKey;Lorg/graphiks/kadre/WindowEvent$Key;Lorg/graphiks/kadre/ButtonState;ZIILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Key;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLogical ()Lorg/graphiks/kadre/WindowEvent$Key;
+	public final fun getModifiers-9JGvesw ()I
+	public final fun getPhysical ()Lorg/graphiks/kadre/PhysicalKey;
+	public final fun getRepeat ()Z
+	public final fun getState ()Lorg/graphiks/kadre/ButtonState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$PointerButton : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Lorg/graphiks/kadre/MouseButton;Lorg/graphiks/kadre/ButtonState;Lorg/graphiks/kadre/PhysicalPosition;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MouseButton;
+	public final fun component2 ()Lorg/graphiks/kadre/ButtonState;
+	public final fun component3 ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun copy (Lorg/graphiks/kadre/MouseButton;Lorg/graphiks/kadre/ButtonState;Lorg/graphiks/kadre/PhysicalPosition;)Lorg/graphiks/kadre/WindowEvent$PointerButton;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$PointerButton;Lorg/graphiks/kadre/MouseButton;Lorg/graphiks/kadre/ButtonState;Lorg/graphiks/kadre/PhysicalPosition;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$PointerButton;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getButton ()Lorg/graphiks/kadre/MouseButton;
+	public final fun getPosition ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun getState ()Lorg/graphiks/kadre/ButtonState;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$PointerEntered : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Z)V
+	public final fun component1 ()Z
+	public final fun copy (Z)Lorg/graphiks/kadre/WindowEvent$PointerEntered;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$PointerEntered;ZILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$PointerEntered;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEntered ()Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$PointerMoved : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Lorg/graphiks/kadre/PhysicalPosition;)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun copy (Lorg/graphiks/kadre/PhysicalPosition;)Lorg/graphiks/kadre/WindowEvent$PointerMoved;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$PointerMoved;Lorg/graphiks/kadre/PhysicalPosition;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$PointerMoved;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getPosition ()Lorg/graphiks/kadre/PhysicalPosition;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$RedrawRequested : org/graphiks/kadre/WindowEvent {
+	public static final field INSTANCE Lorg/graphiks/kadre/WindowEvent$RedrawRequested;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Resized : org/graphiks/kadre/WindowEvent {
+	public synthetic fun <init> (Lorg/graphiks/kadre/LogicalSize;DLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun component2-bYRMArA ()D
+	public final fun copy-YZGYt64 (Lorg/graphiks/kadre/LogicalSize;D)Lorg/graphiks/kadre/WindowEvent$Resized;
+	public static synthetic fun copy-YZGYt64$default (Lorg/graphiks/kadre/WindowEvent$Resized;Lorg/graphiks/kadre/LogicalSize;DILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Resized;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getScale-bYRMArA ()D
+	public final fun getSizeLogical ()Lorg/graphiks/kadre/LogicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$ScaleFactorChanged : org/graphiks/kadre/WindowEvent {
+	public synthetic fun <init> (DLorg/graphiks/kadre/PhysicalSize;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-bYRMArA ()D
+	public final fun component2 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun copy-9ZclGls (DLorg/graphiks/kadre/PhysicalSize;)Lorg/graphiks/kadre/WindowEvent$ScaleFactorChanged;
+	public static synthetic fun copy-9ZclGls$default (Lorg/graphiks/kadre/WindowEvent$ScaleFactorChanged;DLorg/graphiks/kadre/PhysicalSize;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$ScaleFactorChanged;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getScale-bYRMArA ()D
+	public final fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Scroll : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Lorg/graphiks/kadre/ScrollDelta;Lorg/graphiks/kadre/PhysicalPosition;)V
+	public final fun component1 ()Lorg/graphiks/kadre/ScrollDelta;
+	public final fun component2 ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun copy (Lorg/graphiks/kadre/ScrollDelta;Lorg/graphiks/kadre/PhysicalPosition;)Lorg/graphiks/kadre/WindowEvent$Scroll;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$Scroll;Lorg/graphiks/kadre/ScrollDelta;Lorg/graphiks/kadre/PhysicalPosition;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Scroll;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDelta ()Lorg/graphiks/kadre/ScrollDelta;
+	public final fun getPosition ()Lorg/graphiks/kadre/PhysicalPosition;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Surface : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Lorg/graphiks/kadre/SurfaceEvent;)V
+	public final fun component1 ()Lorg/graphiks/kadre/SurfaceEvent;
+	public final fun copy (Lorg/graphiks/kadre/SurfaceEvent;)Lorg/graphiks/kadre/WindowEvent$Surface;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$Surface;Lorg/graphiks/kadre/SurfaceEvent;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Surface;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEvent ()Lorg/graphiks/kadre/SurfaceEvent;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Text : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lorg/graphiks/kadre/WindowEvent$Text;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$Text;Ljava/lang/String;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Text;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowEvent$Touch : org/graphiks/kadre/WindowEvent {
+	public fun <init> (Lorg/graphiks/kadre/TouchPhase;JLorg/graphiks/kadre/PhysicalPosition;)V
+	public final fun component1 ()Lorg/graphiks/kadre/TouchPhase;
+	public final fun component2 ()J
+	public final fun component3 ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun copy (Lorg/graphiks/kadre/TouchPhase;JLorg/graphiks/kadre/PhysicalPosition;)Lorg/graphiks/kadre/WindowEvent$Touch;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowEvent$Touch;Lorg/graphiks/kadre/TouchPhase;JLorg/graphiks/kadre/PhysicalPosition;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowEvent$Touch;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getId ()J
+	public final fun getPhase ()Lorg/graphiks/kadre/TouchPhase;
+	public final fun getPosition ()Lorg/graphiks/kadre/PhysicalPosition;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/WindowId {
+	public static final synthetic fun box-impl (J)Lorg/graphiks/kadre/WindowId;
+	public static fun constructor-impl (J)J
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (JLjava/lang/Object;)Z
+	public static final fun equals-impl0 (JJ)Z
+	public final fun getRaw ()J
+	public fun hashCode ()I
+	public static fun hashCode-impl (J)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (J)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()J
+}
+
+public final class org/graphiks/kadre/WindowLevel : java/lang/Enum {
+	public static final field ALWAYS_ON_BOTTOM Lorg/graphiks/kadre/WindowLevel;
+	public static final field ALWAYS_ON_TOP Lorg/graphiks/kadre/WindowLevel;
+	public static final field NORMAL Lorg/graphiks/kadre/WindowLevel;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/WindowLevel;
+	public static fun values ()[Lorg/graphiks/kadre/WindowLevel;
+}
+
+public final class org/graphiks/kadre/headless/HeadlessEventLoop : org/graphiks/kadre/EventLoop {
+	public fun close ()V
+	public final fun createSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
+	public static synthetic fun createSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
+	public final fun enqueue (Lorg/graphiks/kadre/DeviceEvent;)V
+	public final fun enqueue (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/WindowEvent;)V
+	public final fun getWakeUps ()I
+	public final fun loseSurface (Lorg/graphiks/kadre/Window;)V
+	public final fun resizeSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
+	public static synthetic fun resizeSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
+	public fun runBlocking (Lorg/graphiks/kadre/Application;)V
+	public final fun step (Lorg/graphiks/kadre/Application;)Z
+	public fun wakeUp ()V
+}
+
+public final class org/graphiks/kadre/headless/HeadlessToolkit : org/graphiks/kadre/DesktopToolkit {
+	public fun <init> ()V
+	public fun <init> (Lorg/graphiks/kadre/headless/ManualClock;)V
+	public synthetic fun <init> (Lorg/graphiks/kadre/headless/ManualClock;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun createEventLoop (Lorg/graphiks/kadre/EventLoopConfig;)Lorg/graphiks/kadre/EventLoop;
+	public final fun getClock ()Lorg/graphiks/kadre/headless/ManualClock;
+	public fun getPlatform ()Lorg/graphiks/kadre/PlatformName;
+	public fun supports (Lorg/graphiks/kadre/Capability;)Z
+}
+
+public final class org/graphiks/kadre/headless/ManualClock {
+	public synthetic fun <init> (JILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun advance-LRDsOJo (J)V
+	public final fun advanceTo-LRDsOJo (J)V
+	public final fun getNow-UwyO8pc ()J
+}
+

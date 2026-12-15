@@ -1,0 +1,105 @@
+package org.graphiks.kadre
+
+/**
+ * What happens to a window.
+ *
+ * A deliberately closed set for the game-oriented contract: geometry, lifecycle, focus, keyboard,
+ * pointer. Text input is one event ([Text]) and not a subsystem, so a game never pays for an IME it
+ * does not use; a desktop application opts into the richer text capability separately.
+ */
+public sealed interface WindowEvent {
+    /** Logical size changed. [SurfaceEvent.Resized] carries the drawable size. */
+    public data class Resized(
+        public val sizeLogical: LogicalSize,
+        public val scale: ScaleFactor,
+    ) : WindowEvent
+
+    /** The scale factor changed, possibly with the logical size unchanged. */
+    public data class ScaleFactorChanged(
+        public val scale: ScaleFactor,
+        public val sizePx: PhysicalSize,
+    ) : WindowEvent
+
+    /** Surface creation, resize or loss. Consumed by whoever owns the swapchain. */
+    public data class Surface(public val event: SurfaceEvent) : WindowEvent
+
+    /** The window may be drawn to now. Coalesced by the backend. */
+    public data object RedrawRequested : WindowEvent
+
+    /** The user asked to close the window. The window is not closed until [Window.close]. */
+    public data object CloseRequested : WindowEvent
+
+    public data class Focused(public val focused: Boolean) : WindowEvent
+
+    /**
+     * A key changed state.
+     *
+     * Physical identity is always present; [logical] is `null` when the layout cannot map it.
+     * [repeat] is `true` for a repeat produced by the library, and system-level auto-repeat is
+     * disabled on every backend so that a consumer can implement its own repeat policy.
+     */
+    public data class Key(
+        public val physical: PhysicalKey,
+        public val logical: Key?,
+        public val state: ButtonState,
+        public val repeat: Boolean,
+        public val modifiers: Modifiers,
+    ) : WindowEvent
+
+    /** Composed text: the only correct way to read typed characters. */
+    public data class Text(public val text: String) : WindowEvent
+
+    public data class PointerButton(
+        public val button: MouseButton,
+        public val state: ButtonState,
+        public val position: PhysicalPosition,
+    ) : WindowEvent
+
+    /** Pointer position in physical pixels, relative to the surface. */
+    public data class PointerMoved(public val position: PhysicalPosition) : WindowEvent
+
+    public data class PointerEntered(public val entered: Boolean) : WindowEvent
+
+    public data class Scroll(
+        public val delta: ScrollDelta,
+        public val position: PhysicalPosition,
+    ) : WindowEvent
+
+    /** A finger touched, moved or left the surface. */
+    public data class Touch(
+        public val phase: TouchPhase,
+        public val id: Long,
+        public val position: PhysicalPosition,
+    ) : WindowEvent
+}
+
+public enum class TouchPhase {
+    STARTED, MOVED, ENDED, CANCELLED,
+}
+
+/**
+ * Events not tied to a window.
+ *
+ * [RawPointerMotion] only arrives while the pointer is locked or when the consumer asked for raw
+ * motion: it is the deltas a first-person camera integrates, not a cursor position.
+ */
+public sealed interface DeviceEvent {
+    public data class RawPointerMotion(public val dx: Double, public val dy: Double) : DeviceEvent
+
+    public data class GamepadConnected(public val id: GamepadId) : DeviceEvent
+
+    public data class GamepadDisconnected(public val id: GamepadId) : DeviceEvent
+
+    public data class GamepadButtonChanged(
+        public val id: GamepadId,
+        public val button: GamepadButton,
+        public val state: ButtonState,
+    ) : DeviceEvent
+
+    /** Stick or trigger value in `-1.0..1.0` for sticks, `0.0..1.0` for triggers. */
+    public data class GamepadAxisChanged(
+        public val id: GamepadId,
+        public val axis: GamepadAxis,
+        public val value: Double,
+    ) : DeviceEvent
+}
