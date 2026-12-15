@@ -12,12 +12,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Kotlin 2.4.0 -> 2.4.10
 - Gradle 9.5.0 -> 9.6.1
+- Kotlin compilations now fail on warnings, and the public API must be declared
+  explicitly (`explicitApi`).
+- JVM tests run on JUnit 5, enabling parameterized tests and timeouts.
 - Added blocking pull request policy checks aligned with `CONTRIBUTING.md`.
 - Replaced starter-oriented project documentation with `kadre` library guidance.
 - Reframed the published site and support content around the `:kadre` module and
   `org.graphiks:kadre` coordinates.
 
 ### Added
+- Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
+  input events, optional capabilities and typed request results, with no
+  rendering API dependency.
+- `org.graphiks.kadre.headless`: a backend with a manual clock, deterministic
+  event injection and an explicit surface lifecycle, usable in CI and by
+  consumers to test their own rendering and input code.
+- Backend contract tests covering surface lifecycle, redraw coalescing, close
+  semantics and typed failures.
 - `kadre` Kotlin Multiplatform library foundation targeting JVM, Android, iOS
   arm64, and iOS Simulator arm64
 - Contributor-facing MkDocs and Dokka documentation for the library foundation
