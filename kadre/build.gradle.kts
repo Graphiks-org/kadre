@@ -15,7 +15,7 @@ kotlin {
         }
         jvmTest.dependencies {
             // Parameterized tests live in jupiter-params, which kotlin-test-junit5 does not pull in.
-            // Pinned to the jupiter version that kotlin-test-junit5 2.4.10 resolves; the BOM is not
+            // Pinned to the jupiter version that kotlin-test-junit5 2.5.0 resolves; the BOM is not
             // reachable from a source-set dependency block.
             implementation("org.junit.jupiter:junit-jupiter-params:5.10.1")
         }

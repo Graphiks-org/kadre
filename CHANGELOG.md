@@ -10,7 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Kotlin 2.4.0 -> 2.4.10
+- Kotlin 2.4.0 -> 2.5.0, and Native targets now publish as a single Kotlin
+  archive (`.kar`) attached to the root publication instead of one directory
+  of files per target.
 - Gradle 9.5.0 -> 9.6.1
 - `kadre-appkit` now builds against the `kffi` 1.0.0 snapshot and uses its typed
   Objective-C bindings (`CAMetalLayer`, `allocate`, `release`) instead of raw
@@ -49,4 +51,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Default snapshot publication version when no workflow version is provided.
 
 ### Built with
-- Kotlin 2.4.10, Gradle 9.6.1, AGP 9.0.0
+- Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

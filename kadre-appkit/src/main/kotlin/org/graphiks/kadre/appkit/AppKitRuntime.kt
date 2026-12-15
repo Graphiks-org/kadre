@@ -70,11 +70,13 @@ internal object AppKitRuntime {
  */
 internal object AppKitLayers {
     fun install(contentView: NSView, scaleFactor: Double): MemorySegment {
-        runCatching {
+        try {
             SymbolLookup.libraryLookup(
                 "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
                 Arena.global(),
             )
+        } catch (_: IllegalArgumentException) {
+            // Already loaded, or unavailable: the layer allocation below reports the real problem.
         }
 
         val layer = CAMetalLayer(ObjCRuntime.allocate("CAMetalLayer")).init()
