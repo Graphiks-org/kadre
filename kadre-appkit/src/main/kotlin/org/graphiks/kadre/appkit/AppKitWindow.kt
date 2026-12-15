@@ -126,12 +126,6 @@ internal class AppKitWindow(
     }
 
     internal companion object {
-        private const val TITLED: Long = 1L
-        private const val CLOSABLE: Long = 2L
-        private const val MINIATURIZABLE: Long = 4L
-        private const val RESIZABLE: Long = 8L
-        private const val FULLSCREEN: Long = 16_384L
-
         fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
             ObjCRuntime.autoreleasePool {
                 val allocated = ObjCRuntime.allocate("NSWindow")
@@ -181,9 +175,10 @@ internal class AppKitWindow(
 
         private fun styleMaskFor(attributes: WindowAttributes): NSWindowStyleMask {
             if (!attributes.decorations) return NSWindowStyleMask.NSWindowStyleMaskBorderless
-            var raw = TITLED or CLOSABLE or MINIATURIZABLE
-            if (attributes.resizable) raw = raw or RESIZABLE
-            return NSWindowStyleMask(raw)
+            val base = NSWindowStyleMask.NSWindowStyleMaskTitled +
+                NSWindowStyleMask.NSWindowStyleMaskClosable +
+                NSWindowStyleMask.NSWindowStyleMaskMiniaturizable
+            return if (attributes.resizable) base + NSWindowStyleMask.NSWindowStyleMaskResizable else base
         }
     }
 }
@@ -240,12 +235,12 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
         }
 
     override var resizable: Boolean
-        get() = native.styleMask().rawValue and RESIZABLE != 0L
-        set(value) = setStyleBit(RESIZABLE, value)
+        get() = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable)
+        set(value) = setStyleBit(NSWindowStyleMask.NSWindowStyleMaskResizable, value)
 
     override var decorations: Boolean
-        get() = native.styleMask().rawValue and TITLED != 0L
-        set(value) = setStyleBit(TITLED, value)
+        get() = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled)
+        set(value) = setStyleBit(NSWindowStyleMask.NSWindowStyleMaskTitled, value)
 
     override var level: WindowLevel
         get() = when (native.level()) {
@@ -281,16 +276,16 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
         )
 
         else -> {
-            val isFullscreen = native.styleMask().rawValue and FULLSCREEN != 0L
+            val isFullscreen = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
             val wantsFullscreen = mode != null
             if (wantsFullscreen != isFullscreen) native.toggleFullScreen(MemorySegment.NULL)
             RequestResult.Success(Unit)
         }
     }
 
-    private fun setStyleBit(bit: Long, enabled: Boolean) {
+    private fun setStyleBit(bit: NSWindowStyleMask, enabled: Boolean) {
         val current = native.styleMask().rawValue
-        val updated = if (enabled) current or bit else current and bit.inv()
+        val updated = if (enabled) current or bit.rawValue else current and bit.rawValue.inv()
         native.setStyleMask(NSWindowStyleMask(updated))
     }
 
@@ -307,9 +302,6 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
     }
 
     private companion object {
-        const val TITLED: Long = 1L
-        const val RESIZABLE: Long = 8L
-        const val FULLSCREEN: Long = 16_384L
         const val UNBOUNDED: Double = 100_000.0
 
         /** `NSNormalWindowLevel`, `NSFloatingWindowLevel` and one below normal for stacking behind. */
