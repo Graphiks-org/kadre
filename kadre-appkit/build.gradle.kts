@@ -1,21 +1,5 @@
-@file:OptIn(org.jetbrains.kotlin.gradle.dsl.abi.ExperimentalAbiValidation::class)
-
 plugins {
-    id("org.jetbrains.kotlin.jvm")
-}
-
-kotlin {
-    jvmToolchain(25)
-
-    // Same policy as the portable module: a warnings-producing library fails its own build, and a
-    // public signature cannot be widened silently.
-    compilerOptions {
-        allWarningsAsErrors.set(true)
-    }
-    explicitApi()
-
-    abiValidation {
-    }
+    id("ygdrasil.conventions.jvm-library")
 }
 
 dependencies {
@@ -24,14 +8,9 @@ dependencies {
     testImplementation(kotlin("test"))
 }
 
-java {
-    toolchain {
-        languageVersion = JavaLanguageVersion.of(25)
-    }
-}
-
+// Foreign Function and Memory is how kffi reaches the Objective-C runtime, so every test JVM needs
+// the native access flag.
 tasks.withType<Test>().configureEach {
-    useJUnitPlatform()
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
 
