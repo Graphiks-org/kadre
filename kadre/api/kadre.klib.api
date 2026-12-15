@@ -1238,7 +1238,6 @@ final class org.graphiks.kadre.headless/ManualClock { // org.graphiks.kadre.head
 
     final var now // org.graphiks.kadre.headless/ManualClock.now|{}now[0]
         final fun <get-now>(): kotlin.time/Duration // org.graphiks.kadre.headless/ManualClock.now.<get-now>|<get-now>(){}[0]
-        final fun <set-now>(kotlin.time/Duration) // org.graphiks.kadre.headless/ManualClock.now.<set-now>|<set-now>(kotlin.time.Duration){}[0]
 
     final fun advance(kotlin.time/Duration) // org.graphiks.kadre.headless/ManualClock.advance|advance(kotlin.time.Duration){}[0]
     final fun advanceTo(kotlin.time/Duration) // org.graphiks.kadre.headless/ManualClock.advanceTo|advanceTo(kotlin.time.Duration){}[0]

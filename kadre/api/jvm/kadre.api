@@ -1378,6 +1378,5 @@ public final class org/graphiks/kadre/headless/ManualClock {
 	public final fun advance-LRDsOJo (J)V
 	public final fun advanceTo-LRDsOJo (J)V
 	public final fun getNow-UwyO8pc ()J
-	public final fun setNow-LRDsOJo (J)V
 }
 
