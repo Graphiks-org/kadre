@@ -20,8 +20,8 @@ kotlin {
 
 dependencies {
     implementation(project(":kadre"))
-    implementation("org.graphiks.kffi:kffi-wayland")
-    implementation("org.graphiks.kffi:kffi-posix")
+    implementation(libs.kffi.wayland)
+    implementation(libs.kffi.posix)
 
     testImplementation(kotlin("test"))
 }
