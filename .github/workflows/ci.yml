@@ -40,13 +40,15 @@ jobs:
           fi
 
       # Step 2: Run Fast-Track tests (JVM only)
-      # Runs when neither the PR base nor the current branch is 'master'
+      # Runs when neither the PR base nor the current branch is 'master'.
+      # :kadre-appkit:test forks the AppKit conformance driver, which needs the
+      # window server this macOS runner provides.
       - name: Run JVM Fast-Track Tests
         if: steps.test-strategy.outputs.strategy == 'fast-track'
-        run: ./gradlew :kadre:jvmTest --no-daemon --stacktrace
+        run: ./gradlew :kadre:jvmTest :kadre-appkit:test --no-daemon --stacktrace
 
       # Step 3: Run Deep tests (JVM, Android, and iOS Simulator/Link)
       # Runs only for pushes to or pull requests targeting 'master'
       - name: Run Deep Tests (JVM, Android & iOS Simulator)
         if: steps.test-strategy.outputs.strategy == 'deep'
-        run: ./gradlew allTests --no-daemon --stacktrace
+        run: ./gradlew allTests :kadre-appkit:test --no-daemon --stacktrace
