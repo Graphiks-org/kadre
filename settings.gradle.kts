@@ -25,6 +25,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "kadre-root"
 include(":kadre")
+include(":kadre-appkit")
 include(":docs")
 
 val releaseVersion = providers.gradleProperty("releaseVersion")

@@ -1,0 +1,13 @@
+public final class org/graphiks/kadre/appkit/AppKitEventLoop : org/graphiks/kadre/EventLoop {
+	public fun close ()V
+	public fun runBlocking (Lorg/graphiks/kadre/Application;)V
+	public fun wakeUp ()V
+}
+
+public final class org/graphiks/kadre/appkit/AppKitToolkit : org/graphiks/kadre/DesktopToolkit {
+	public fun <init> ()V
+	public fun createEventLoop (Lorg/graphiks/kadre/EventLoopConfig;)Lorg/graphiks/kadre/EventLoop;
+	public fun getPlatform ()Lorg/graphiks/kadre/PlatformName;
+	public fun supports (Lorg/graphiks/kadre/Capability;)Z
+}
+

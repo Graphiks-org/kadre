@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Support pages pointing to the `Graphiks-org/kadre` repository documentation,
   issues, and discussions
 - Code of Conduct, CONTRIBUTING, SECURITY, SUPPORT, and CHANGELOG documents
+- `org.graphiks.kadre.appkit`: the macOS windowing backend, built on AppKit
+  through `kffi-objc`. It creates real `NSWindow`s, installs a `CAMetalLayer`
+  and exposes it as `NativeSurface.MetalLayer`, and reports geometry changes as
+  `SurfaceEvent.Resized`. Consumers must start the JVM with
+  `-XstartOnFirstThread`, because AppKit gates window creation on the process
+  main thread.
 
 ### Fixed
 - Default snapshot publication version when no workflow version is provided.
