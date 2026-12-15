@@ -6,6 +6,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
+import org.graphiks.kffi.objc.NSApplication
+import org.graphiks.kffi.objc.NSApplicationActivationPolicy
+import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
@@ -133,12 +136,10 @@ internal object AppKitApplication {
 
     fun ensureLaunched() {
         if (launched) return
-        org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool {
-            val application = org.graphiks.kffi.objc.NSApplication(
-                org.graphiks.kffi.objc.NSApplication.sharedApplication(),
-            )
+        autoreleasePool {
+            val application = NSApplication(NSApplication.sharedApplication())
             application.setActivationPolicy(
-                org.graphiks.kffi.objc.NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular,
+                NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular,
             )
             application.finishLaunching()
         }

@@ -15,6 +15,7 @@ import org.graphiks.kffi.objc.NSDefaultRunLoopMode
 import org.graphiks.kffi.objc.NSRunLoop
 import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.managed.allocate
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kffi.objc.runMode_beforeDate
@@ -53,7 +54,7 @@ internal object AppKitRuntime {
      * chance to wrap the turn in a pool the way `-[NSRunLoop run]` does.
      */
     fun pumpRunLoop(seconds: Double) {
-        ObjCRuntime.autoreleasePool {
+        autoreleasePool {
             val deadline = NSDate_dateWithTimeIntervalSinceNow(seconds)
             NSRunLoop(NSRunLoop.currentRunLoop()).runMode_beforeDate(NSDefaultRunLoopMode, deadline)
         }

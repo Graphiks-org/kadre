@@ -16,6 +16,7 @@ import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.kCGFloatingWindowLevel
 import org.graphiks.kffi.objc.kCGNormalWindowLevel
 import org.graphiks.kffi.objc.managed.allocate
@@ -119,7 +120,7 @@ internal class AppKitWindow(
         isClosed = true
         redrawRequested = false
         closeRequested = false
-        ObjCRuntime.autoreleasePool {
+        autoreleasePool {
             native.orderOut(MemorySegment.NULL)
             native.close()
             // Balances the retain taken by `allocate` at creation, since `releasedWhenClosed` is off.
@@ -129,7 +130,7 @@ internal class AppKitWindow(
 
     internal companion object {
         fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
-            ObjCRuntime.autoreleasePool {
+            autoreleasePool {
                 val allocated = ObjCRuntime.allocate("NSWindow")
 
                 val initialized = NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
