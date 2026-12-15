@@ -31,7 +31,13 @@ dependencyResolutionManagement {
 rootProject.name = "kadre-root"
 include(":kadre")
 include(":kadre-appkit")
+include(":kadre-wayland")
 include(":docs")
+
+// The Wayland backend binds kffi's JVM facades directly. A composite build keeps the two checkouts
+// in step without a publish round-trip per change; `kffiRoot` exists because a git worktree does not
+// sit beside kffi the way the primary checkout does.
+includeBuild(providers.gradleProperty("kffiRoot").getOrElse("../kffi"))
 
 val releaseVersion = providers.gradleProperty("releaseVersion")
     .getOrElse("")
