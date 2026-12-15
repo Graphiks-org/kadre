@@ -9,11 +9,14 @@ import java.lang.foreign.MemorySegment
 import java.lang.foreign.SymbolLookup
 import java.lang.foreign.ValueLayout
 import java.lang.invoke.MethodHandle
+import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.NSDate_dateWithTimeIntervalSinceNow
 import org.graphiks.kffi.objc.NSDefaultRunLoopMode
 import org.graphiks.kffi.objc.NSRunLoop
 import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.managed.allocate
+import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kffi.objc.runMode_beforeDate
 
 /**
@@ -60,9 +63,10 @@ internal object AppKitRuntime {
 /**
  * Installs the `CAMetalLayer` a Metal, MoltenVK or Dawn consumer renders into.
  *
- * `CAMetalLayer` is not among the kffi-objc bindings, so the class is resolved at runtime. QuartzCore
- * defines it and AppKit links QuartzCore, but the class only exists once something has loaded it,
- * which is why the framework is opened explicitly first.
+ * The layer is created with `+alloc`/`-init` instead of the `+layer` convenience: the generated
+ * `CALayer.layer()` binding sends to the `CALayer` class, so it would hand back a plain layer.
+ * QuartzCore defines `CAMetalLayer` and AppKit links QuartzCore, but the class only exists once the
+ * framework has been loaded, which is why it is opened explicitly first.
  */
 internal object AppKitLayers {
     fun install(contentView: NSView, scaleFactor: Double): MemorySegment {
@@ -73,21 +77,15 @@ internal object AppKitLayers {
             )
         }
 
-        val layerClass = ObjCRuntime.getClass("CAMetalLayer")
-        check(layerClass != MemorySegment.NULL) {
-            "CAMetalLayer is unavailable: QuartzCore did not load in this process"
-        }
-
-        val layer = ObjCRuntime.msgSend(
-            ValueLayout.ADDRESS,
-            layerClass,
-            ObjCRuntime.sel("layer"),
-        ) as MemorySegment
+        val layer = CAMetalLayer(ObjCRuntime.allocate("CAMetalLayer")).init()
         check(layer != MemorySegment.NULL) { "CAMetalLayer could not be allocated" }
 
         contentView.setWantsLayer(true)
         contentView.setLayer(layer)
-        ObjCRuntime.msgSend(null, layer, ObjCRuntime.sel("setContentsScale:"), scaleFactor)
+        CAMetalLayer(layer).setContentsScale(scaleFactor)
+        // `setLayer` retains the layer, so the +1 taken by `alloc` is given back here: the content
+        // view owns it for as long as the window lives.
+        ObjCRuntime.release(layer)
         return layer
     }
 }

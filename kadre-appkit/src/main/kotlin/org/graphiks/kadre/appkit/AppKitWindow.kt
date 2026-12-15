@@ -3,7 +3,6 @@
 package org.graphiks.kadre.appkit
 
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.ValueLayout
 import kotlin.math.roundToInt
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGRect
@@ -17,6 +16,8 @@ import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.managed.allocate
+import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.Insets
@@ -119,10 +120,8 @@ internal class AppKitWindow(
         ObjCRuntime.autoreleasePool {
             native.orderOut(MemorySegment.NULL)
             native.close()
-            // Balances the retain taken by `alloc` at creation, since `releasedWhenClosed` is off.
-            // kffi-objc exposes no public release for an owned object: `ObjCManagedRuntime.release`
-            // is internal and `retainStrong()` only manages an extra retain of its own.
-            ObjCRuntime.msgSend(null, native.ptr, ObjCRuntime.sel("release"))
+            // Balances the retain taken by `allocate` at creation, since `releasedWhenClosed` is off.
+            ObjCRuntime.release(native.ptr)
         }
     }
 
@@ -135,14 +134,7 @@ internal class AppKitWindow(
 
         fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
             ObjCRuntime.autoreleasePool {
-                val allocated = ObjCRuntime.msgSend(
-                    ValueLayout.ADDRESS,
-                    ObjCRuntime.getClass("NSWindow"),
-                    ObjCRuntime.sel("alloc"),
-                ) as MemorySegment
-                if (allocated == MemorySegment.NULL) {
-                    return RequestResult.Failure(RequestError.Platform(0L, "NSWindow alloc returned nil"))
-                }
+                val allocated = ObjCRuntime.allocate("NSWindow")
 
                 val initialized = NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
                     CGRect(CGPoint(0.0, 0.0), CGSize(attributes.size.width, attributes.size.height)),

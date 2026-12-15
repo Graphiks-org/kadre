@@ -20,6 +20,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // kffi publishes 1.0.0-SNAPSHOT from every merge on master; the release line is still 0.1.0.
+        // Snapshots only, so a released coordinate never resolves from this repository.
+        maven("https://central.sonatype.com/repository/maven-snapshots/") {
+            mavenContent { snapshotsOnly() }
+        }
     }
 }
 
