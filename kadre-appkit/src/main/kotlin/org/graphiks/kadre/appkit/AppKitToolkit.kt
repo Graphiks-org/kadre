@@ -167,6 +167,7 @@ private class AppKitHost(
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val windows: MutableList<AppKitWindow> = mutableListOf()
+    private val topology: AppKitDisplays = AppKitDisplays()
     private val pending: ArrayDeque<Pair<WindowId, WindowEvent>> = ArrayDeque()
     private val originNanos: Long = System.nanoTime()
     private var nextWindowId: Long = 1L
@@ -197,7 +198,7 @@ private class AppKitHost(
 
     override fun window(id: WindowId): Window? = openWindows().firstOrNull { it.id == id }
 
-    override fun displays(): DisplayTopology = AppKitDisplays
+    override fun displays(): DisplayTopology = topology
 
     override fun gamepads(): GamepadSource? = null
 

@@ -14,6 +14,7 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
@@ -144,6 +145,21 @@ fun main() {
         "%.3f s".format(pumpedSeconds),
     )
 
+    val primary = driver.displays?.primary
+    val monitors = driver.displays?.monitors().orEmpty()
+    val again = driver.displays?.monitors().orEmpty()
+    verify("the topology reports at least one monitor", monitors.isNotEmpty(), "${monitors.size}")
+    verify(
+        "the display handles are stable across queries",
+        monitors.isNotEmpty() && monitors.zip(again).all { (before, after) -> before === after },
+        "${monitors.size} monitor(s)",
+    )
+    verify(
+        "the primary monitor is the first of the list",
+        primary != null && monitors.size == again.size && primary === again.firstOrNull(),
+        primary?.name ?: "null",
+    )
+
     // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
     // `releasedWhenClosed` is off so AppKit does not spend it first. A wrong balance aborts the
     // process right here instead of failing an assertion.
@@ -180,9 +196,13 @@ private class Driver : Application {
     var exitRan: Boolean = false
         private set
 
+    var displays: DisplayTopology? = null
+        private set
+
     private var frames: Int = 0
 
     override fun onStart(host: ApplicationHost) {
+        displays = host.displays()
         host.controlFlow = ControlFlow.Poll
         val created = host.createWindow(
             WindowAttributes(
