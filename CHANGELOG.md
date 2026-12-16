@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced starter-oriented project documentation with `kadre` library guidance.
 - Reframed the published site and support content around the `:kadre` module and
   `org.graphiks:kadre` coordinates.
+- `:kadre-appkit` is published alongside `:kadre` through one Maven Central
+  convention, so every module of the build carries the same coordinates, POM
+  metadata and signing setup. `:kadre` keeps the metadata it already published.
 
 ### Added
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
@@ -66,6 +69,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `chrome.title` reports the title a window was created with, and writing the
   same title twice no longer allocates a second `NSString`.
 - Default snapshot publication version when no workflow version is provided.
+- `kadre-appkit` keeps a borderless window resizable: `NSWindowStyleMaskBorderless`
+  is zero, so a window created with `decorations = false, resizable = true` lost
+  the resize bit, and turning decorations back on restored only the title bar.
+- `kadre-appkit` emits `WindowEvent.ScaleFactorChanged` when only the scale
+  factor changes, instead of reporting every geometry change as
+  `WindowEvent.Resized`.
+- `kadre-appkit` keeps `Monitor` handles stable for as long as the display stays
+  connected: `monitors()` and `primary` rebuilt every handle on every call, so
+  no consumer could key a map on a `Monitor`.
+- `kadre-appkit` reports `RequestError.Invalid` for requests made on a closed
+  window, and the surface handle drops to `null` once the `NSWindow` is
+  released, instead of messaging a released object.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0
