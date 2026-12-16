@@ -8,6 +8,7 @@ import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSWindow
+import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.NSSize
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
@@ -106,6 +107,28 @@ fun main() {
         "${resized?.sizePx} at scale ${resized?.scale?.value}",
     )
     verify("the surface host agrees with the last resize event", window?.surface?.sizePx == resized?.sizePx, "${window?.surface?.sizePx}")
+
+    // AppKit is asked directly, because the Kotlin side can be self-consistent while the window is
+    // not: the mask is what edge dragging and the green button read.
+    val nativeWindow = NSWindow(
+        NSArray(NSApplication(NSApplication.sharedApplication()).windows()).objectAtIndex(0L),
+    )
+    val chrome = window?.chrome
+    chrome?.decorations = false
+    chrome?.resizable = true
+    verify(
+        "a borderless window keeps the resize bit",
+        nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable) &&
+            !nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled),
+        nativeWindow.styleMask().toString(),
+    )
+    chrome?.decorations = true
+    verify(
+        "turning decorations back on keeps resizing enabled",
+        chrome?.resizable == true &&
+            nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable),
+        nativeWindow.styleMask().toString(),
+    )
 
     verify("onExit ran", driver.exitRan)
 

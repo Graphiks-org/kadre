@@ -142,7 +142,7 @@ internal class AppKitWindow(
 
                 val initialized = NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
                     CGRect(CGPoint(0.0, 0.0), CGSize(attributes.size.width, attributes.size.height)),
-                    styleMaskFor(attributes),
+                    styleMaskFor(attributes.decorations, attributes.resizable),
                     NSBackingStoreType.NSBackingStoreBuffered,
                     false,
                 )
@@ -186,7 +186,12 @@ internal class AppKitWindow(
                     else -> Unit
                 }
 
-                val chrome = AppKitChrome(native, attributes.title)
+                val chrome = AppKitChrome(
+                    native = native,
+                    initialTitle = attributes.title,
+                    initialDecorations = attributes.decorations,
+                    initialResizable = attributes.resizable,
+                )
                 chrome.level = attributes.level
                 val surface = AppKitSurfaceHost(
                     layer = NativeAddress(layer.address()),
@@ -195,15 +200,27 @@ internal class AppKitWindow(
                 )
                 RequestResult.Success(AppKitWindow(id, native, contentView, layer, surface, chrome))
             }
-
-        private fun styleMaskFor(attributes: WindowAttributes): NSWindowStyleMask {
-            if (!attributes.decorations) return NSWindowStyleMask.NSWindowStyleMaskBorderless
-            val base = NSWindowStyleMask.NSWindowStyleMaskTitled +
-                NSWindowStyleMask.NSWindowStyleMaskClosable +
-                NSWindowStyleMask.NSWindowStyleMaskMiniaturizable
-            return if (attributes.resizable) base + NSWindowStyleMask.NSWindowStyleMaskResizable else base
-        }
     }
+}
+
+/**
+ * The AppKit style mask a pair of chrome intents asks for.
+ *
+ * `NSWindowStyleMaskBorderless` is `0`, so treating it as "no decorations, therefore no mask" loses
+ * the resizable bit on every borderless window: AppKit accepts `Resizable` without `Titled`, and edge
+ * dragging keeps working. The mask is computed from the two intents as a whole because AppKit has no
+ * per-bit model of its own: turning decorations on adds the title bar and its buttons, it does not
+ * restore a resizable bit that was never there.
+ */
+internal fun styleMaskFor(decorations: Boolean, resizable: Boolean): NSWindowStyleMask {
+    var mask = NSWindowStyleMask.NSWindowStyleMaskBorderless.rawValue
+    if (decorations) {
+        mask = mask or NSWindowStyleMask.NSWindowStyleMaskTitled.rawValue
+        mask = mask or NSWindowStyleMask.NSWindowStyleMaskClosable.rawValue
+        mask = mask or NSWindowStyleMask.NSWindowStyleMaskMiniaturizable.rawValue
+    }
+    if (resizable) mask = mask or NSWindowStyleMask.NSWindowStyleMaskResizable.rawValue
+    return NSWindowStyleMask(mask)
 }
 
 /**
@@ -236,8 +253,22 @@ internal class AppKitSurfaceHost(
     }
 }
 
-internal class AppKitChrome(private val native: NSWindow, initialTitle: String) : WindowChrome {
+/**
+ * The chrome of one window.
+ *
+ * The two style intents are kept here rather than read back from `-styleMask`, because a mask is a
+ * lossy encoding of them: `decorations = false` and `resizable = false` both read as "bit clear",
+ * and a consumer that turns decorations off would silently turn resizing off with them.
+ */
+internal class AppKitChrome(
+    private val native: NSWindow,
+    initialTitle: String,
+    initialDecorations: Boolean,
+    initialResizable: Boolean,
+) : WindowChrome {
     private var titleText: String = initialTitle
+    private var decorated: Boolean = initialDecorations
+    private var resizeable: Boolean = initialResizable
 
     override var title: String
         get() = titleText
@@ -262,12 +293,20 @@ internal class AppKitChrome(private val native: NSWindow, initialTitle: String) 
         }
 
     override var resizable: Boolean
-        get() = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable)
-        set(value) = setStyleBit(NSWindowStyleMask.NSWindowStyleMaskResizable, value)
+        get() = resizeable
+        set(value) {
+            if (value == resizeable) return
+            resizeable = value
+            applyStyleMask()
+        }
 
     override var decorations: Boolean
-        get() = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled)
-        set(value) = setStyleBit(NSWindowStyleMask.NSWindowStyleMaskTitled, value)
+        get() = decorated
+        set(value) {
+            if (value == decorated) return
+            decorated = value
+            applyStyleMask()
+        }
 
     override var level: WindowLevel
         get() = when (native.level()) {
@@ -310,10 +349,8 @@ internal class AppKitChrome(private val native: NSWindow, initialTitle: String) 
         }
     }
 
-    private fun setStyleBit(bit: NSWindowStyleMask, enabled: Boolean) {
-        val current = native.styleMask().rawValue
-        val updated = if (enabled) current or bit.rawValue else current and bit.rawValue.inv()
-        native.setStyleMask(NSWindowStyleMask(updated))
+    private fun applyStyleMask() {
+        native.setStyleMask(styleMaskFor(decorated, resizeable))
     }
 
     private fun primaryScreenHeight(): Double = autoreleasePool {
