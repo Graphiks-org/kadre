@@ -90,16 +90,14 @@ internal class AppKitWindow(
             (bounds.size.width * scale.value).roundToInt(),
             (bounds.size.height * scale.value).roundToInt(),
         )
-        if (sizePx == surfaceHost.sizePx && scale == surfaceHost.scale) return emptyList()
+        val events = windowGeometryEvents(surfaceHost.sizePx, surfaceHost.scale, sizePx, scale)
+        if (events.isEmpty()) return emptyList()
 
         // `drawableSize` is `bounds x contentsScale`, so a layer that keeps the scale of the screen
         // it was created on hands back drawables of the wrong size after a move between displays.
         if (scale != surfaceHost.scale) CAMetalLayer(layer).setContentsScale(scale.value)
         surfaceHost.update(sizePx, scale)
-        return listOf(
-            WindowEvent.Resized(sizePx.toLogical(scale), scale),
-            WindowEvent.Surface(SurfaceEvent.Resized(sizePx, scale)),
-        )
+        return events
     }
 
     override fun requestRedraw() {
@@ -221,6 +219,37 @@ internal fun styleMaskFor(decorations: Boolean, resizable: Boolean): NSWindowSty
     }
     if (resizable) mask = mask or NSWindowStyleMask.NSWindowStyleMaskResizable.rawValue
     return NSWindowStyleMask(mask)
+}
+
+/**
+ * The events a geometry change implies.
+ *
+ * The contract splits a move between displays in two: [WindowEvent.Resized] is about the logical
+ * size, [WindowEvent.ScaleFactorChanged] about the ratio, and the two do not vary together. A move
+ * from a 2x screen to a 1x one halves the drawable size while the layout size stays put; a resize by
+ * the user changes both at a constant factor. [WindowEvent.Surface] tracks the drawable size, which
+ * is what a swapchain reads.
+ */
+internal fun windowGeometryEvents(
+    previousSizePx: PhysicalSize,
+    previousScale: ScaleFactor,
+    sizePx: PhysicalSize,
+    scale: ScaleFactor,
+): List<WindowEvent> {
+    if (sizePx == previousSizePx && scale == previousScale) return emptyList()
+
+    val events = ArrayList<WindowEvent>(3)
+    if (scale != previousScale) {
+        events += WindowEvent.ScaleFactorChanged(scale, sizePx)
+    }
+    val sizeLogical = sizePx.toLogical(scale)
+    if (sizeLogical != previousSizePx.toLogical(previousScale)) {
+        events += WindowEvent.Resized(sizeLogical, scale)
+    }
+    if (sizePx != previousSizePx) {
+        events += WindowEvent.Surface(SurfaceEvent.Resized(sizePx, scale))
+    }
+    return events
 }
 
 /**
