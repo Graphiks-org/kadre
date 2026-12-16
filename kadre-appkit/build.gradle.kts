@@ -5,6 +5,7 @@ plugins {
 dependencies {
     api(project(":kadre"))
     implementation(libs.kffi.objc)
+    implementation(libs.kffi.posix)
     testImplementation(kotlin("test"))
 }
 

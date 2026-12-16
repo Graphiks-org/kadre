@@ -9,6 +9,7 @@ import kotlin.time.toDuration
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSApplicationActivationPolicy
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.posix.DarwinProcess
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
@@ -66,7 +67,7 @@ public class AppKitEventLoop internal constructor() : EventLoop {
 
     override fun runBlocking(application: Application) {
         check(!closed) { "this event loop has been closed" }
-        check(AppKitRuntime.isMainThread()) {
+        check(DarwinProcess.isMainThread()) {
             "AppKit requires the process main thread; start the JVM with -XstartOnFirstThread"
         }
 

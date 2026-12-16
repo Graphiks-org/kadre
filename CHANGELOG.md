@@ -16,7 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Gradle 9.5.0 -> 9.6.1
 - `kadre-appkit` now builds against the `kffi` 1.0.0 snapshot and uses its typed
   Objective-C bindings (`CAMetalLayer`, `allocate`, `release`) instead of raw
-  `msgSend` calls and a manual `CAMetalLayer` class lookup.
+  `msgSend` calls and a manual `CAMetalLayer` class lookup, and asks
+  `DarwinProcess.isMainThread()` instead of resolving `pthread_main_np` itself.
 - Kotlin compilations now fail on warnings, and the public API must be declared
   explicitly (`explicitApi`).
 - JVM tests run on JUnit 5, enabling parameterized tests and timeouts.

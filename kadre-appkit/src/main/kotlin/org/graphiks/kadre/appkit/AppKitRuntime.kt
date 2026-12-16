@@ -3,12 +3,8 @@
 package org.graphiks.kadre.appkit
 
 import java.lang.foreign.Arena
-import java.lang.foreign.FunctionDescriptor
-import java.lang.foreign.Linker
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.SymbolLookup
-import java.lang.foreign.ValueLayout
-import java.lang.invoke.MethodHandle
 import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.NSDate_dateWithTimeIntervalSinceNow
 import org.graphiks.kffi.objc.NSDefaultRunLoopMode
@@ -24,25 +20,11 @@ import org.graphiks.kffi.objc.runMode_beforeDate
  * The AppKit facts this backend has to respect, in one place.
  *
  * None of them are expressible in the portable contract, and all of them bite at runtime: AppKit
- * decides "main thread" with `pthread_main_np()`, not with the JVM thread name, and a window that
- * is ordered front stays off-screen until the run loop spins once.
+ * decides "main thread" with `pthread_main_np()`, which kffi exposes as
+ * [org.graphiks.kffi.posix.DarwinProcess.isMainThread], and a window that is ordered front stays
+ * off-screen until the run loop spins once.
  */
 internal object AppKitRuntime {
-    private val linker: Linker = Linker.nativeLinker()
-
-    private val pthreadMainNp: MethodHandle by lazy {
-        linker.downcallHandle(
-            linker
-                .defaultLookup()
-                .find("pthread_main_np")
-                .orElseThrow { IllegalStateException("pthread_main_np is unavailable") },
-            FunctionDescriptor.of(ValueLayout.JAVA_INT),
-        )
-    }
-
-    /** Whether the current thread is the process first thread, the only one AppKit accepts. */
-    fun isMainThread(): Boolean = pthreadMainNp.invoke() as Int == 1
-
     /**
      * Turns the current run loop for at most [seconds].
      *
