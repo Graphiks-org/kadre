@@ -42,6 +42,8 @@ final enum class org.graphiks.kadre/Capability : kotlin/Enum<org.graphiks.kadre/
     enum entry EXCLUSIVE_FULLSCREEN // org.graphiks.kadre/Capability.EXCLUSIVE_FULLSCREEN|null[0]
     enum entry EXTERNAL_SURFACE // org.graphiks.kadre/Capability.EXTERNAL_SURFACE|null[0]
     enum entry GAMEPAD // org.graphiks.kadre/Capability.GAMEPAD|null[0]
+    enum entry KEYBOARD // org.graphiks.kadre/Capability.KEYBOARD|null[0]
+    enum entry POINTER // org.graphiks.kadre/Capability.POINTER|null[0]
     enum entry POINTER_LOCK // org.graphiks.kadre/Capability.POINTER_LOCK|null[0]
     enum entry TOUCH // org.graphiks.kadre/Capability.TOUCH|null[0]
     enum entry WINDOW_CHROME // org.graphiks.kadre/Capability.WINDOW_CHROME|null[0]

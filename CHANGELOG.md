@@ -65,9 +65,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
   `--enable-native-access=ALL-UNNAMED`, because the bindings go through
   `java.lang.foreign`.
-- Known limitation of that backend: it delivers no keyboard, pointer, scroll or
-  focus event either. The `wl_seat` is not bound yet, so `WindowEvent.Key`,
-  `PointerMoved` and `Scroll` never arrive.
+- `kadre-wayland` delivers input. `wl_seat` is bound when the compositor
+  advertises one, and keyboard, pointer and focus events reach the window they
+  name: `Focused`, `Key` with its modifiers and repeat flag, `PointerEntered`,
+  `PointerMoved`, `PointerButton` and `Scroll`. A pointer frame is applied
+  atomically, so a wheel notch reported both as a continuous delta and as a
+  `value120` produces one event, in lines.
+- Known limitation of that backend: a key has no logical identity and text is
+  never produced. Interpreting a keymap needs `xkbcommon`, which the bindings
+  do not expose, so `WindowEvent.Key.logical` is `null`. A virtual keyboard
+  shows the difference plainly: it uploads its own keymap, so the codes it
+  injects name the keys of that keymap and not the evdev ones.
+- `Capability.KEYBOARD` and `Capability.POINTER` answer "does this toolkit
+  deliver input at all". Both are reported from what the compositor or the
+  platform announced rather than from the platform name: a headless Wayland
+  session announces no capability until an input device exists, and
+  `kadre-appkit` claims neither while it has no `NSEvent` pump.
 - `Scancode.evdevCode()` and `PhysicalKey.fromEvdev()`: the physical key vocabulary now carries the
   Linux `KEY_*` code of each entry, taken from the kernel header, and a platform code converts to a
   named key or to `PhysicalKey.Native` when this library does not name it. Ten entries report no code

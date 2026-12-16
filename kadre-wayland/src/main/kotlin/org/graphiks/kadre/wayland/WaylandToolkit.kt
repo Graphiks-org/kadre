@@ -8,6 +8,9 @@ import org.graphiks.kadre.PlatformName
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kffi.wayland.managed.WaylandClient
+import org.graphiks.kffi.wayland.managed.WaylandSeat
+import org.graphiks.kffi.wayland.managed.WaylandSeatCapabilities
+import org.graphiks.kffi.wayland.managed.WaylandWindowingException
 
 /**
  * The Wayland backend: one `wl_display` connection, many surfaces.
@@ -21,6 +24,8 @@ import org.graphiks.kffi.wayland.managed.WaylandClient
 public class WaylandToolkit private constructor(
     private val client: WaylandClient,
     private val displays: WaylandDisplays,
+    private val seat: WaylandSeat?,
+    private val capabilities: SeatCapabilities,
     private val ownerThread: Thread,
 ) : DesktopToolkit, AutoCloseable {
 
@@ -28,14 +33,18 @@ public class WaylandToolkit private constructor(
 
     override val platform: PlatformName get() = PlatformName.LINUX_WAYLAND
 
-    override fun supports(capability: Capability): Boolean = capability in SUPPORTED_CAPABILITIES
+    override fun supports(capability: Capability): Boolean = when (capability) {
+        Capability.KEYBOARD -> capabilities.has(WaylandSeatCapabilities.KEYBOARD)
+        Capability.POINTER -> capabilities.has(WaylandSeatCapabilities.POINTER)
+        else -> capability in SUPPORTED_CAPABILITIES
+    }
 
     override fun createEventLoop(config: EventLoopConfig): EventLoop {
         check(!closed) { "this toolkit has been closed" }
         check(config.anyThread || Thread.currentThread() === ownerThread) {
             "a Wayland event loop must run on the thread that connected, unless EventLoopConfig.anyThread is set"
         }
-        return WaylandEventLoop(client, displays)
+        return WaylandEventLoop(client, displays, seat, capabilities)
     }
 
     override fun close() {
@@ -57,6 +66,7 @@ public class WaylandToolkit private constructor(
             Capability.WINDOW_CHROME,
             Capability.DISPLAY_TOPOLOGY,
         )
+
 
         /**
          * Connect to the compositor named by `WAYLAND_DISPLAY`, or to the default one.
@@ -95,10 +105,35 @@ public class WaylandToolkit private constructor(
             }
 
             val monitors = bindOutputs(client, globals)
+            val seat = try {
+                bindInputSeat(client, globals)
+            } catch (failure: WaylandWindowingException) {
+                globalsListener.revoke()
+                client.close()
+                return RequestResult.Failure(
+                    RequestError.Platform(
+                        0L,
+                        failure.message ?: "the compositor closed the connection while binding 'wl_seat'",
+                    ),
+                )
+            }
             globalsListener.revoke()
             return RequestResult.Success(
-                WaylandToolkit(client, WaylandDisplays(monitors), Thread.currentThread()),
+                WaylandToolkit(client, WaylandDisplays(monitors), seat, SeatCapabilities(), Thread.currentThread()),
             )
+        }
+
+        /**
+         * Bind the seat, when the compositor advertises one.
+         *
+         * Optional rather than required: a headless or nested compositor may expose no seat at all,
+         * and a toolkit that refused to start without input would make such a session unusable. The
+         * absence stays visible — no window ever receives [org.graphiks.kadre.WindowEvent.Focused] —
+         * instead of being papered over with a stub.
+         */
+        private fun bindInputSeat(client: WaylandClient, globals: Map<String, Int>): WaylandSeat? {
+            val name = globals["wl_seat"] ?: return null
+            return client.bindSeat(name)
         }
 
         private fun bindOutputs(client: WaylandClient, globals: Map<String, Int>): List<WaylandMonitor> {

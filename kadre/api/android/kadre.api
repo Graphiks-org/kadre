@@ -69,6 +69,8 @@ public final class org/graphiks/kadre/Capability : java/lang/Enum {
 	public static final field EXCLUSIVE_FULLSCREEN Lorg/graphiks/kadre/Capability;
 	public static final field EXTERNAL_SURFACE Lorg/graphiks/kadre/Capability;
 	public static final field GAMEPAD Lorg/graphiks/kadre/Capability;
+	public static final field KEYBOARD Lorg/graphiks/kadre/Capability;
+	public static final field POINTER Lorg/graphiks/kadre/Capability;
 	public static final field POINTER_LOCK Lorg/graphiks/kadre/Capability;
 	public static final field TOUCH Lorg/graphiks/kadre/Capability;
 	public static final field WINDOW_CHROME Lorg/graphiks/kadre/Capability;

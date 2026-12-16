@@ -43,6 +43,7 @@ private class SpikeApplication : Application {
     private var window: Window? = null
     private var backend: WaylandWindowBackend? = null
     private var frames: Long = 0
+    private var motionPrints: Int = 0
     private var size: PhysicalSize? = null
 
     /**
@@ -96,8 +97,42 @@ private class SpikeApplication : Application {
                 this.window?.close()
             }
 
-            else -> Unit
+            is WindowEvent.Focused -> println("kadre: focus ${if (event.focused) "in" else "out"}")
+            is WindowEvent.Key -> println("kadre: key ${describe(event)}")
+            is WindowEvent.PointerEntered -> println("kadre: pointer entered=${event.entered}")
+            is WindowEvent.PointerButton ->
+                println("kadre: ${event.button} ${event.state} at ${event.position}")
+            is WindowEvent.Scroll -> println("kadre: scroll ${event.delta} at ${event.position}")
+
+            // A moving cursor produces one of these per frame; the first few are enough to see that
+            // positions are in physical pixels and relative to the surface.
+            is WindowEvent.PointerMoved ->
+                if (motionPrints++ < MOTION_PRINT_BUDGET) println("kadre: pointer at ${event.position}")
+
+            is WindowEvent.Resized, is WindowEvent.ScaleFactorChanged,
+            WindowEvent.RedrawRequested, is WindowEvent.Text, is WindowEvent.Touch,
+            -> Unit
         }
+    }
+
+    /**
+     * Physical identity, modifiers and the repeat flag on one line.
+     *
+     * `logical` is not printed because it is always absent here: this backend has no `xkbcommon`, so
+     * the character a key types is unknown to it, and the demo must not pretend otherwise.
+     */
+    private fun describe(event: WindowEvent.Key): String {
+        val held = buildList {
+            if (event.modifiers.shift) add("shift")
+            if (event.modifiers.control) add("ctrl")
+            if (event.modifiers.alt) add("alt")
+            if (event.modifiers.meta) add("meta")
+            if (event.modifiers.capsLock) add("caps")
+            if (event.modifiers.numLock) add("num")
+        }
+        val repeat = if (event.repeat) " repeat" else ""
+        val suffix = if (held.isEmpty()) "" else " +${held.joinToString("+")}"
+        return "${event.physical} ${event.state}$repeat$suffix"
     }
 
     override fun onAboutToWait(host: ApplicationHost) {
@@ -221,6 +256,7 @@ private class SpikeApplication : Application {
 
     private companion object {
         const val BUFFER_COUNT: Int = 2
+        const val MOTION_PRINT_BUDGET: Int = 6
         val FRAME_BUDGET = 16.milliseconds
         const val STRIPE_COLOR: Int = (0xFF shl 24) or (0xF0 shl 16) or (0x8C shl 8) or 0x28
     }

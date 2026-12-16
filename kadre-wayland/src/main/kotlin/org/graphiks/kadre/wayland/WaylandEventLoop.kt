@@ -8,6 +8,7 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.posix.PollFd
 import org.graphiks.kffi.posix.PosixWakeup
 import org.graphiks.kffi.wayland.managed.WaylandClient
+import org.graphiks.kffi.wayland.managed.WaylandSeat
 
 /**
  * The event loop of the Wayland backend.
@@ -18,17 +19,20 @@ import org.graphiks.kffi.wayland.managed.WaylandClient
 internal class WaylandEventLoop(
     private val client: WaylandClient,
     displays: WaylandDisplays,
+    seat: WaylandSeat?,
+    capabilities: SeatCapabilities,
 ) : EventLoop {
 
     private val wakeup: PosixWakeup = PosixWakeup.open()
 
-    private val host: WaylandHost = WaylandHost(client, displays, wakeup)
+    private val host: WaylandHost = WaylandHost(client, displays, wakeup, seat, capabilities)
 
     private var closed: Boolean = false
 
     override fun runBlocking(application: Application) {
         check(!closed) { "this event loop has been closed" }
 
+        host.install()
         application.onStart(host)
 
         while (!host.exitRequested) {
