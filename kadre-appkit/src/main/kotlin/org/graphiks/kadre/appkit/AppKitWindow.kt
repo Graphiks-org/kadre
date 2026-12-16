@@ -50,7 +50,7 @@ internal class AppKitWindow(
     private val contentView: NSView,
     private val layer: MemorySegment,
     private val surfaceHost: AppKitSurfaceHost,
-    override val chrome: WindowChrome,
+    override val chrome: AppKitChrome,
 ) : Window {
     override val surface: SurfaceHost get() = surfaceHost
 
@@ -125,6 +125,8 @@ internal class AppKitWindow(
         isClosed = true
         redrawRequested = false
         closeRequested = false
+        chrome.markClosed()
+        surfaceHost.invalidate()
         autoreleasePool {
             native.orderOut(MemorySegment.NULL)
             native.close()
@@ -189,6 +191,7 @@ internal class AppKitWindow(
                     initialTitle = attributes.title,
                     initialDecorations = attributes.decorations,
                     initialResizable = attributes.resizable,
+                    initialVisible = attributes.visible,
                 )
                 chrome.level = attributes.level
                 val surface = AppKitSurfaceHost(
@@ -255,8 +258,9 @@ internal fun windowGeometryEvents(
 /**
  * The surface a window currently exposes.
  *
- * [current] never becomes `null` on macOS: an `NSWindow` keeps its content view and its layer for
- * the lifetime of the window, so the handle stays valid until [Window.close].
+ * [current] stays non-`null` for the whole life of the window and drops to `null` when it is closed:
+ * the content view keeps the layer alive until then, and the release in [AppKitWindow.close] frees
+ * it. Handing back a pointer to freed memory would be worse than handing back nothing.
  */
 internal class AppKitSurfaceHost(
     layer: NativeAddress,
@@ -280,6 +284,11 @@ internal class AppKitSurfaceHost(
         sizePx = newSizePx
         scale = newScale
     }
+
+    /** Called by [AppKitWindow.close] once the layer it points at is about to be released. */
+    fun invalidate() {
+        current = null
+    }
 }
 
 /**
@@ -288,16 +297,30 @@ internal class AppKitSurfaceHost(
  * The two style intents are kept here rather than read back from `-styleMask`, because a mask is a
  * lossy encoding of them: `decorations = false` and `resizable = false` both read as "bit clear",
  * and a consumer that turns decorations off would silently turn resizing off with them.
+ *
+ * [AppKitWindow.close] releases the `NSWindow`, so every member asks [closed] before sending it a
+ * message. The members that return a [RequestResult] report [RequestError.Invalid], as the contract
+ * asks; the `var`s have nowhere to report, so they do nothing and keep answering from the last state
+ * the window had.
  */
 internal class AppKitChrome(
     private val native: NSWindow,
     initialTitle: String,
     initialDecorations: Boolean,
     initialResizable: Boolean,
+    initialVisible: Boolean,
 ) : WindowChrome {
     private var titleText: String = initialTitle
     private var decorated: Boolean = initialDecorations
     private var resizeable: Boolean = initialResizable
+    private var visibleNow: Boolean = initialVisible
+    private var levelNow: WindowLevel = WindowLevel.NORMAL
+    private var closed: Boolean = false
+
+    /** Called by [AppKitWindow.close] before the `NSWindow` is released. */
+    fun markClosed() {
+        closed = true
+    }
 
     override var title: String
         get() = titleText
@@ -305,14 +328,16 @@ internal class AppKitChrome(
             // `NSWindow.setTitle(String)` allocates an NSString in the global arena, so a consumer
             // that rewrites its title every frame would grow the process. Skipping the no-op write
             // also keeps the native and the Kotlin side in step.
-            if (value == titleText) return
+            if (closed || value == titleText) return
             titleText = value
             native.setTitle(value)
         }
 
     override var visible: Boolean
-        get() = native.isVisible()
+        get() = if (closed) visibleNow else native.isVisible()
         set(value) {
+            if (closed) return
+            visibleNow = value
             if (value) {
                 native.makeKeyAndOrderFront(MemorySegment.NULL)
                 native.orderFrontRegardless()
@@ -324,7 +349,7 @@ internal class AppKitChrome(
     override var resizable: Boolean
         get() = resizeable
         set(value) {
-            if (value == resizeable) return
+            if (closed || value == resizeable) return
             resizeable = value
             applyStyleMask()
         }
@@ -332,41 +357,43 @@ internal class AppKitChrome(
     override var decorations: Boolean
         get() = decorated
         set(value) {
-            if (value == decorated) return
+            if (closed || value == decorated) return
             decorated = value
             applyStyleMask()
         }
 
     override var level: WindowLevel
-        get() = when (native.level()) {
-            FLOATING_LEVEL -> WindowLevel.ALWAYS_ON_TOP
-            BELOW_NORMAL_LEVEL -> WindowLevel.ALWAYS_ON_BOTTOM
-            else -> WindowLevel.NORMAL
-        }
+        get() = if (closed) levelNow else nativeLevel()
         set(value) {
+            if (closed) return
+            levelNow = value
             native.setLevel(nativeLevelOf(value))
         }
 
     override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
+        if (closed) return closedWindow()
         // AppKit places windows in a bottom-left origin space; the contract speaks top-left.
         native.setFrameTopLeftPoint(NSPoint(position.x, primaryScreenHeight() - position.y))
         return RequestResult.Success(Unit)
     }
 
     override fun setMinSize(size: LogicalSize?): RequestResult<Unit> {
+        if (closed) return closedWindow()
         native.setContentMinSize(NSSize(size?.width ?: 0.0, size?.height ?: 0.0))
         return RequestResult.Success(Unit)
     }
 
     override fun setMaxSize(size: LogicalSize?): RequestResult<Unit> {
+        if (closed) return closedWindow()
         // AppKit has no "unset": the documented way to remove a maximum is to set an effectively
         // unreachable one.
         native.setContentMaxSize(NSSize(size?.width ?: UNBOUNDED, size?.height ?: UNBOUNDED))
         return RequestResult.Success(Unit)
     }
 
-    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> = when (mode) {
-        is FullscreenMode.Exclusive -> RequestResult.Failure(
+    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> = when {
+        closed -> closedWindow()
+        mode is FullscreenMode.Exclusive -> RequestResult.Failure(
             RequestError.Unsupported("AppKit has no exclusive fullscreen; only borderless is available"),
         )
 
@@ -376,6 +403,15 @@ internal class AppKitChrome(
             if (wantsFullscreen != isFullscreen) native.toggleFullScreen(MemorySegment.NULL)
             RequestResult.Success(Unit)
         }
+    }
+
+    private fun closedWindow(): RequestResult.Failure =
+        RequestResult.Failure(RequestError.Invalid("the window is closed"))
+
+    private fun nativeLevel(): WindowLevel = when (native.level()) {
+        FLOATING_LEVEL -> WindowLevel.ALWAYS_ON_TOP
+        BELOW_NORMAL_LEVEL -> WindowLevel.ALWAYS_ON_BOTTOM
+        else -> WindowLevel.NORMAL
     }
 
     private fun applyStyleMask() {

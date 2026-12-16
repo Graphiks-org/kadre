@@ -16,9 +16,12 @@ import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PlatformName
+import org.graphiks.kadre.RequestError
+import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
@@ -175,6 +178,37 @@ fun main() {
         "closing twice does not double-release the window",
         windowsBeforeClose == 1L,
         "listed before=$windowsBeforeClose, after close=$windowsAfterClose",
+    )
+
+    // The contract: "Closing is idempotent. Using a closed window reports RequestError.Invalid."
+    // close() gives the window's retain back, so a request that reached AppKit would be a
+    // use-after-free rather than a wrong answer: every one of them has to be refused first.
+    val closedChrome = window?.chrome
+    val refusals = listOf(
+        closedChrome?.setPosition(LogicalPosition(10.0, 10.0)),
+        closedChrome?.setMinSize(LogicalSize(100.0, 100.0)),
+        closedChrome?.setMaxSize(null),
+        closedChrome?.setFullscreen(null),
+    )
+    verify(
+        "every request on a closed window reports Invalid",
+        refusals.all { it is RequestResult.Failure && it.error is RequestError.Invalid },
+        refusals.joinToString { result ->
+            (result as? RequestResult.Failure)?.error?.message ?: result?.toString() ?: "null"
+        },
+    )
+
+    val titleBefore = closedChrome?.title
+    closedChrome?.title = "written after close"
+    verify(
+        "a closed window ignores chrome writes",
+        closedChrome?.title == titleBefore,
+        "${closedChrome?.title}",
+    )
+    verify(
+        "the surface handle is gone once the window is closed",
+        window?.surface?.current == null,
+        "${window?.surface?.current}",
     )
 
     println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
