@@ -1373,6 +1373,7 @@ public final class org/graphiks/kadre/headless/HeadlessToolkit : org/graphiks/ka
 }
 
 public final class org/graphiks/kadre/headless/ManualClock {
+	public fun <init> ()V
 	public synthetic fun <init> (JILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun advance-LRDsOJo (J)V
