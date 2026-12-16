@@ -144,12 +144,13 @@ Pull requests targeting `master` also run the deep multiplatform CI checks.
 
 ## Project architecture
 
-This repository is a standalone Kotlin Multiplatform build with one library
-module and one documentation module:
+This repository is a standalone Kotlin Multiplatform build with two library
+modules and one documentation module:
 
 | Module | Purpose |
 |--------|---------|
-| `:kadre` | The future multiplatform runtime library and platform targets |
+| `:kadre` | The portable windowing contract and its headless backend |
+| `:kadre-appkit` | The macOS AppKit backend, published as `org.graphiks:kadre-appkit` |
 | `:docs` | Dokka API output, MkDocs content, and contributor documentation |
 | `buildSrc` | Internal Kotlin and publication conventions |
 
@@ -176,14 +177,17 @@ The documentation site is published at
 The GitHub Actions workflows provide separate checks for library builds,
 documentation, policy validation, and publication:
 
-- **Fast-track checks** run `./gradlew :kadre:jvmTest` on non-release branch
-  events that do not target `master`.
-- **Deep checks** run `./gradlew allTests` for pushes to `master` and pull
-  requests targeting `master`, covering JVM, Android, and iOS Simulator paths.
+- **Fast-track checks** run `./gradlew jvmCheck` on branches and pull requests
+  that do not target `master`: the portable JVM tests and the AppKit backend.
+- **Deep checks** run `./gradlew check` for pushes to `master` and pull requests
+  targeting `master`, covering JVM, Android and iOS Simulator paths plus the
+  published ABI.
 - **Documentation deployment** generates Dokka output, embeds it into MkDocs,
   builds the Material site, and deploys it to GitHub Pages.
-- **Publication** runs `:kadre:publishToMavenCentral` from the release
-  workflow with the configured Maven Central and signing credentials.
+- **Publication** runs `publishToMavenCentral`, which covers every published
+  module (`:kadre` and `:kadre-appkit`), with the configured Maven Central and
+  signing credentials. The snapshot line resolves `kffi` from the Sonatype
+  snapshots repository; a release line needs a released `kffi` first.
 - **PR policy** validates the branch prefix, Conventional Commit title and
   subjects, required PR headings, changelog decision, documentation decision,
   and linear history.
@@ -194,6 +198,12 @@ documentation, policy validation, and publication:
 
 ```bash
 ./gradlew projects
+```
+
+### Run the JVM-side verification
+
+```bash
+./gradlew jvmCheck
 ```
 
 ### Run JVM tests
