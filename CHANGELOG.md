@@ -51,6 +51,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-XstartOnFirstThread`, because AppKit gates window creation on the process
   main thread, and with `--enable-native-access=ALL-UNNAMED`, because the
   bindings go through `java.lang.foreign`.
+- `org.graphiks.kadre.wayland`: the Wayland windowing backend, built on
+  `kffi-wayland`. It creates `xdg_toplevel` windows, publishes
+  `NativeSurface.Wayland` from the compositor's first `configure` and honours
+  all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
+  `--enable-native-access=ALL-UNNAMED`, because the bindings go through
+  `java.lang.foreign`.
 - Known limitation of that backend: it delivers no keyboard, pointer, scroll or
   focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
   installed; `CloseRequested` only echoes `Window.requestClose`.
