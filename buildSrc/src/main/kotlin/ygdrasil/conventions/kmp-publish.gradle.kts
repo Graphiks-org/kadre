@@ -1,7 +1,24 @@
+@file:OptIn(ExperimentalKotlinGradlePluginApi::class)
+
 package ygdrasil.conventions
+
+import org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi
+import org.jetbrains.kotlin.gradle.dsl.KotlinMultiplatformExtension
+import org.jetbrains.kotlin.gradle.plugin.KotlinPublicationFormat
 
 plugins {
     id("com.vanniktech.maven.publish")
+}
+
+// Kotlin 2.5.0 publication format: every non-JVM, non-Android target ships inside a single
+// XZ-compressed `.kar` archive attached to the root publication, instead of one directory of files
+// per target. The format only exists for Kotlin Multiplatform projects.
+plugins.withId("org.jetbrains.kotlin.multiplatform") {
+    extensions.configure<KotlinMultiplatformExtension> {
+        publishing {
+            publicationFormat.set(KotlinPublicationFormat.KOTLIN_ARCHIVE)
+        }
+    }
 }
 
 group = "org.graphiks"

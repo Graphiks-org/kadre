@@ -1,8 +1,15 @@
 [versions]
-kotlin = "2.4.10"
+kotlin = "2.5.0"
 agp = "9.0.0"
 dokka = "2.2.0"
-maven-publish = "0.36.0"
+maven-publish = "0.37.0"
+kffi = "1.0.0-SNAPSHOT"
+
+[libraries]
+# The kffi publication strips the `kffi-` Gradle prefix from the artifact name, so the
+# `:kffi-objc` module publishes as `org.graphiks.kffi:objc`.
+kffi-objc = { module = "org.graphiks.kffi:objc", version.ref = "kffi" }
+kffi-posix = { module = "org.graphiks.kffi:posix", version.ref = "kffi" }
 
 [plugins]
 kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
