@@ -51,12 +51,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-XstartOnFirstThread`, because AppKit gates window creation on the process
   main thread, and with `--enable-native-access=ALL-UNNAMED`, because the
   bindings go through `java.lang.foreign`.
-- `org.graphiks.kadre.wayland`: the Wayland windowing backend, built on
-  `kffi-wayland`. It creates `xdg_toplevel` windows, publishes
-  `NativeSurface.Wayland` from the compositor's first `configure` and honours
-  all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
-  `--enable-native-access=ALL-UNNAMED`, because the bindings go through
-  `java.lang.foreign`.
 - Known limitation of that backend: it delivers no keyboard, pointer, scroll or
   focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
   installed; `CloseRequested` only echoes `Window.requestClose`.
@@ -65,6 +59,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so no real fullscreen transition completes in the conformance process. The
   fullscreen state machine is covered by unit tests, and the driver checks the
   reconciliation by seeding the observed state.
+- `org.graphiks.kadre.wayland`: the Wayland windowing backend, built on
+  `kffi-wayland`. It creates `xdg_toplevel` windows, publishes
+  `NativeSurface.Wayland` from the compositor's first `configure` and honours
+  all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
+  `--enable-native-access=ALL-UNNAMED`, because the bindings go through
+  `java.lang.foreign`.
+- Known limitation of that backend: it delivers no keyboard, pointer, scroll or
+  focus event either. The `wl_seat` is not bound yet, so `WindowEvent.Key`,
+  `PointerMoved` and `Scroll` never arrive.
+- `Scancode.evdevCode()` and `PhysicalKey.fromEvdev()`: the physical key vocabulary now carries the
+  Linux `KEY_*` code of each entry, taken from the kernel header, and a platform code converts to a
+  named key or to `PhysicalKey.Native` when this library does not name it. Ten entries report no code
+  — Windows virtual keys and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
 - A `kadre-appkit` run loop turn now waits for the time it was asked for.

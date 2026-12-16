@@ -659,6 +659,11 @@ public final class org/graphiks/kadre/NativeSurface$Xlib : org/graphiks/kadre/Na
 }
 
 public abstract interface class org/graphiks/kadre/PhysicalKey {
+	public static final field Companion Lorg/graphiks/kadre/PhysicalKey$Companion;
+}
+
+public final class org/graphiks/kadre/PhysicalKey$Companion {
+	public final fun fromEvdev (I)Lorg/graphiks/kadre/PhysicalKey;
 }
 
 public final class org/graphiks/kadre/PhysicalKey$Named : org/graphiks/kadre/PhysicalKey {
@@ -865,6 +870,7 @@ public final class org/graphiks/kadre/Scancode : java/lang/Enum {
 	public static final field CONTROL_LEFT Lorg/graphiks/kadre/Scancode;
 	public static final field CONTROL_RIGHT Lorg/graphiks/kadre/Scancode;
 	public static final field CONVERT Lorg/graphiks/kadre/Scancode;
+	public static final field Companion Lorg/graphiks/kadre/Scancode$Companion;
 	public static final field D Lorg/graphiks/kadre/Scancode;
 	public static final field DELETE Lorg/graphiks/kadre/Scancode;
 	public static final field DIGIT_0 Lorg/graphiks/kadre/Scancode;
@@ -981,9 +987,14 @@ public final class org/graphiks/kadre/Scancode : java/lang/Enum {
 	public static final field X Lorg/graphiks/kadre/Scancode;
 	public static final field Y Lorg/graphiks/kadre/Scancode;
 	public static final field Z Lorg/graphiks/kadre/Scancode;
+	public final fun evdevCode ()Ljava/lang/Integer;
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/Scancode;
 	public static fun values ()[Lorg/graphiks/kadre/Scancode;
+}
+
+public final class org/graphiks/kadre/Scancode$Companion {
+	public final fun fromEvdev (I)Lorg/graphiks/kadre/Scancode;
 }
 
 public abstract interface class org/graphiks/kadre/ScrollDelta {
