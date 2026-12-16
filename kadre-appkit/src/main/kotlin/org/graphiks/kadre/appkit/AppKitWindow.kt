@@ -4,6 +4,7 @@ package org.graphiks.kadre.appkit
 
 import java.lang.foreign.MemorySegment
 import kotlin.math.roundToInt
+import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGRect
 import org.graphiks.kffi.objc.CGSize
@@ -47,6 +48,7 @@ internal class AppKitWindow(
     override val id: WindowId,
     private val native: NSWindow,
     private val contentView: NSView,
+    private val layer: MemorySegment,
     private val surfaceHost: AppKitSurfaceHost,
     override val chrome: WindowChrome,
 ) : Window {
@@ -81,13 +83,18 @@ internal class AppKitWindow(
         if (isClosed) return emptyList()
 
         val bounds = contentView.bounds()
-        val scale = ScaleFactor(native.backingScaleFactor())
+        // A window that is between screens reports 0 while AppKit reconfigures it; the contract
+        // requires a strictly positive factor, and 1 is the honest reading of "unknown".
+        val scale = ScaleFactor(native.backingScaleFactor().coerceAtLeast(1.0))
         val sizePx = PhysicalSize(
             (bounds.size.width * scale.value).roundToInt(),
             (bounds.size.height * scale.value).roundToInt(),
         )
         if (sizePx == surfaceHost.sizePx && scale == surfaceHost.scale) return emptyList()
 
+        // `drawableSize` is `bounds x contentsScale`, so a layer that keeps the scale of the screen
+        // it was created on hands back drawables of the wrong size after a move between displays.
+        if (scale != surfaceHost.scale) CAMetalLayer(layer).setContentsScale(scale.value)
         surfaceHost.update(sizePx, scale)
         return listOf(
             WindowEvent.Resized(sizePx.toLogical(scale), scale),
@@ -166,14 +173,14 @@ internal class AppKitWindow(
                     else -> Unit
                 }
 
-                val chrome = AppKitChrome(native)
+                val chrome = AppKitChrome(native, attributes.title)
                 chrome.level = attributes.level
                 val surface = AppKitSurfaceHost(
                     layer = NativeAddress(layer.address()),
                     sizePx = attributes.size.toPhysical(scale),
                     scale = scale,
                 )
-                RequestResult.Success(AppKitWindow(id, native, contentView, surface, chrome))
+                RequestResult.Success(AppKitWindow(id, native, contentView, layer, surface, chrome))
             }
 
         private fun styleMaskFor(attributes: WindowAttributes): NSWindowStyleMask {
@@ -216,12 +223,16 @@ internal class AppKitSurfaceHost(
     }
 }
 
-internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
-    private var titleText: String = ""
+internal class AppKitChrome(private val native: NSWindow, initialTitle: String) : WindowChrome {
+    private var titleText: String = initialTitle
 
     override var title: String
         get() = titleText
         set(value) {
+            // `NSWindow.setTitle(String)` allocates an NSString in the global arena, so a consumer
+            // that rewrites its title every frame would grow the process. Skipping the no-op write
+            // also keeps the native and the Kotlin side in step.
+            if (value == titleText) return
             titleText = value
             native.setTitle(value)
         }
@@ -292,10 +303,9 @@ internal class AppKitChrome(private val native: NSWindow) : WindowChrome {
         native.setStyleMask(NSWindowStyleMask(updated))
     }
 
-    private fun primaryScreenHeight(): Double {
+    private fun primaryScreenHeight(): Double = autoreleasePool {
         val screens = NSArray(NSScreen.screens())
-        if (screens.count() == 0L) return 0.0
-        return NSScreen(screens.objectAtIndex(0L)).frame().size.height
+        if (screens.count() == 0L) 0.0 else NSScreen(screens.objectAtIndex(0L)).frame().size.height
     }
 
     private fun nativeLevelOf(level: WindowLevel): Long = when (level) {

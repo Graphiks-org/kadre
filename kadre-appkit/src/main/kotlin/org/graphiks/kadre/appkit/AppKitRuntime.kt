@@ -31,16 +31,37 @@ internal object AppKitRuntime {
      * This is both the wait and the commit point: ordering a window front only queues the
      * transaction that maps it, and a resize only reaches the Window Server on the next turn.
      *
+     * `-[NSRunLoop runMode:beforeDate:]` returns as soon as it has nothing left to service, which is
+     * the normal case here: this backend installs no run loop sources, so the mode has nothing to
+     * block on. Turning the loop alone therefore costs almost nothing, and a `ControlFlow.Wait` that
+     * trusted it would spin a core at 100%. The turn is timed and the remainder slept out, which is
+     * also what makes `EventLoop.wakeUp` reachable within its bound: the sleep is bounded by the
+     * caller.
+     *
      * Each turn gets its own autorelease pool. `+[NSDate dateWithTimeIntervalSinceNow:]` returns an
      * autoreleased date every frame, and driving the run loop by hand does not give Foundation the
      * chance to wrap the turn in a pool the way `-[NSRunLoop run]` does.
      */
     fun pumpRunLoop(seconds: Double) {
+        val started = System.nanoTime()
         autoreleasePool {
             val deadline = NSDate_dateWithTimeIntervalSinceNow(seconds)
             NSRunLoop(NSRunLoop.currentRunLoop()).runMode_beforeDate(NSDefaultRunLoopMode, deadline)
         }
+
+        val remaining = seconds - (System.nanoTime() - started) / NANOS_PER_SECOND
+        if (remaining > MIN_SLEEP_SECONDS) {
+            try {
+                Thread.sleep((remaining * MILLIS_PER_SECOND).toLong())
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
+
+    private const val NANOS_PER_SECOND: Double = 1_000_000_000.0
+    private const val MILLIS_PER_SECOND: Double = 1_000.0
+    private const val MIN_SLEEP_SECONDS: Double = 0.001
 }
 
 /**

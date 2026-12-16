@@ -35,6 +35,12 @@ import java.util.concurrent.atomic.AtomicBoolean
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * pointer locking, cursor control and adopted host views are absent from this version, so their
  * properties are `null` and [supports] answers `false`.
+ *
+ * No input event is delivered yet either. Driving `-[NSRunLoop runMode:beforeDate:]` does not install
+ * the `NSEvent` pump that lives inside `-[NSApplication run]`, so no key, pointer, scroll or focus
+ * event can reach the caller, and the `CloseRequested` this backend reports is the echo of
+ * [Window.requestClose], not the window's red button. A consumer must keep its own input path until
+ * that pump exists.
  */
 public class AppKitToolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.MACOS
@@ -115,9 +121,16 @@ public class AppKitEventLoop internal constructor() : EventLoop {
     private fun waitSeconds(host: AppKitHost): Double = when (val flow = host.controlFlow) {
         ControlFlow.Poll -> 0.0
         ControlFlow.Wait -> if (wakeUpRequested.getAndSet(false)) 0.0 else WAIT_BOUND_SECONDS
+        // Bounded even when the deadline is far away: `wakeUp` is drained between turns, so an
+        // unbounded turn would make it unobservable until the deadline, which is what the class
+        // documentation promises it is not.
         is ControlFlow.WaitUntil -> {
             val remaining: Duration = flow.deadline - host.now()
-            if (remaining <= Duration.ZERO) 0.0 else remaining.toDouble(DurationUnit.SECONDS)
+            if (remaining <= Duration.ZERO) {
+                0.0
+            } else {
+                minOf(remaining.toDouble(DurationUnit.SECONDS), WAIT_BOUND_SECONDS)
+            }
         }
     }
 

@@ -2,7 +2,9 @@
 
 package org.graphiks.kadre.appkit
 
+import java.lang.foreign.MemorySegment
 import kotlin.system.exitProcess
+import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSWindow
@@ -79,6 +81,15 @@ fun main() {
     )
     verify("scale is strictly positive", (created?.scale?.value ?: 0.0) > 0.0, "${created?.scale?.value}")
 
+    val layerScale = (createdSurface as? NativeSurface.MetalLayer)?.layer?.raw
+        ?.takeIf { it != 0L }
+        ?.let { CAMetalLayer(MemorySegment.ofAddress(it)).contentsScale() }
+    verify(
+        "the layer contents scale matches the window scale",
+        layerScale != null && layerScale == created.scale.value,
+        "layer=$layerScale window=${created?.scale?.value}",
+    )
+
     val currentLayer = window?.surface?.current
     verify(
         "the layer handle is stable across the resize",
@@ -97,6 +108,18 @@ fun main() {
     verify("the surface host agrees with the last resize event", window?.surface?.sizePx == resized?.sizePx, "${window?.surface?.sizePx}")
 
     verify("onExit ran", driver.exitRan)
+
+    // A run loop turn has to wait: this backend installs no run loop sources, so
+    // `-[NSRunLoop runMode:beforeDate:]` returns immediately and a turn that trusted it would spin
+    // a core at 100%. The driver measures the wall time instead of assuming it.
+    val pumpStarted = System.nanoTime()
+    AppKitRuntime.pumpRunLoop(0.2)
+    val pumpedSeconds = (System.nanoTime() - pumpStarted) / NANOS_PER_SECOND
+    verify(
+        "a 200 ms run loop turn actually waits",
+        pumpedSeconds >= 0.15,
+        "%.3f s".format(pumpedSeconds),
+    )
 
     // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
     // `releasedWhenClosed` is off so AppKit does not spend it first. A wrong balance aborts the
@@ -118,6 +141,8 @@ fun main() {
     println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
     exitProcess(if (failures == 0) 0 else 1)
 }
+
+private const val NANOS_PER_SECOND: Double = 1_000_000_000.0
 
 private class Driver : Application {
     var window: Window? = null

@@ -46,9 +46,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and exposes it as `NativeSurface.MetalLayer`, and reports geometry changes as
   `SurfaceEvent.Resized`. Consumers must start the JVM with
   `-XstartOnFirstThread`, because AppKit gates window creation on the process
-  main thread.
+  main thread, and with `--enable-native-access=ALL-UNNAMED`, because the
+  bindings go through `java.lang.foreign`.
+- Known limitation of that backend: it delivers no keyboard, pointer, scroll or
+  focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
+  installed; `CloseRequested` only echoes `Window.requestClose`.
 
 ### Fixed
+- A `kadre-appkit` run loop turn now waits for the time it was asked for.
+  `-[NSRunLoop runMode:beforeDate:]` returns immediately when the mode has no
+  run loop source to service, so `ControlFlow.Wait` spun a core at 100% and
+  `EventLoop.wakeUp` was never observed within its documented bound.
+- `kadre-appkit` no longer leaks autoreleased `NSArray`/`NSString` objects from
+  the display topology and from the primary-screen lookup, which ran outside an
+  autorelease pool on a process that never calls `-[NSApplication run]`.
+- `kadre-appkit` propagates a scale change to the layer. `CAMetalLayer`
+  computes its drawable size from `bounds x contentsScale`, so a window moved to
+  a display with another factor kept producing drawables of the wrong size.
+- `chrome.title` reports the title a window was created with, and writing the
+  same title twice no longer allocates a second `NSString`.
 - Default snapshot publication version when no workflow version is provided.
 
 ### Built with
