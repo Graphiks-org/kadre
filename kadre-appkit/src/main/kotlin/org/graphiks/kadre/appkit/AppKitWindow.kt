@@ -147,6 +147,8 @@ internal class AppKitWindow(
                     false,
                 )
                 if (initialized == MemorySegment.NULL) {
+                    // `-init` consumes the allocation on failure; giving the `+1` back would be a
+                    // second release of the same object.
                     return RequestResult.Failure(
                         RequestError.Platform(0L, "NSWindow initWithContentRect returned nil"),
                     )
@@ -161,8 +163,19 @@ internal class AppKitWindow(
                 attributes.minSize?.let { native.setContentMinSize(NSSize(it.width, it.height)) }
 
                 val contentView = NSView(native.contentView())
-                val scale = ScaleFactor(native.backingScaleFactor())
-                val layer = AppKitLayers.install(contentView, scale.value)
+                val scale = ScaleFactor(native.backingScaleFactor().coerceAtLeast(1.0))
+                // Everything past this point allocates a layer or touches the window server, and
+                // both can fail. Without a guard the `+1` of `alloc` would leak and the window would
+                // stay registered with AppKit while the caller is told the creation threw.
+                val layer = try {
+                    AppKitLayers.install(contentView, scale.value)
+                } catch (error: Throwable) {
+                    autoreleasePool { native.close() }
+                    ObjCRuntime.release(allocated)
+                    return RequestResult.Failure(
+                        RequestError.Platform(0L, error.message ?: "window creation failed"),
+                    )
+                }
 
                 if (attributes.visible) {
                     native.makeKeyAndOrderFront(MemorySegment.NULL)
