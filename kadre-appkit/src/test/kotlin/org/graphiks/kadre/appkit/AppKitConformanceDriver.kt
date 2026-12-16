@@ -8,15 +8,20 @@ import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSWindow
+import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.NSSize
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PlatformName
+import org.graphiks.kadre.RequestError
+import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
@@ -107,6 +112,28 @@ fun main() {
     )
     verify("the surface host agrees with the last resize event", window?.surface?.sizePx == resized?.sizePx, "${window?.surface?.sizePx}")
 
+    // AppKit is asked directly, because the Kotlin side can be self-consistent while the window is
+    // not: the mask is what edge dragging and the green button read.
+    val nativeWindow = NSWindow(
+        NSArray(NSApplication(NSApplication.sharedApplication()).windows()).objectAtIndex(0L),
+    )
+    val chrome = window?.chrome
+    chrome?.decorations = false
+    chrome?.resizable = true
+    verify(
+        "a borderless window keeps the resize bit",
+        nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable) &&
+            !nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled),
+        nativeWindow.styleMask().toString(),
+    )
+    chrome?.decorations = true
+    verify(
+        "turning decorations back on keeps resizing enabled",
+        chrome?.resizable == true &&
+            nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable),
+        nativeWindow.styleMask().toString(),
+    )
+
     verify("onExit ran", driver.exitRan)
 
     // A run loop turn has to wait: this backend installs no run loop sources, so
@@ -119,6 +146,21 @@ fun main() {
         "a 200 ms run loop turn actually waits",
         pumpedSeconds >= 0.15,
         "%.3f s".format(pumpedSeconds),
+    )
+
+    val primary = driver.displays?.primary
+    val monitors = driver.displays?.monitors().orEmpty()
+    val again = driver.displays?.monitors().orEmpty()
+    verify("the topology reports at least one monitor", monitors.isNotEmpty(), "${monitors.size}")
+    verify(
+        "the display handles are stable across queries",
+        monitors.isNotEmpty() && monitors.zip(again).all { (before, after) -> before === after },
+        "${monitors.size} monitor(s)",
+    )
+    verify(
+        "the primary monitor is the first of the list",
+        primary != null && monitors.size == again.size && primary === again.firstOrNull(),
+        primary?.name ?: "null",
     )
 
     // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
@@ -136,6 +178,37 @@ fun main() {
         "closing twice does not double-release the window",
         windowsBeforeClose == 1L,
         "listed before=$windowsBeforeClose, after close=$windowsAfterClose",
+    )
+
+    // The contract: "Closing is idempotent. Using a closed window reports RequestError.Invalid."
+    // close() gives the window's retain back, so a request that reached AppKit would be a
+    // use-after-free rather than a wrong answer: every one of them has to be refused first.
+    val closedChrome = window?.chrome
+    val refusals = listOf(
+        closedChrome?.setPosition(LogicalPosition(10.0, 10.0)),
+        closedChrome?.setMinSize(LogicalSize(100.0, 100.0)),
+        closedChrome?.setMaxSize(null),
+        closedChrome?.setFullscreen(null),
+    )
+    verify(
+        "every request on a closed window reports Invalid",
+        refusals.all { it is RequestResult.Failure && it.error is RequestError.Invalid },
+        refusals.joinToString { result ->
+            (result as? RequestResult.Failure)?.error?.message ?: result?.toString() ?: "null"
+        },
+    )
+
+    val titleBefore = closedChrome?.title
+    closedChrome?.title = "written after close"
+    verify(
+        "a closed window ignores chrome writes",
+        closedChrome?.title == titleBefore,
+        "${closedChrome?.title}",
+    )
+    verify(
+        "the surface handle is gone once the window is closed",
+        window?.surface?.current == null,
+        "${window?.surface?.current}",
     )
 
     println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
@@ -157,9 +230,13 @@ private class Driver : Application {
     var exitRan: Boolean = false
         private set
 
+    var displays: DisplayTopology? = null
+        private set
+
     private var frames: Int = 0
 
     override fun onStart(host: ApplicationHost) {
+        displays = host.displays()
         host.controlFlow = ControlFlow.Poll
         val created = host.createWindow(
             WindowAttributes(

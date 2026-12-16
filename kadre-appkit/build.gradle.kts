@@ -1,5 +1,8 @@
 plugins {
     id("ygdrasil.conventions.jvm-library")
+    // The same convention `:kadre` uses: only its KAR block is multiplatform-specific, so a plain
+    // JVM module publishes through it too, rather than through a second POM definition.
+    id("ygdrasil.conventions.kmp-publish")
 }
 
 dependencies {
