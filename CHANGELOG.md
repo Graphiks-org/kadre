@@ -54,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Known limitation of that backend: it delivers no keyboard, pointer, scroll or
   focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
   installed; `CloseRequested` only echoes `Window.requestClose`.
+- Known limitation of that backend: launched from a JVM without a bundle, the
+  application never becomes active, even after `activateIgnoringOtherApps(true)`,
+  so no real fullscreen transition completes in the conformance process. The
+  fullscreen state machine is covered by unit tests, and the driver checks the
+  reconciliation by seeding the observed state.
 
 ### Fixed
 - A `kadre-appkit` run loop turn now waits for the time it was asked for.
@@ -88,6 +93,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FullscreenMode.Exclusive` request at creation, are now refused with
   `RequestError.Invalid` and `RequestError.Unsupported` instead of opening
   windowed.
+- `kadre-appkit` notices a fullscreen transition it did not request. The tracked
+  intent was never reconciled with the style mask, so after the system UI left
+  fullscreen a later `setFullscreen(Borderless)` answered `Success` and did
+  nothing. The intent is reconciled when the mask changes, which is also what
+  keeps an animation in flight from being read as a refusal.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

@@ -164,6 +164,28 @@ fun main() {
         primary?.name ?: "null",
     )
 
+    // No real fullscreen transition can complete in this process: the application never becomes
+    // active, even after `activateIgnoringOtherApps(true)` or `activate()`, and setting the
+    // FullScreen bit of the style mask by hand aborts the process. The driver therefore seeds the
+    // observed state through the same entry point the loop uses, then checks that the next poll
+    // reconciles the intent with the mask AppKit really reports. Deleting the call in pollEvents
+    // fails the second assertion.
+    val appKitWindow = window as? AppKitWindow
+    val appKitChrome = window?.chrome as? AppKitChrome
+    appKitChrome?.observeFullscreen(reportedFullscreen = true)
+    verify(
+        "the chrome tracks a fullscreen transition as requested",
+        appKitChrome?.fullscreenRequested == true,
+        "requested=${appKitChrome?.fullscreenRequested}",
+    )
+
+    appKitWindow?.pollEvents()
+    verify(
+        "the next poll reconciles the intent with the mask AppKit reports",
+        appKitChrome?.fullscreenRequested == false,
+        "requested=${appKitChrome?.fullscreenRequested} mask=${nativeWindow.styleMask().rawValue}",
+    )
+
     // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
     // `releasedWhenClosed` is off so AppKit does not spend it first. A wrong balance aborts the
     // process right here instead of failing an assertion.

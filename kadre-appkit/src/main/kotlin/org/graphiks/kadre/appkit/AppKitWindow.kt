@@ -82,6 +82,10 @@ internal class AppKitWindow(
     fun pollEvents(): List<WindowEvent> {
         if (isClosed) return emptyList()
 
+        // The mask is the only place a transition driven by the system UI shows up, and it is read on
+        // every turn anyway: reconciling here is what keeps a later request truthful.
+        chrome.observeFullscreen(native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen))
+
         val bounds = contentView.bounds()
         // A window that is between screens reports 0 while AppKit reconfigures it; the contract
         // requires a strictly positive factor, and 1 is the honest reading of "unknown".
@@ -335,7 +339,7 @@ internal class AppKitChrome(
     private var decorated: Boolean = initialDecorations
     private var resizeable: Boolean = initialResizable
     private var visibleNow: Boolean = initialVisible
-    private var fullscreenRequested: Boolean = initialFullscreen
+    private val fullscreen: FullscreenIntent = FullscreenIntent(initialFullscreen)
     private var levelNow: WindowLevel = WindowLevel.NORMAL
     private var closed: Boolean = false
 
@@ -343,6 +347,17 @@ internal class AppKitChrome(
     fun markClosed() {
         closed = true
     }
+
+    /**
+     * Called on every turn of the loop by [AppKitWindow.pollEvents], which reads the style mask
+     * anyway: this is where a transition driven by the system UI reaches the tracked intent.
+     */
+    fun observeFullscreen(reportedFullscreen: Boolean) {
+        fullscreen.observe(reportedFullscreen)
+    }
+
+    /** The fullscreen state this backend reports, read by the conformance driver. */
+    val fullscreenRequested: Boolean get() = fullscreen.isRequested
 
     override var title: String
         get() = titleText
@@ -421,9 +436,8 @@ internal class AppKitChrome(
         // animation ends, so reading the mask back would make a second call made in the same frame
         // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
         // state already requested is a no-op that keeps its word.
-        (mode != null) == fullscreenRequested -> RequestResult.Success(Unit)
+        !fullscreen.request(mode != null) -> RequestResult.Success(Unit)
         else -> {
-            fullscreenRequested = mode != null
             native.toggleFullScreen(MemorySegment.NULL)
             RequestResult.Success(Unit)
         }
