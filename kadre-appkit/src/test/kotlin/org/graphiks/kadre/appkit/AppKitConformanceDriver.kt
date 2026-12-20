@@ -16,6 +16,7 @@ import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
@@ -211,6 +212,40 @@ fun main() {
         "${window?.surface?.current}",
     )
 
+    // `toggleFullScreen:` animates and refuses a window that cannot be resized, so the backend
+    // answers from the intent it tracks rather than from a style mask that lags by an animation.
+    val exclusive = driver.host?.createWindow(WindowAttributes(fullscreen = FullscreenMode.Exclusive()))
+    verify(
+        "creating a window with exclusive fullscreen reports Unsupported",
+        exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported,
+        exclusive?.toString() ?: "null",
+    )
+
+    val fixedSize = driver.host
+        ?.createWindow(
+            WindowAttributes(
+                title = "kadre fixed-size conformance",
+                size = LogicalSize(400.0, 300.0),
+                resizable = false,
+                decorations = false,
+            ),
+        )
+        ?.getOrNull()
+    verify("a fixed-size window is created", fixedSize != null)
+    val refusedFullscreen = fixedSize?.chrome?.setFullscreen(FullscreenMode.Borderless)
+    verify(
+        "a fixed-size window refuses borderless fullscreen",
+        refusedFullscreen is RequestResult.Failure && refusedFullscreen.error is RequestError.Invalid,
+        refusedFullscreen?.toString() ?: "null",
+    )
+    val leavingFullscreen = fixedSize?.chrome?.setFullscreen(null)
+    verify(
+        "leaving fullscreen when not fullscreen is a no-op success",
+        leavingFullscreen is RequestResult.Success,
+        leavingFullscreen?.toString() ?: "null",
+    )
+    fixedSize?.close()
+
     println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
     exitProcess(if (failures == 0) 0 else 1)
 }
@@ -233,9 +268,13 @@ private class Driver : Application {
     var displays: DisplayTopology? = null
         private set
 
+    var host: ApplicationHost? = null
+        private set
+
     private var frames: Int = 0
 
     override fun onStart(host: ApplicationHost) {
+        this.host = host
         displays = host.displays()
         host.controlFlow = ControlFlow.Poll
         val created = host.createWindow(

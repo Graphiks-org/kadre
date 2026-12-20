@@ -81,6 +81,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kadre-appkit` reports `RequestError.Invalid` for requests made on a closed
   window, and the surface handle drops to `null` once the `NSWindow` is
   released, instead of messaging a released object.
+- `kadre-appkit` answers `WindowChrome.setFullscreen` from the intent it tracks
+  instead of the style mask, which only gains `NSWindowStyleMaskFullScreen` when
+  AppKit's animation ends: two calls in one frame used to toggle twice, or not at
+  all, while both reported success. A window that cannot be resized, and a
+  `FullscreenMode.Exclusive` request at creation, are now refused with
+  `RequestError.Invalid` and `RequestError.Unsupported` instead of opening
+  windowed.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

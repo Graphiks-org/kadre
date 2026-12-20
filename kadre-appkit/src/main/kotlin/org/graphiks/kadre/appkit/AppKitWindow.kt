@@ -138,6 +138,16 @@ internal class AppKitWindow(
     internal companion object {
         fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
             autoreleasePool {
+                // The two fullscreen intents AppKit cannot honour are refused before a window exists,
+                // with the answers `chrome.setFullscreen` gives: opening a windowed window while the
+                // caller believes it is fullscreen is the silent downgrade the contract forbids.
+                if (attributes.fullscreen is FullscreenMode.Exclusive) {
+                    return RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
+                }
+                if (attributes.fullscreen != null && !attributes.resizable) {
+                    return RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
+                }
+
                 val allocated = ObjCRuntime.allocate("NSWindow")
 
                 val initialized = NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
@@ -192,6 +202,7 @@ internal class AppKitWindow(
                     initialDecorations = attributes.decorations,
                     initialResizable = attributes.resizable,
                     initialVisible = attributes.visible,
+                    initialFullscreen = attributes.fullscreen is FullscreenMode.Borderless,
                 )
                 chrome.level = attributes.level
                 val surface = AppKitSurfaceHost(
@@ -208,10 +219,13 @@ internal class AppKitWindow(
  * The AppKit style mask a pair of chrome intents asks for.
  *
  * `NSWindowStyleMaskBorderless` is `0`, so treating it as "no decorations, therefore no mask" loses
- * the resizable bit on every borderless window: AppKit accepts `Resizable` without `Titled`, and edge
- * dragging keeps working. The mask is computed from the two intents as a whole because AppKit has no
- * per-bit model of its own: turning decorations on adds the title bar and its buttons, it does not
- * restore a resizable bit that was never there.
+ * the resizable bit on every borderless window. AppKit keeps the two bits independent and a
+ * borderless resizable window is a legal style; what the conformance driver checks is the resulting
+ * mask read back from the window, not a user drag.
+ *
+ * The mask is computed from the two intents as a whole because it is a lossy encoding of them:
+ * turning decorations on adds the title bar and its buttons, it does not restore a resizable bit that
+ * was never there.
  */
 internal fun styleMaskFor(decorations: Boolean, resizable: Boolean): NSWindowStyleMask {
     var mask = NSWindowStyleMask.NSWindowStyleMaskBorderless.rawValue
@@ -254,6 +268,12 @@ internal fun windowGeometryEvents(
     }
     return events
 }
+
+private const val EXCLUSIVE_FULLSCREEN: String =
+    "AppKit has no exclusive fullscreen; only borderless is available"
+
+private const val NOT_RESIZABLE_FULLSCREEN: String =
+    "AppKit enters fullscreen only from a resizable window"
 
 /**
  * The surface a window currently exposes.
@@ -309,11 +329,13 @@ internal class AppKitChrome(
     initialDecorations: Boolean,
     initialResizable: Boolean,
     initialVisible: Boolean,
+    initialFullscreen: Boolean,
 ) : WindowChrome {
     private var titleText: String = initialTitle
     private var decorated: Boolean = initialDecorations
     private var resizeable: Boolean = initialResizable
     private var visibleNow: Boolean = initialVisible
+    private var fullscreenRequested: Boolean = initialFullscreen
     private var levelNow: WindowLevel = WindowLevel.NORMAL
     private var closed: Boolean = false
 
@@ -393,14 +415,16 @@ internal class AppKitChrome(
 
     override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> = when {
         closed -> closedWindow()
-        mode is FullscreenMode.Exclusive -> RequestResult.Failure(
-            RequestError.Unsupported("AppKit has no exclusive fullscreen; only borderless is available"),
-        )
-
+        mode is FullscreenMode.Exclusive -> RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
+        mode != null && !resizeable -> RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
+        // `toggleFullScreen:` animates and only adds `NSWindowStyleMaskFullScreen` when the
+        // animation ends, so reading the mask back would make a second call made in the same frame
+        // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
+        // state already requested is a no-op that keeps its word.
+        (mode != null) == fullscreenRequested -> RequestResult.Success(Unit)
         else -> {
-            val isFullscreen = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
-            val wantsFullscreen = mode != null
-            if (wantsFullscreen != isFullscreen) native.toggleFullScreen(MemorySegment.NULL)
+            fullscreenRequested = mode != null
+            native.toggleFullScreen(MemorySegment.NULL)
             RequestResult.Success(Unit)
         }
     }
