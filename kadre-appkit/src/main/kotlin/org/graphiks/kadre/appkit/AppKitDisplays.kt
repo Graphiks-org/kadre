@@ -15,35 +15,94 @@ import org.graphiks.kadre.ScaleFactor
 import org.graphiks.kadre.VideoMode
 
 /**
- * The displays AppKit reports, derived from `NSScreen`.
+ * One reading of one screen, as a Kotlin value.
  *
- * `+[NSScreen screens]` hands back an autoreleased array and `-localizedName` an autoreleased
- * string. This backend never calls `-[NSApplication run]`, so nothing would drain them: every read
- * happens inside a pool, and everything that escapes is a Kotlin value rather than a native pointer.
+ * [address] is the identity of the `NSScreen` instance AppKit currently returns for the display; it is
+ * carried for comparison only, never dereferenced, so a reading that outlives the pool it was taken
+ * in is safe to keep.
  */
-internal object AppKitDisplays : DisplayTopology {
-    override fun monitors(): List<Monitor> = autoreleasePool {
-        screens().map { screen ->
-            val scale = ScaleFactor(screen.backingScaleFactor().coerceAtLeast(1.0))
-            AppKitMonitor(readName(screen), scale, physicalSizeOf(screen, scale))
+internal data class ScreenReading(
+    val address: Long,
+    val name: String?,
+    val scale: ScaleFactor,
+    val sizePx: PhysicalSize,
+)
+
+/**
+ * The displays AppKit reports, sampled on every query.
+ *
+ * The contract promises a [Monitor] handle that is stable for the lifetime of the topology that
+ * produced it, and AppKit gives no callback this backend can rely on: invalidating on
+ * `NSApplicationDidChangeScreenParametersNotification` would tie the freshness of the cache to the
+ * delivery of a notification, and this backend does not run `-[NSApplication run]` — it turns the run
+ * loop by hand, see [AppKitRuntime.pumpRunLoop], so delivery is not guaranteed at the moment a
+ * consumer asks. Sampling and comparing keeps the answer true at the moment of the question, which
+ * is what a consumer choosing a fullscreen display needs.
+ *
+ * A sample costs tens of microseconds, and the contract has no per-frame display query: a window's
+ * own size and scale come from `SurfaceHost`, not from here.
+ *
+ * Reads must happen on the main thread, like every other AppKit call in this backend.
+ */
+internal class AppKitDisplays(
+    private val read: () -> List<ScreenReading> = AppKitScreens::read,
+) : DisplayTopology {
+    private var reading: List<ScreenReading> = emptyList()
+    private var cached: List<AppKitMonitor> = emptyList()
+
+    override fun monitors(): List<Monitor> = refreshed()
+
+    override val primary: Monitor? get() = refreshed().firstOrNull()
+
+    /**
+     * The monitors of the current topology.
+     *
+     * A screen that is still reported at the same address keeps its handle, even when its mode or its
+     * name changed; a screen that disappears loses its handle, and the same display plugged back in
+     * gets a new one. That is the contract's definition of a topology: a display that left and came
+     * back is not the topology that produced the old handle.
+     */
+    private fun refreshed(): List<AppKitMonitor> {
+        val current = read()
+        if (current == reading) return cached
+
+        val previous = cached.associateBy { it.address }
+        cached = current.map { sample ->
+            previous[sample.address]?.also { it.update(sample) } ?: AppKitMonitor(sample)
         }
+        reading = current
+        return cached
     }
+}
 
-    override val primary: Monitor? get() = monitors().firstOrNull()
-
-    private fun screens(): List<NSScreen> {
+/** Reads `NSScreen` into Kotlin values, inside one pool per sample. */
+internal object AppKitScreens {
+    /**
+     * `+[NSScreen screens]` hands back an autoreleased array and `-localizedName` an autoreleased
+     * string. This backend never calls `-[NSApplication run]`, so nothing would drain them: every read
+     * happens inside a pool, and everything that escapes is a Kotlin value rather than a native
+     * pointer.
+     */
+    fun read(): List<ScreenReading> = autoreleasePool {
         val array = NSArray(NSScreen.screens())
         val count = array.count()
-        return (0 until count).map { NSScreen(array.objectAtIndex(it)) }
-    }
-
-    private fun physicalSizeOf(screen: NSScreen, scale: ScaleFactor): PhysicalSize =
-        screen.frame().size.let { size ->
-            PhysicalSize(
-                (size.width * scale.value).roundToInt(),
-                (size.height * scale.value).roundToInt(),
+        (0 until count).map { index ->
+            val screen = NSScreen(array.objectAtIndex(index))
+            // A window that is between screens reports 0 while AppKit reconfigures it; the contract
+            // requires a strictly positive factor, and 1 is the honest reading of "unknown".
+            val scale = ScaleFactor(screen.backingScaleFactor().coerceAtLeast(1.0))
+            val frame = screen.frame().size
+            ScreenReading(
+                address = screen.ptr.address(),
+                name = readName(screen),
+                scale = scale,
+                sizePx = PhysicalSize(
+                    (frame.width * scale.value).roundToInt(),
+                    (frame.height * scale.value).roundToInt(),
+                ),
             )
         }
+    }
 
     private fun readName(screen: NSScreen): String? {
         val localized = screen.localizedName()
@@ -51,11 +110,24 @@ internal object AppKitDisplays : DisplayTopology {
     }
 }
 
-private class AppKitMonitor(
-    override val name: String?,
-    override val scale: ScaleFactor,
-    override val sizePx: PhysicalSize,
-) : Monitor {
+private class AppKitMonitor(reading: ScreenReading) : Monitor {
+    val address: Long = reading.address
+
+    override var name: String? = reading.name
+        private set
+
+    override var scale: ScaleFactor = reading.scale
+        private set
+
+    override var sizePx: PhysicalSize = reading.sizePx
+        private set
+
+    fun update(reading: ScreenReading) {
+        name = reading.name
+        scale = reading.scale
+        sizePx = reading.sizePx
+    }
+
     override fun videoModes(): List<VideoMode> = emptyList()
 
     /**

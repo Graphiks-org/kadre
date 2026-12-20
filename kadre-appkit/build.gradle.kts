@@ -1,5 +1,8 @@
 plugins {
     id("ygdrasil.conventions.jvm-library")
+    // The same convention `:kadre` uses: only its KAR block is multiplatform-specific, so a plain
+    // JVM module publishes through it too, rather than through a second POM definition.
+    id("ygdrasil.conventions.kmp-publish")
 }
 
 dependencies {
@@ -7,6 +10,14 @@ dependencies {
     implementation(libs.kffi.objc)
     implementation(libs.kffi.posix)
     testImplementation(kotlin("test"))
+}
+
+// The convention carries the repository-wide description; this module is the one that is not the
+// contract, so it says what it is. `:kadre` keeps the metadata it published before.
+mavenPublishing {
+    pom {
+        description.set("AppKit windowing backend for kadre")
+    }
 }
 
 // Foreign Function and Memory is how kffi reaches the Objective-C runtime, so every test JVM needs

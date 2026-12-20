@@ -25,6 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Replaced starter-oriented project documentation with `kadre` library guidance.
 - Reframed the published site and support content around the `:kadre` module and
   `org.graphiks:kadre` coordinates.
+- `:kadre-appkit` is published alongside `:kadre` through one Maven Central
+  convention, so every module of the build carries the same coordinates, POM
+  metadata and signing setup. `:kadre` keeps the metadata it already published.
 
 ### Added
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
@@ -51,6 +54,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Known limitation of that backend: it delivers no keyboard, pointer, scroll or
   focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
   installed; `CloseRequested` only echoes `Window.requestClose`.
+- Known limitation of that backend: launched from a JVM without a bundle, the
+  application never becomes active, even after `activateIgnoringOtherApps(true)`,
+  so no real fullscreen transition completes in the conformance process. The
+  fullscreen state machine is covered by unit tests, and the driver checks the
+  reconciliation by seeding the observed state.
 
 ### Fixed
 - A `kadre-appkit` run loop turn now waits for the time it was asked for.
@@ -66,6 +74,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `chrome.title` reports the title a window was created with, and writing the
   same title twice no longer allocates a second `NSString`.
 - Default snapshot publication version when no workflow version is provided.
+- `kadre-appkit` keeps a borderless window resizable: `NSWindowStyleMaskBorderless`
+  is zero, so a window created with `decorations = false, resizable = true` lost
+  the resize bit, and turning decorations back on restored only the title bar.
+- `kadre-appkit` emits `WindowEvent.ScaleFactorChanged` when only the scale
+  factor changes, instead of reporting every geometry change as
+  `WindowEvent.Resized`.
+- `kadre-appkit` keeps `Monitor` handles stable for as long as the display stays
+  connected: `monitors()` and `primary` rebuilt every handle on every call, so
+  no consumer could key a map on a `Monitor`.
+- `kadre-appkit` reports `RequestError.Invalid` for requests made on a closed
+  window, and the surface handle drops to `null` once the `NSWindow` is
+  released, instead of messaging a released object.
+- `kadre-appkit` answers `WindowChrome.setFullscreen` from the intent it tracks
+  instead of the style mask, which only gains `NSWindowStyleMaskFullScreen` when
+  AppKit's animation ends: two calls in one frame used to toggle twice, or not at
+  all, while both reported success. A window that cannot be resized, and a
+  `FullscreenMode.Exclusive` request at creation, are now refused with
+  `RequestError.Invalid` and `RequestError.Unsupported` instead of opening
+  windowed.
+- `kadre-appkit` notices a fullscreen transition it did not request. The tracked
+  intent was never reconciled with the style mask, so after the system UI left
+  fullscreen a later `setFullscreen(Borderless)` answered `Success` and did
+  nothing. The intent is reconciled when the mask changes, which is also what
+  keeps an animation in flight from being read as a refusal.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

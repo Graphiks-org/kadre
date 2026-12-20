@@ -12,7 +12,8 @@ plugins {
 
 // Kotlin 2.5.0 publication format: every non-JVM, non-Android target ships inside a single
 // XZ-compressed `.kar` archive attached to the root publication, instead of one directory of files
-// per target. The format only exists for Kotlin Multiplatform projects.
+// per target. The format only exists for Kotlin Multiplatform projects, so this convention is the
+// one every published module applies, KMP or plain JVM: only this block is multiplatform-specific.
 plugins.withId("org.jetbrains.kotlin.multiplatform") {
     extensions.configure<KotlinMultiplatformExtension> {
         publishing {
@@ -38,7 +39,7 @@ mavenPublishing {
     coordinates(group.toString(), project.name, version.toString())
 
     pom {
-        name.set("kadre")
+        name.set(project.name)
         description.set("Kotlin Multiplatform library for kadre")
         url.set("https://github.com/Graphiks-org/kadre")
 
