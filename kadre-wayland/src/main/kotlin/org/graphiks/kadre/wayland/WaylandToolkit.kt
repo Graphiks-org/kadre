@@ -62,11 +62,11 @@ public class WaylandToolkit private constructor(
          */
         private val REQUIRED_GLOBALS: List<String> = listOf("wl_compositor", "wl_shm", "xdg_wm_base")
 
+        // WINDOW_CHROME stays unclaimed until visible, decorations and level are enforced rather
+        // than merely stored. The chrome object remains available for the properties that work.
         private val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
-            Capability.WINDOW_CHROME,
             Capability.DISPLAY_TOPOLOGY,
         )
-
 
         /**
          * Connect to the compositor named by `WAYLAND_DISPLAY`, or to the default one.

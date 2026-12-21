@@ -144,13 +144,14 @@ Pull requests targeting `master` also run the deep multiplatform CI checks.
 
 ## Project architecture
 
-This repository is a standalone Kotlin Multiplatform build with two library
+This repository is a standalone Kotlin Multiplatform build with three library
 modules and one documentation module:
 
 | Module | Purpose |
 |--------|---------|
 | `:kadre` | The portable windowing contract and its headless backend |
 | `:kadre-appkit` | The macOS AppKit backend, published as `org.graphiks:kadre-appkit` |
+| `:kadre-wayland` | The JVM Wayland backend, with native conformance tests against a real compositor |
 | `:docs` | Dokka API output, MkDocs content, and contributor documentation |
 | `buildSrc` | Internal Kotlin and publication conventions |
 
@@ -178,7 +179,8 @@ The GitHub Actions workflows provide separate checks for library builds,
 documentation, policy validation, and publication:
 
 - **Fast-track checks** run `./gradlew jvmCheck` on branches and pull requests
-  that do not target `master`: the portable JVM tests and the AppKit backend.
+  that do not target `master`: the portable JVM tests, AppKit conformance on
+  macOS, and Wayland's portable tests.
 - **Deep checks** run `./gradlew check` for pushes to `master` and pull requests
   targeting `master`, covering JVM, Android and iOS Simulator paths plus the
   published ABI.
@@ -204,6 +206,16 @@ documentation, policy validation, and publication:
 
 ```bash
 ./gradlew jvmCheck
+```
+
+### Run the native Wayland conformance driver
+
+This task needs a running compositor named by `WAYLAND_DISPLAY`; it is deliberately
+not part of `jvmCheck`. `:kadre-wayland:waylandConformanceDist` builds the same
+test runtime as a flat directory that can be copied into the Linux preview container.
+
+```bash
+./gradlew :kadre-wayland:waylandConformance
 ```
 
 ### Run JVM tests

@@ -59,7 +59,11 @@ internal class WaylandHost(
                 attributes = attributes,
                 deliver = ::enqueue,
             )
-            window.install()
+            val installed = window.install()
+            if (installed is RequestResult.Failure) {
+                window.close()
+                return RequestResult.Failure(installed.error)
+            }
             windows.add(window)
             window.requestFirstConfigure()
             RequestResult.Success(window)

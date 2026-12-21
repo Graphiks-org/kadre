@@ -66,9 +66,15 @@ internal class WaylandWindow(
     var isClosed: Boolean = false
         private set
 
-    /** Attach the compositor-side handlers. Must run before the first commit. */
-    internal fun install() {
-        waylandChrome.applyInitialState()
+    /**
+     * Attach the compositor-side handlers. Must run before the first commit.
+     *
+     * An initial request failure is returned so the host can destroy the native objects instead of
+     * handing out a window that cannot honour its creation attributes.
+     */
+    internal fun install(): RequestResult<Unit> {
+        val initial = waylandChrome.applyInitialState()
+        if (initial is RequestResult.Failure) return initial
 
         listeners += backend.xdgSurface.addConfigureListener(
             onConfigure = { serial -> onXdgConfigure(serial) },
@@ -79,6 +85,7 @@ internal class WaylandWindow(
             onClose = { closeRequested = true },
             onFailure = { failure -> reportListenerFailure("xdg_toplevel.configure", failure) },
         )
+        return RequestResult.Success(Unit)
     }
 
     /**
@@ -105,6 +112,7 @@ internal class WaylandWindow(
         isClosed = true
         redrawRequested = false
         closeRequested = false
+        surfaceHost.invalidate()
         listeners.forEach { listener -> listener.revoke() }
         listeners.clear()
         backend.toplevel.close()
@@ -196,7 +204,13 @@ internal class WaylandWindow(
     )
 }
 
-/** Size, scale and handle of a Wayland surface, updated only from a configure. */
+/**
+ * Size, scale and handle of a Wayland surface, updated only from a configure.
+ *
+ * Scale remains `ONE` in this first version: output enter/leave and fractional-scale tracking are
+ * not wired yet, so scaled outputs are outside the supported envelope. The handle is invalidated
+ * before the native proxies are destroyed.
+ */
 internal class WaylandSurfaceHost(initialSize: PhysicalSize) : SurfaceHost {
 
     private var handle: NativeSurface? = null
@@ -221,6 +235,11 @@ internal class WaylandSurfaceHost(initialSize: PhysicalSize) : SurfaceHost {
     fun expose(surface: NativeSurface) {
         handle = surface
     }
+
+    /** Called before the native proxies are destroyed, so no renderer can reuse their addresses. */
+    fun invalidate() {
+        handle = null
+    }
 }
 
 /**
@@ -230,7 +249,11 @@ internal class WaylandSurfaceHost(initialSize: PhysicalSize) : SurfaceHost {
  * `wlr-layer-shell`, both of which are unbound here: [decorations], [level] and [visible] store what
  * was asked for and cannot enforce it. They are `var`s in the contract, so there is no error channel
  * to report that through — the honest workaround is [WaylandToolkit.supports] not claiming
- * [org.graphiks.kadre.Capability.DECORATIONS], which is exactly what it does.
+ * [org.graphiks.kadre.Capability.DECORATIONS] or [org.graphiks.kadre.Capability.WINDOW_CHROME]
+ * until every property those capabilities describe is enforced.
+ *
+ * Once the window is closed, requests report `RequestError.Invalid` and property writes are ignored,
+ * so no message reaches a destroyed proxy.
  */
 internal class WaylandChrome(
     private val window: WaylandWindow,
@@ -241,14 +264,20 @@ internal class WaylandChrome(
 
     override var title: String = attributes.title
         set(value) {
+            if (window.isClosed) return
             field = value
             toplevel.setTitle(value)
         }
 
     override var visible: Boolean = attributes.visible
+        set(value) {
+            if (window.isClosed) return
+            field = value
+        }
 
     override var resizable: Boolean = attributes.resizable
         set(value) {
+            if (window.isClosed) return
             field = value
             if (value) {
                 toplevel.setMinSize(0, 0)
@@ -259,29 +288,45 @@ internal class WaylandChrome(
         }
 
     override var decorations: Boolean = attributes.decorations
+        set(value) {
+            if (window.isClosed) return
+            field = value
+        }
 
     override var level: WindowLevel = attributes.level
+        set(value) {
+            if (window.isClosed) return
+            field = value
+        }
 
-    internal fun applyInitialState() {
+    internal fun applyInitialState(): RequestResult<Unit> {
         toplevel.setTitle(attributes.title)
         toplevel.setAppId(APP_ID)
         if (!attributes.resizable) {
             clampToCurrentSize()
         }
-        attributes.minSize?.let { setMinSize(it) }
-        if (attributes.fullscreen != null) {
-            setFullscreen(attributes.fullscreen)
+        attributes.minSize?.let { size ->
+            val result = setMinSize(size)
+            if (result is RequestResult.Failure) return result
         }
+        if (attributes.fullscreen != null) {
+            val result = setFullscreen(attributes.fullscreen)
+            if (result is RequestResult.Failure) return result
+        }
+        return RequestResult.Success(Unit)
     }
 
-    override fun setPosition(position: LogicalPosition): RequestResult<Unit> =
-        RequestResult.Failure(
+    override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
+        if (window.isClosed) return closedWindow()
+        return RequestResult.Failure(
             RequestError.Unsupported(
                 "Wayland has no client-side positioning: a $position request belongs to the compositor",
             ),
         )
+    }
 
     override fun setMinSize(size: LogicalSize?): RequestResult<Unit> {
+        if (window.isClosed) return closedWindow()
         if (size == null) {
             toplevel.setMinSize(0, 0)
             return RequestResult.Success(Unit)
@@ -292,6 +337,7 @@ internal class WaylandChrome(
     }
 
     override fun setMaxSize(size: LogicalSize?): RequestResult<Unit> {
+        if (window.isClosed) return closedWindow()
         if (size == null) {
             toplevel.setMaxSize(0, 0)
             return RequestResult.Success(Unit)
@@ -301,23 +347,29 @@ internal class WaylandChrome(
         return RequestResult.Success(Unit)
     }
 
-    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> = when (mode) {
-        null -> {
-            toplevel.unsetFullscreen()
-            RequestResult.Success(Unit)
-        }
+    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> {
+        if (window.isClosed) return closedWindow()
+        return when (mode) {
+            null -> {
+                toplevel.unsetFullscreen()
+                RequestResult.Success(Unit)
+            }
 
-        is FullscreenMode.Borderless -> {
-            toplevel.setFullscreen(null)
-            RequestResult.Success(Unit)
-        }
+            is FullscreenMode.Borderless -> {
+                toplevel.setFullscreen(null)
+                RequestResult.Success(Unit)
+            }
 
-        is FullscreenMode.Exclusive -> RequestResult.Failure(
-            RequestError.Unsupported(
-                "xdg_toplevel fullscreen does not switch the output mode, so no mode can be requested exclusively",
-            ),
-        )
+            is FullscreenMode.Exclusive -> RequestResult.Failure(
+                RequestError.Unsupported(
+                    "xdg_toplevel fullscreen does not switch the output mode, so no mode can be requested exclusively",
+                ),
+            )
+        }
     }
+
+    private fun closedWindow(): RequestResult.Failure =
+        RequestResult.Failure(RequestError.Invalid("the window is closed"))
 
     private fun clampToCurrentSize() {
         val size = window.surfaceHost.sizePx

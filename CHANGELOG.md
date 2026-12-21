@@ -76,6 +76,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   do not expose, so `WindowEvent.Key.logical` is `null`. A virtual keyboard
   shows the difference plainly: it uploads its own keymap, so the codes it
   injects name the keys of that keymap and not the evdev ones.
+- Known limitation of that backend: `visible`, `decorations` and `level` store
+  the requested value without enforcing it yet, so `WINDOW_CHROME` is not
+  claimed until those properties work.
+- Known limitation of that backend: surface scale remains fixed at `1` and
+  outputs are bound only when the toolkit connects. Scaled outputs and display
+  hotplug are outside this first version's supported envelope.
 - `Capability.KEYBOARD` and `Capability.POINTER` answer "does this toolkit
   deliver input at all". Both are reported from what the compositor or the
   platform announced rather than from the platform name: a headless Wayland
@@ -124,6 +130,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fullscreen a later `setFullscreen(Borderless)` answered `Success` and did
   nothing. The intent is reconciled when the mask changes, which is also what
   keeps an animation in flight from being read as a refusal.
+- `kadre-wayland` refuses requests on a closed window with `RequestError.Invalid`,
+  ignores chrome writes after close, and drops the native surface handle before
+  destroying its proxies. The native conformance driver reproduced a libwayland
+  segmentation fault before these guards were added.
+- `kadre-wayland` propagates initial size and fullscreen request failures instead
+  of returning a window that cannot honour its creation attributes.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

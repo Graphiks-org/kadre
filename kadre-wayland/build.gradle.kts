@@ -37,3 +37,33 @@ application {
 tasks.named<JavaExec>("run") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
+
+// The native contract driver needs a real compositor, so it stays out of `jvmCheck`. The Sync
+// distribution lets the macOS host build the test runtime and copy it into the Linux preview
+// container, where libwayland and sway actually exist.
+val waylandConformanceClasspath = sourceSets["test"].runtimeClasspath
+
+tasks.register<JavaExec>("waylandConformance") {
+    group = "verification"
+    description = "Drives the Wayland backend through the windowing contract on a real compositor."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = waylandConformanceClasspath
+    mainClass.set("org.graphiks.kadre.wayland.WaylandConformanceDriverKt")
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("WAYLAND_DISPLAY must name a running compositor") {
+        System.getenv("WAYLAND_DISPLAY") != null
+    }
+}
+
+tasks.register<Sync>("waylandConformanceDist") {
+    group = "verification"
+    description = "Builds a flat test runtime that can be copied into the Linux Wayland container."
+
+    dependsOn(tasks.named("testClasses"))
+    from(waylandConformanceClasspath)
+    into(layout.buildDirectory.dir("wayland-conformance"))
+    duplicatesStrategy = DuplicatesStrategy.INCLUDE
+}
