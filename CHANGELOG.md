@@ -28,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `:kadre-appkit` is published alongside `:kadre` through one Maven Central
   convention, so every module of the build carries the same coordinates, POM
   metadata and signing setup. `:kadre` keeps the metadata it already published.
+- `:kadre-evdev` is published through the same convention as
+  `org.graphiks:kadre-evdev`, so the Linux keycode vocabulary resolves from
+  Maven Central like the core and the AppKit backend.
 
 ### Added
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,

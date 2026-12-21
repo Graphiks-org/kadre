@@ -66,6 +66,7 @@ requires them.
 | `kadre` headless | Every core target | Deterministic contract and consumer tests |
 | `kadre-appkit` | JVM on macOS | Real `NSWindow` and `CAMetalLayer` surfaces |
 | `kadre-wayland` | JVM on Linux | Real `xdg_toplevel` and `wl_surface` handles |
+| `kadre-evdev` | JVM on Linux | Linux `KEY_*` numbering of the key vocabulary, shared by the Linux backends |
 
 ## Consuming kadre
 
@@ -109,6 +110,8 @@ The portable `org.graphiks.kadre` package contains:
 `org.graphiks.kadre.headless` provides a manual clock and deterministic event
 injection for consumer tests. `kadre-appkit` and `kadre-wayland` are JVM
 backends; the latter creates real `xdg_toplevel` surfaces through `kffi-wayland`.
+`kadre-evdev` carries the Linux evdev `KEY_*` numbering of the key vocabulary,
+kept out of the portable core so its ABI stays platform-free.
 The library exposes native handles and capabilities, not a rendering API.
 
 ## Versioning and publication
@@ -148,13 +151,14 @@ Pull requests targeting `master` also run the deep multiplatform CI checks.
 
 ## Project architecture
 
-This repository is a standalone Kotlin Multiplatform build with three library
+This repository is a standalone Kotlin Multiplatform build with four library
 modules and one documentation module:
 
 | Module | Purpose |
 |--------|---------|
 | `:kadre` | The portable windowing contract and its headless backend |
 | `:kadre-appkit` | The macOS AppKit backend, published as `org.graphiks:kadre-appkit` |
+| `:kadre-evdev` | The Linux evdev keycode vocabulary, published as `org.graphiks:kadre-evdev` |
 | `:kadre-wayland` | The JVM Wayland backend, with native conformance tests against a real compositor |
 | `:docs` | Dokka API output, MkDocs content, and contributor documentation |
 | `buildSrc` | Internal Kotlin and publication conventions |
@@ -191,8 +195,8 @@ documentation, policy validation, and publication:
 - **Documentation deployment** generates Dokka output, embeds it into MkDocs,
   builds the Material site, and deploys it to GitHub Pages.
 - **Publication** runs `publishToMavenCentral`, which covers every published
-  module (`:kadre` and `:kadre-appkit`), with the configured Maven Central and
-  signing credentials. The snapshot line resolves `kffi` from the Sonatype
+  module (`:kadre`, `:kadre-appkit` and `:kadre-evdev`), with the configured
+  Maven Central and signing credentials. The snapshot line resolves `kffi` from the Sonatype
   snapshots repository; a release line needs a released `kffi` first.
 - **PR policy** validates the branch prefix, Conventional Commit title and
   subjects, required PR headings, changelog decision, documentation decision,
