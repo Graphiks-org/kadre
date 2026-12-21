@@ -26,6 +26,7 @@ RUN apt-get -o APT::Sandbox::User=root update \
         sway \
         wayland-protocols \
         wayvnc \
+        wtype \
     && rm -rf /var/lib/apt/lists/*
 
 COPY sway.conf /etc/kadre/sway.conf
