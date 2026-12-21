@@ -1,15 +1,16 @@
 # Documentation kadre
 
-`kadre` est une bibliothèque Kotlin Multiplatform pour l’écosystème Graphiks.
-Ce dépôt est en cours de préparation comme fondation réutilisable, avec une
-API publiée, des guides pour les contributrices et contributeurs, ainsi qu’une
-référence générée.
+`kadre` est un contrat de fenêtrage Kotlin Multiplatform pour l’écosystème
+Graphiks. Il expose des handles de surface natifs et des événements d’entrée
+sans imposer Vulkan, Metal, D3D12, WebGPU ou un renderer logiciel.
 
 ## Statut actuel
 
-Le projet est en phase de mise en place de sa fondation. L’objectif est de
-stabiliser la structure du module, la documentation, les métadonnées de
-publication et le workflow de contribution avant d’élargir la surface runtime.
+Le projet est en incubation. Au contrat portable et au backend headless
+déterministe s’ajoutent de vrais backends JVM pour AppKit sur macOS et Wayland
+sur Linux. Les limites de chaque backend sont documentées ; les capacités
+restent absentes ou volontairement non revendiquées tant qu’elles ne sont pas
+appliquées, et les erreurs de requête sont typées.
 
 ## Cibles prises en charge
 
@@ -24,9 +25,24 @@ publication et le workflow de contribution avant d’élargir la surface runtime
 
 ```bash
 ./gradlew :kadre:jvmTest
+./gradlew :kadre-wayland:test
 ./gradlew build
 ./gradlew :docs:embedDokkaIntoMkDocs
 ```
+
+## Aperçu Wayland
+
+`kadre-wayland` crée des fenêtres `xdg_toplevel` et publie
+`NativeSurface.Wayland` après le premier `configure`. Il gère `Poll`, `Wait` et
+`WaitUntil`, les entrées du seat, les outputs multiples et la perte explicite de
+surface à la déconnexion. `WindowAttributes.appId` contrôle le `app_id` Wayland ;
+sa valeur vide par défaut le laisse non défini.
+
+Cette première version fixe l’échelle à 1, ne suit pas le hotplug des écrans et
+n’applique pas encore `visible`, `decorations` ou `level`. L’identité logique des
+touches et le texte nécessitent des bindings xkbcommon pas encore exposés. Le
+CHANGELOG détaille les limites et le README décrit le preview Docker/VNC ainsi
+que les scénarios natifs de vivacité.
 
 ## Référence API
 

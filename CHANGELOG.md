@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
   `--enable-native-access=ALL-UNNAMED`, because the bindings go through
   `java.lang.foreign`.
+- `WindowAttributes.appId` lets each consumer choose the identity sent as
+  Wayland's `app_id`. The empty default leaves it unset; the software demo opts
+  into `org.graphiks.kadre.demo` instead of the backend imposing that identity
+  on every window. During incubation this adds a constructor parameter and is
+  binary-breaking for precompiled consumers; all ABI dumps are regenerated.
 - `kadre-wayland` delivers input. `wl_seat` is bound when the compositor
   advertises one, and keyboard, pointer and focus events reach the window they
   name: `Focused`, `Key` with its modifiers and repeat flag, `PointerEntered`,
@@ -75,10 +80,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   never produced. Interpreting a keymap needs `xkbcommon`, which the bindings
   do not expose, so `WindowEvent.Key.logical` is `null`. A virtual keyboard
   shows the difference plainly: it uploads its own keymap, so the codes it
-  injects name the keys of that keymap and not the evdev ones.
+  injects name the keys of that keymap and not the evdev ones. Auto-repeat is
+  owned by the compositor and forwarded with `repeat = true`; the backend neither
+  disables it nor synthesizes additional presses.
 - Known limitation of that backend: `visible`, `decorations` and `level` store
   the requested value without enforcing it yet, so `WINDOW_CHROME` is not
   claimed until those properties work.
+- Known limitation of that backend: size, min-size and max-size requests are
+  asynchronous. The kffi setters have no error channel, so the compositor's
+  answer arrives through a later `configure`, not through the creation result.
+- Known limitation of that backend: kffi's managed closers currently destroy
+  client proxies without sending protocol destructor requests, so server-side
+  objects are reclaimed at display disconnect. Three resize/reallocation cycles
+  passed in the preview, but automated resize coverage and the destructor-request
+  lifecycle remain follow-ups.
 - Known limitation of that backend: surface scale remains fixed at `1` and
   outputs are bound only when the toolkit connects. Scaled outputs and display
   hotplug are outside this first version's supported envelope.
@@ -134,8 +149,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignores chrome writes after close, and drops the native surface handle before
   destroying its proxies. The native conformance driver reproduced a libwayland
   segmentation fault before these guards were added.
-- `kadre-wayland` propagates initial size and fullscreen request failures instead
-  of returning a window that cannot honour its creation attributes.
+- `kadre-wayland` propagates an initial fullscreen refusal instead of returning
+  a window that cannot honour its creation attributes. Size requests remain
+  asynchronous for the reason documented above.
+- `kadre-wayland` does not swallow `EventLoop.wakeUp`, `requestRedraw` or
+  `requestClose` under `Wait`/`WaitUntil`. A wake-only poll now returns to the
+  application, and window requests signal the same descriptor. Native watchdog
+  tests blocked before this fix and pass without their fallback exit now.
+- `kadre-wayland` treats EINTR as a retryable poll interruption and a compositor
+  disconnect as terminal: live surfaces are invalidated, `SurfaceEvent.Lost` is
+  delivered once, and `runBlocking` returns through `onExit` instead of spinning.
+- `kadre-wayland` keeps every advertised `wl_output` instead of overwriting
+  globals by interface name, binds each at `min(advertisedVersion, 4)`, and
+  reports a failed output bind or roundtrip during `connect()` instead of
+  returning partial topology silently.
+- The Wayland software demo releases its buffers, drops its rendering references
+  and exits on `CloseRequested`. It previously kept painting a destroyed surface
+  and reproduced a SIGSEGV in `wl_proxy_marshal_flags`.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0
