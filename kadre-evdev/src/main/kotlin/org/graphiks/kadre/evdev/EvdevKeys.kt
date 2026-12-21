@@ -131,8 +131,10 @@ public fun Scancode.evdevCode(): Int? = when (this) {
     Scancode.CONTEXT_MENU -> 127
     Scancode.INTL_BACKSLASH -> 86
     Scancode.ISO_LEVEL3_SHIFT -> null
-    Scancode.ABNT_C1 -> 199
-    Scancode.ABNT_C2 -> 200
+    // evdev does not name the Brazilian ABNT keys: upstream input-event-codes.h defines no
+    // KEY_ABNT_* (value 200 is KEY_PLAYCD, 199 is unassigned), so no code may be fabricated.
+    Scancode.ABNT_C1 -> null
+    Scancode.ABNT_C2 -> null
     Scancode.INTL_RO -> 89
     Scancode.INTL_YEN -> 124
     Scancode.KATAKANA_HIRAGANA -> 93

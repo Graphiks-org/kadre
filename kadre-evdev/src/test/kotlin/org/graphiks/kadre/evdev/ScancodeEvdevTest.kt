@@ -41,10 +41,6 @@ class ScancodeEvdevTest {
         assertEquals(96, Scancode.NUMPAD_ENTER.evdevCode())
         assertEquals(103, Scancode.ARROW_UP.evdevCode())
         assertEquals(125, Scancode.META_LEFT.evdevCode())
-        // KEY_ABNT_C1 and KEY_ABNT_C2 exist in input-event-codes.h; reporting null here fabricated
-        // a gap in the Linux vocabulary.
-        assertEquals(199, Scancode.ABNT_C1.evdevCode())
-        assertEquals(200, Scancode.ABNT_C2.evdevCode())
         // One physical key, one entry: the Windows names VK_CONVERT/VK_NONCONVERT resolve to these.
         assertEquals(92, Scancode.HENKAN.evdevCode())
         assertEquals(94, Scancode.MUHENKAN.evdevCode())
@@ -78,13 +74,16 @@ class ScancodeEvdevTest {
 
     @Test
     fun evdevDoesNotNameEverythingThisEnumCovers() {
-        // Windows virtual keys and vendor keys with no evdev equivalent. They are named here, so
-        // claiming a Linux code for them would be a fabrication. This set also pins the coverage:
-        // every other entry must report a code.
+        // The Brazilian ABNT keys, Windows virtual keys and vendor keys with no evdev equivalent.
+        // They are named here, so claiming a Linux code for them would be a fabrication: upstream
+        // input-event-codes.h defines no KEY_ABNT_* (200 is KEY_PLAYCD, 199 is unassigned).
+        // This set also pins the coverage: every other entry must report a code.
         val unnamed = Scancode.entries.filter { entry -> entry.evdevCode() == null }
         assertEquals(
             setOf(
                 Scancode.ISO_LEVEL3_SHIFT,
+                Scancode.ABNT_C1,
+                Scancode.ABNT_C2,
                 Scancode.LANG1,
                 Scancode.LANG2,
                 Scancode.LANG3,
