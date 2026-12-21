@@ -8,5 +8,5 @@ group = "org.graphiks"
 tasks.register("jvmCheck") {
     group = "verification"
     description = "Runs the JVM-side verification: the portable tests and both desktop backends."
-    dependsOn(":kadre:jvmTest", ":kadre-appkit:test", ":kadre-wayland:test")
+    dependsOn(":kadre:jvmTest", ":kadre-evdev:test", ":kadre-appkit:test", ":kadre-wayland:test")
 }

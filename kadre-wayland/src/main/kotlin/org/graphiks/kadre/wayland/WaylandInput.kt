@@ -8,6 +8,7 @@ import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.ScrollDelta
 import org.graphiks.kadre.WindowEvent
+import org.graphiks.kadre.evdev.fromEvdev
 import org.graphiks.kffi.wayland.managed.WaylandInputListener
 import org.graphiks.kffi.wayland.managed.WaylandKeyboardEvent
 import org.graphiks.kffi.wayland.managed.WaylandPointerEvent

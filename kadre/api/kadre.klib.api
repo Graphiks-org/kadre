@@ -215,7 +215,6 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
     enum entry CONTEXT_MENU // org.graphiks.kadre/Scancode.CONTEXT_MENU|null[0]
     enum entry CONTROL_LEFT // org.graphiks.kadre/Scancode.CONTROL_LEFT|null[0]
     enum entry CONTROL_RIGHT // org.graphiks.kadre/Scancode.CONTROL_RIGHT|null[0]
-    enum entry CONVERT // org.graphiks.kadre/Scancode.CONVERT|null[0]
     enum entry D // org.graphiks.kadre/Scancode.D|null[0]
     enum entry DELETE // org.graphiks.kadre/Scancode.DELETE|null[0]
     enum entry DIGIT_0 // org.graphiks.kadre/Scancode.DIGIT_0|null[0]
@@ -283,7 +282,6 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
     enum entry MINUS // org.graphiks.kadre/Scancode.MINUS|null[0]
     enum entry MUHENKAN // org.graphiks.kadre/Scancode.MUHENKAN|null[0]
     enum entry N // org.graphiks.kadre/Scancode.N|null[0]
-    enum entry NON_CONVERT // org.graphiks.kadre/Scancode.NON_CONVERT|null[0]
     enum entry NUMPAD_0 // org.graphiks.kadre/Scancode.NUMPAD_0|null[0]
     enum entry NUMPAD_1 // org.graphiks.kadre/Scancode.NUMPAD_1|null[0]
     enum entry NUMPAD_2 // org.graphiks.kadre/Scancode.NUMPAD_2|null[0]
@@ -336,13 +334,10 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
     final val entries // org.graphiks.kadre/Scancode.entries|#static{}entries[0]
         final fun <get-entries>(): kotlin.enums/EnumEntries<org.graphiks.kadre/Scancode> // org.graphiks.kadre/Scancode.entries.<get-entries>|<get-entries>#static(){}[0]
 
-    final fun evdevCode(): kotlin/Int? // org.graphiks.kadre/Scancode.evdevCode|evdevCode(){}[0]
     final fun valueOf(kotlin/String): org.graphiks.kadre/Scancode // org.graphiks.kadre/Scancode.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<org.graphiks.kadre/Scancode> // org.graphiks.kadre/Scancode.values|values#static(){}[0]
 
-    final object Companion { // org.graphiks.kadre/Scancode.Companion|null[0]
-        final fun fromEvdev(kotlin/Int): org.graphiks.kadre/Scancode? // org.graphiks.kadre/Scancode.Companion.fromEvdev|fromEvdev(kotlin.Int){}[0]
-    }
+    final object Companion // org.graphiks.kadre/Scancode.Companion|null[0]
 }
 
 final enum class org.graphiks.kadre/TouchPhase : kotlin/Enum<org.graphiks.kadre/TouchPhase> { // org.graphiks.kadre/TouchPhase|null[0]
@@ -892,9 +887,7 @@ sealed interface org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/Physical
         final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalKey.Native.toString|toString(){}[0]
     }
 
-    final object Companion { // org.graphiks.kadre/PhysicalKey.Companion|null[0]
-        final fun fromEvdev(kotlin/Int): org.graphiks.kadre/PhysicalKey // org.graphiks.kadre/PhysicalKey.Companion.fromEvdev|fromEvdev(kotlin.Int){}[0]
-    }
+    final object Companion // org.graphiks.kadre/PhysicalKey.Companion|null[0]
 
     final object Unidentified : org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey.Unidentified|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalKey.Unidentified.equals|equals(kotlin.Any?){}[0]

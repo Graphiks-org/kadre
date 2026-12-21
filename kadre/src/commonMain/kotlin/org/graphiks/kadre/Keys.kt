@@ -6,11 +6,10 @@ import kotlin.jvm.JvmInline
  * Physical position of a key, independent of the keyboard layout.
  *
  * This is the only key identity a game should use: [A] is the key in the QWERTY `A` position
- * whatever the layout, so a WASD mapping keeps working on AZERTY and Dvorak. Every entry Linux
- * names carries its evdev `KEY_*` code: [evdevCode] returns it and [fromEvdev] walks back. The
- * handful of entries evdev does not name return `null` rather than inventing a number, because they
- * exist for the platforms that do report them. That vocabulary is what the backends already
- * speak.
+ * whatever the layout, so a WASD mapping keeps working on AZERTY and Dvorak. The Linux evdev
+ * `KEY_*` numbering of these entries is deliberately not part of this API: it lives in the
+ * `kadre-evdev` module (`org.graphiks.kadre.evdev`), so the portable vocabulary carries no
+ * platform numbering in its ABI.
  *
  * ## Naming
  *
@@ -83,7 +82,16 @@ public enum class Scancode {
     ABNT_C1, ABNT_C2,
 
     /** Japanese keyboards. */
-    INTL_RO, INTL_YEN, KATAKANA_HIRAGANA, HENKAN, MUHENKAN, CONVERT, NON_CONVERT,
+    INTL_RO, INTL_YEN, KATAKANA_HIRAGANA,
+
+    /**
+     * The 変換 key. Windows reports the same physical key as `VK_CONVERT`; a backend translates
+     * that virtual key onto this entry rather than duplicating it under its Windows name.
+     */
+    HENKAN,
+
+    /** The 無変換 key, same physical key as Windows `VK_NONCONVERT`. See [HENKAN]. */
+    MUHENKAN,
 
     /** Korean and vendor IME keys. Windows virtual keys with no evdev equivalent. */
     LANG1, LANG2, LANG3, LANG4, LANG5,
@@ -101,168 +109,11 @@ public enum class Scancode {
     LAUNCH_MAIL, LAUNCH_CALCULATOR, LAUNCH_MUSIC, LAUNCH_APP1, LAUNCH_APP2;
 
     /**
-     * The Linux evdev `KEY_*` code for this key, or `null` when evdev does not name it.
-     *
-     * The `when` is exhaustive over this enum, so the compiler refuses a new entry that arrives
-     * without a decision here. That is what keeps the vocabulary and its reverse lookup from
-     * drifting apart.
+     * Extension point for platform code vocabularies: `kadre-evdev` attaches its `fromEvdev`
+     * lookup on this companion, which keeps call sites reading `Scancode.fromEvdev(code)`. The
+     * portable API itself carries no platform numbering.
      */
-    public fun evdevCode(): Int? = when (this) {
-            A -> 30
-            B -> 48
-            C -> 46
-            D -> 32
-            E -> 18
-            F -> 33
-            G -> 34
-            H -> 35
-            I -> 23
-            J -> 36
-            K -> 37
-            L -> 38
-            M -> 50
-            N -> 49
-            O -> 24
-            P -> 25
-            Q -> 16
-            R -> 19
-            S -> 31
-            T -> 20
-            U -> 22
-            V -> 47
-            W -> 17
-            X -> 45
-            Y -> 21
-            Z -> 44
-            DIGIT_0 -> 11
-            DIGIT_1 -> 2
-            DIGIT_2 -> 3
-            DIGIT_3 -> 4
-            DIGIT_4 -> 5
-            DIGIT_5 -> 6
-            DIGIT_6 -> 7
-            DIGIT_7 -> 8
-            DIGIT_8 -> 9
-            DIGIT_9 -> 10
-            F1 -> 59
-            F2 -> 60
-            F3 -> 61
-            F4 -> 62
-            F5 -> 63
-            F6 -> 64
-            F7 -> 65
-            F8 -> 66
-            F9 -> 67
-            F10 -> 68
-            F11 -> 87
-            F12 -> 88
-            ESCAPE -> 1
-            TAB -> 15
-            CAPS_LOCK -> 58
-            SPACE -> 57
-            ENTER -> 28
-            BACKSPACE -> 14
-            DELETE -> 111
-            INSERT -> 110
-            HOME -> 102
-            END -> 107
-            PAGE_UP -> 104
-            PAGE_DOWN -> 109
-            ARROW_UP -> 103
-            ARROW_DOWN -> 108
-            ARROW_LEFT -> 105
-            ARROW_RIGHT -> 106
-            SHIFT_LEFT -> 42
-            SHIFT_RIGHT -> 54
-            CONTROL_LEFT -> 29
-            CONTROL_RIGHT -> 97
-            ALT_LEFT -> 56
-            ALT_RIGHT -> 100
-            META_LEFT -> 125
-            META_RIGHT -> 126
-            BACKQUOTE -> 41
-            MINUS -> 12
-            EQUAL -> 13
-            BRACKET_LEFT -> 26
-            BRACKET_RIGHT -> 27
-            BACKSLASH -> 43
-            SEMICOLON -> 39
-            QUOTE -> 40
-            COMMA -> 51
-            PERIOD -> 52
-            SLASH -> 53
-            NUMPAD_0 -> 82
-            NUMPAD_1 -> 79
-            NUMPAD_2 -> 80
-            NUMPAD_3 -> 81
-            NUMPAD_4 -> 75
-            NUMPAD_5 -> 76
-            NUMPAD_6 -> 77
-            NUMPAD_7 -> 71
-            NUMPAD_8 -> 72
-            NUMPAD_9 -> 73
-            NUMPAD_ADD -> 78
-            NUMPAD_SUBTRACT -> 74
-            NUMPAD_MULTIPLY -> 55
-            NUMPAD_DIVIDE -> 98
-            NUMPAD_DECIMAL -> 83
-            NUMPAD_ENTER -> 96
-            NUM_LOCK -> 69
-            SCROLL_LOCK -> 70
-            PRINT_SCREEN -> 99
-            PAUSE -> 119
-            CONTEXT_MENU -> 127
-            INTL_BACKSLASH -> 86
-            ISO_LEVEL3_SHIFT -> null
-            ABNT_C1 -> null
-            ABNT_C2 -> null
-            INTL_RO -> 89
-            INTL_YEN -> 124
-            KATAKANA_HIRAGANA -> 93
-            HENKAN -> 92
-            MUHENKAN -> 94
-            CONVERT -> null
-            NON_CONVERT -> null
-            LANG1 -> null
-            LANG2 -> null
-            LANG3 -> null
-            LANG4 -> null
-            LANG5 -> null
-            MEDIA_PLAY_PAUSE -> 164
-            MEDIA_NEXT -> 163
-            MEDIA_PREVIOUS -> 165
-            MEDIA_STOP -> 166
-            VOLUME_UP -> 115
-            VOLUME_DOWN -> 114
-            VOLUME_MUTE -> 113
-            POWER -> 116
-            SLEEP -> 142
-            WAKE -> 143
-            EJECT -> 161
-            BRIGHTNESS_UP -> 225
-            BRIGHTNESS_DOWN -> 224
-            KEYBOARD_BACKLIGHT_UP -> 230
-            KEYBOARD_BACKLIGHT_DOWN -> 229
-            BROWSER_BACK -> 158
-            BROWSER_FORWARD -> 159
-            BROWSER_REFRESH -> 173
-            BROWSER_STOP -> 128
-            BROWSER_HOME -> 172
-            LAUNCH_MAIL -> 155
-            LAUNCH_CALCULATOR -> 140
-            LAUNCH_MUSIC -> 226
-            LAUNCH_APP1 -> 156
-            LAUNCH_APP2 -> 364
-    }
-
-    public companion object {
-        /** The entry whose evdev code is [code], or `null` when evdev does not name that key. */
-        public fun fromEvdev(code: Int): Scancode? = BY_EVDEV[code]
-
-        private val BY_EVDEV: Map<Int, Scancode> by lazy {
-            entries.mapNotNull { entry -> entry.evdevCode()?.let { code -> code to entry } }.toMap()
-        }
-    }
+    public companion object
 }
 
 /** A physical key, or the platform code for a key this library does not name. */
@@ -275,19 +126,11 @@ public sealed interface PhysicalKey {
     /** The backend could not identify the key at all. */
     public data object Unidentified : PhysicalKey
 
-    public companion object {
-        /**
-         * Translates a Linux evdev `KEY_*` code.
-         *
-         * A code outside the vocabulary becomes [Native] rather than [Unidentified]: the platform
-         * did identify the key, this library simply does not name it, and [Native] keeps the number
-         * a consumer may still act on.
-         */
-        public fun fromEvdev(code: Int): PhysicalKey {
-            val named = Scancode.fromEvdev(code)
-            return if (named != null) Named(named) else Native(code.toLong())
-        }
-    }
+    /**
+     * Extension point for platform code vocabularies, same reason as the [Scancode] companion:
+     * `kadre-evdev` attaches its `fromEvdev` translation on this companion.
+     */
+    public companion object
 }
 
 /**

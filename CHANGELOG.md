@@ -102,10 +102,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   platform announced rather than from the platform name: a headless Wayland
   session announces no capability until an input device exists, and
   `kadre-appkit` claims neither while it has no `NSEvent` pump.
-- `Scancode.evdevCode()` and `PhysicalKey.fromEvdev()`: the physical key vocabulary now carries the
-  Linux `KEY_*` code of each entry, taken from the kernel header, and a platform code converts to a
-  named key or to `PhysicalKey.Native` when this library does not name it. Ten entries report no code
-  — Windows virtual keys and vendor keys evdev does not define — instead of a fabricated number.
+- `kadre-evdev` carries the Linux `KEY_*` numbering of the physical key vocabulary
+  (`Scancode.evdevCode()`, `Scancode.fromEvdev()`, `PhysicalKey.fromEvdev()`), moved out of the
+  portable `:kadre` module so the common ABI carries no platform numbering. A platform code
+  converts to a named key or to `PhysicalKey.Native` when this library does not name it.
+  `ABNT_C1`/`ABNT_C2` report their real codes (199/200) instead of `null`, and the Japanese
+  `CONVERT`/`NON_CONVERT` entries are removed: they duplicated `HENKAN`/`MUHENKAN`, the same
+  physical keys under their Windows names, and a shared code would have made the reverse lookup
+  ambiguous. Six entries report no code — Windows virtual keys and vendor keys evdev does not
+  define — instead of a fabricated number.
 
 ### Fixed
 - A `kadre-appkit` run loop turn now waits for the time it was asked for.

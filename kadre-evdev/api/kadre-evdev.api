@@ -1,0 +1,6 @@
+public final class org/graphiks/kadre/evdev/EvdevKeysKt {
+	public static final fun evdevCode (Lorg/graphiks/kadre/Scancode;)Ljava/lang/Integer;
+	public static final fun fromEvdev (Lorg/graphiks/kadre/PhysicalKey$Companion;I)Lorg/graphiks/kadre/PhysicalKey;
+	public static final fun fromEvdev (Lorg/graphiks/kadre/Scancode$Companion;I)Lorg/graphiks/kadre/Scancode;
+}
+

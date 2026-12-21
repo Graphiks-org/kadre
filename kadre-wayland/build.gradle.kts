@@ -15,6 +15,10 @@ plugins {
 dependencies {
     // `api`: the module's public surface hands out kadre windows and traverses back to them.
     api(project(":kadre"))
+    // The evdev numbering lives in its own module so the portable core carries no Linux
+    // vocabulary; `wl_keyboard` codes are translated through it. Internal: no evdev type crosses
+    // this module's public surface.
+    implementation(project(":kadre-evdev"))
     // `api` too, and for the same reason: `WaylandWindowBackend` is typed in kffi classes, so a
     // consumer of the escape hatch needs them on its own compile classpath. `kffi-posix` stays
     // internal — the wake descriptor never crosses the public surface.
