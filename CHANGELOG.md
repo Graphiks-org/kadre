@@ -31,6 +31,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `:kadre-evdev` is published through the same convention as
   `org.graphiks:kadre-evdev`, so the Linux keycode vocabulary resolves from
   Maven Central like the core and the AppKit backend.
+- Snapshot dependencies are re-validated against the repositories at every
+  build (`cacheChangingModulesFor(0)`), so a `kffi` snapshot published by a
+  merge on `master` is picked up by the next kadre build without
+  `--refresh-dependencies`.
 
 ### Added
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,

@@ -35,20 +35,6 @@ include(":kadre-evdev")
 include(":kadre-wayland")
 include(":docs")
 
-// The backend binds kffi's published JVM facades. `-PkffiRoot=<path>` points the same coordinates at
-// a local checkout instead, which is what co-developing the two repositories needs. The substitution
-// is explicit because kffi publishes as `wayland` while its Gradle project is named `kffi-wayland`:
-// the automatic project-name match would never fire, and the build would silently keep using the
-// published jars.
-providers.gradleProperty("kffiRoot").orNull?.let { kffiRoot ->
-    includeBuild(kffiRoot) {
-        dependencySubstitution {
-            substitute(module("org.graphiks.kffi:wayland")).using(project(":kffi-wayland"))
-            substitute(module("org.graphiks.kffi:posix")).using(project(":kffi-posix"))
-        }
-    }
-}
-
 val releaseVersion = providers.gradleProperty("releaseVersion")
     .getOrElse("")
     .trim()
