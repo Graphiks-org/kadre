@@ -10,6 +10,7 @@ import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.GamepadSource
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
@@ -43,10 +44,12 @@ internal class WaylandHost(
     var exitRequested: Boolean = false
         private set
 
+    private var terminated: Boolean = false
+
     override fun now(): Duration = (System.nanoTime() - originNanos).nanoseconds
 
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
-        if (exitRequested) {
+        if (exitRequested || terminated) {
             return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
         }
         return try {
@@ -58,6 +61,7 @@ internal class WaylandHost(
                 backend = WaylandWindowBackend(client, surface, xdgSurface, toplevel),
                 attributes = attributes,
                 deliver = ::enqueue,
+                wakeUp = { wakeup.signal() },
             )
             val installed = window.install()
             if (installed is RequestResult.Failure) {
@@ -163,6 +167,20 @@ internal class WaylandHost(
             }
         }
         return delivered
+    }
+
+    /** Invalidate every live surface, deliver `Lost`, then let `runBlocking` return through `onExit`. */
+    internal fun terminate(application: Application) {
+        if (terminated) return
+        terminated = true
+        input?.flush()
+        for (window in openWindows()) {
+            window.surfaceHost.invalidate()
+            enqueue(window, WindowEvent.Surface(SurfaceEvent.Lost))
+        }
+        dispatchQueued(application)
+        exitRequested = true
+        wakeup.signal()
     }
 
     internal fun clearQueue() {

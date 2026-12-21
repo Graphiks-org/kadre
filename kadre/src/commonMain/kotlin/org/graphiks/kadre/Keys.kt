@@ -18,6 +18,11 @@ import kotlin.jvm.JvmInline
  * and every other scancode vocabulary. On AZERTY, [A] designates the key that types `q`. That is not
  * an inconsistency, it is the definition: a position has no character.
  *
+ * Consumer launch keys are semantic interpretations, not literal kernel identifier names:
+ * [LAUNCH_MUSIC] maps `KEY_MEDIA`, [LAUNCH_APP1] maps `KEY_BOOKMARKS`, and [LAUNCH_APP2] maps
+ * `KEY_FAVORITES`. The numeric evdev code is the compatibility contract; the portable enum name
+ * describes what a consumer expects the key to launch.
+ *
  * ## What this enum cannot express
  *
  * - **Fn** is never delivered. It is consumed by the keyboard firmware or the embedded controller,

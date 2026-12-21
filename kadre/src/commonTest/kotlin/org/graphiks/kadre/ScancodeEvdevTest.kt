@@ -56,8 +56,19 @@ class ScancodeEvdevTest {
 
     @Test
     fun theExtendedRangeIsReadAsHexadecimal() {
-        // input-event-codes.h writes values beyond 0xff in hex; 0x164 is KEY_FAVORITES.
+        // input-event-codes.h writes values beyond 0xff in hex; 0x16c is KEY_FAVORITES.
         assertEquals(364, Scancode.LAUNCH_APP2.evdevCode())
+        assertEquals(Scancode.LAUNCH_APP2, Scancode.fromEvdev(364))
+    }
+
+    @Test
+    fun consumerLaunchNamesKeepTheirDocumentedEvdevInterpretations() {
+        // Read from input-event-codes.h; these are semantic portable names, not literal define names.
+        assertEquals(226, Scancode.LAUNCH_MUSIC.evdevCode()) // KEY_MEDIA
+        assertEquals(156, Scancode.LAUNCH_APP1.evdevCode()) // KEY_BOOKMARKS
+        assertEquals(364, Scancode.LAUNCH_APP2.evdevCode()) // KEY_FAVORITES
+        assertEquals(Scancode.LAUNCH_MUSIC, Scancode.fromEvdev(226))
+        assertEquals(Scancode.LAUNCH_APP1, Scancode.fromEvdev(156))
         assertEquals(Scancode.LAUNCH_APP2, Scancode.fromEvdev(364))
     }
 

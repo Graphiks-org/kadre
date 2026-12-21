@@ -42,6 +42,7 @@ private class SpikeApplication : Application {
 
     private var window: Window? = null
     private var backend: WaylandWindowBackend? = null
+    private var applicationHost: ApplicationHost? = null
     private var frames: Long = 0
     private var motionPrints: Int = 0
     private var size: PhysicalSize? = null
@@ -68,9 +69,11 @@ private class SpikeApplication : Application {
     private val stripeX: IntArray = IntArray(BUFFER_COUNT) { -1 }
 
     override fun onStart(host: ApplicationHost) {
+        applicationHost = host
         val created = host.createWindow(
             WindowAttributes(
                 title = "kadre — Wayland spike",
+                appId = "org.graphiks.kadre.demo",
                 size = LogicalSize(800.0, 480.0),
                 visible = true,
             ),
@@ -94,7 +97,13 @@ private class SpikeApplication : Application {
             is WindowEvent.Surface -> onSurfaceEvent(event.event)
             WindowEvent.CloseRequested -> {
                 println("kadre: close requested")
-                this.window?.close()
+                val closing = this.window
+                this.window = null
+                backend = null
+                size = null
+                releaseBuffers()
+                closing?.close()
+                applicationHost?.exit()
             }
 
             is WindowEvent.Focused -> println("kadre: focus ${if (event.focused) "in" else "out"}")

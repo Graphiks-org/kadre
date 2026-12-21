@@ -83,9 +83,11 @@ public class WaylandToolkit private constructor(
                     ),
                 )
 
-            val globals = LinkedHashMap<String, Int>()
+            val globals = mutableListOf<AdvertisedGlobal>()
             val globalsListener = client.registry.addGlobalsListener(
-                onGlobal = { name, interfaceName, _ -> globals[interfaceName] = name },
+                onGlobal = { name, interfaceName, version ->
+                    globals += AdvertisedGlobal(name, interfaceName, version)
+                },
             )
             if (!client.roundtrip()) {
                 globalsListener.revoke()
@@ -95,7 +97,9 @@ public class WaylandToolkit private constructor(
                 )
             }
 
-            val missing = REQUIRED_GLOBALS.filterNot(globals::containsKey)
+            val missing = REQUIRED_GLOBALS.filterNot { required ->
+                globals.any { it.interfaceName == required }
+            }
             if (missing.isNotEmpty()) {
                 globalsListener.revoke()
                 client.close()
@@ -104,16 +108,25 @@ public class WaylandToolkit private constructor(
                 )
             }
 
-            val monitors = bindOutputs(client, globals)
-            val seat = try {
-                bindInputSeat(client, globals)
+            val monitors: List<WaylandMonitor>
+            val seat: WaylandSeat?
+            try {
+                monitors = bindOutputs(
+                    globals = globals,
+                    bind = { name, version -> client.bindOutput(name, maxVersion = version) },
+                    createMonitor = { output ->
+                        WaylandMonitor().also { monitor -> output.addListener(onState = monitor::accept) }
+                    },
+                    roundtrip = client::roundtrip,
+                )
+                seat = bindInputSeat(client, globals)
             } catch (failure: WaylandWindowingException) {
                 globalsListener.revoke()
                 client.close()
                 return RequestResult.Failure(
                     RequestError.Platform(
                         0L,
-                        failure.message ?: "the compositor closed the connection while binding 'wl_seat'",
+                        failure.message ?: "the compositor closed the connection while binding Wayland globals",
                     ),
                 )
             }
@@ -131,24 +144,37 @@ public class WaylandToolkit private constructor(
          * absence stays visible — no window ever receives [org.graphiks.kadre.WindowEvent.Focused] —
          * instead of being papered over with a stub.
          */
-        private fun bindInputSeat(client: WaylandClient, globals: Map<String, Int>): WaylandSeat? {
-            val name = globals["wl_seat"] ?: return null
-            return client.bindSeat(name)
+        private fun bindInputSeat(client: WaylandClient, globals: List<AdvertisedGlobal>): WaylandSeat? {
+            val global = globals.firstOrNull { it.interfaceName == "wl_seat" } ?: return null
+            return client.bindSeat(global.name)
         }
+    }
+}
 
-        private fun bindOutputs(client: WaylandClient, globals: Map<String, Int>): List<WaylandMonitor> {
-            val monitors = mutableListOf<WaylandMonitor>()
-            for ((interfaceName, name) in globals) {
-                if (interfaceName != "wl_output") continue
-                val output = client.bindOutput(name, maxVersion = 4) ?: continue
-                val monitor = WaylandMonitor()
-                output.addListener(onState = monitor::accept)
-                monitors.add(monitor)
-            }
-            // Output state arrives as events: without a roundtrip the monitors stay empty until the
-            // application happens to pump, and `displays()` would lie for the first frame.
-            if (monitors.isNotEmpty()) client.roundtrip()
-            return monitors
-        }
+internal data class AdvertisedGlobal(val name: Int, val interfaceName: String, val version: Int)
+
+/** Bind every output at most at v4, and never turn a failed bind or roundtrip into partial topology. */
+internal fun <T> bindOutputs(
+    globals: List<AdvertisedGlobal>,
+    bind: (Int, Int) -> T?,
+    createMonitor: (T) -> WaylandMonitor,
+    roundtrip: () -> Boolean,
+): List<WaylandMonitor> {
+    val monitors = mutableListOf<WaylandMonitor>()
+    for (global in globals) {
+        if (global.interfaceName != "wl_output") continue
+        val output = bind(global.name, minOf(global.version, 4))
+            ?: throw WaylandWindowingException("failed to bind 'wl_output' global ${global.name}")
+        monitors += createMonitor(output)
+    }
+    // Output state arrives as events: without a roundtrip the monitors stay empty until the
+    // application happens to pump, and `displays()` would lie for the first frame.
+    if (monitors.isNotEmpty()) requireRoundtrip("wl_output", roundtrip)
+    return monitors
+}
+
+internal fun requireRoundtrip(interfaceName: String, roundtrip: () -> Boolean) {
+    if (!roundtrip()) {
+        throw WaylandWindowingException("wl_display roundtrip failed while resolving '$interfaceName'")
     }
 }

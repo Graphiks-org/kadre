@@ -1,11 +1,9 @@
 package org.graphiks.kadre.wayland
 
-import java.lang.foreign.Arena
 import kotlin.time.Duration
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoop
-import org.graphiks.kffi.posix.PollFd
 import org.graphiks.kffi.posix.PosixWakeup
 import org.graphiks.kffi.wayland.managed.WaylandClient
 import org.graphiks.kffi.wayland.managed.WaylandSeat
@@ -24,6 +22,12 @@ internal class WaylandEventLoop(
 ) : EventLoop {
 
     private val wakeup: PosixWakeup = PosixWakeup.open()
+
+    private val poller: DisplayPoller = DisplayPoller(
+        displayFd = client.fileDescriptor,
+        wakeFd = wakeup.readFd,
+        drainWake = { wakeup.drain() },
+    )
 
     private val host: WaylandHost = WaylandHost(client, displays, wakeup, seat, capabilities)
 
@@ -70,13 +74,21 @@ internal class WaylandEventLoop(
             // Flush before waiting: a request still sitting in the client's queue is invisible to
             // the compositor we are about to block on, which turns a wait into a deadlock.
             client.flush()
-            awaitEvents(pollTimeoutMillis(flow, host.now()))
-            if (client.hasError()) return
-            if (!client.dispatchPending()) return
+            val outcome = awaitEvents(pollTimeoutMillis(flow, host.now()))
+            if (outcome == PollOutcome.FAILED || client.hasError()) {
+                host.terminate(application)
+                return
+            }
+            if (!client.dispatchPending()) {
+                host.terminate(application)
+                return
+            }
 
             val delivered = host.dispatchQueued(application) + host.dispatchRequests(application)
             if (host.exitRequested) return
-            if (delivered > 0) return
+            // A bare wakeup is application-observable even when it carried no Wayland event:
+            // returning here is what allows onAboutToWait to run under Wait and WaitUntil.
+            if (delivered > 0 || outcome == PollOutcome.WAKE_ONLY) return
 
             when (flow) {
                 ControlFlow.Poll -> return
@@ -92,37 +104,23 @@ internal class WaylandEventLoop(
      * Every exit path that did not read must cancel the prepared read: leaving it armed makes the
      * next `wl_display_prepare_read` fail and wedges the connection.
      */
-    private fun awaitEvents(timeoutMillis: Int) {
+    private fun awaitEvents(timeoutMillis: Int): PollOutcome {
         if (client.prepareRead() != 0) {
             // The queue is not empty, or the display already failed: dispatching is the answer, and
-            // a failed display is caught by the caller.
-            return
+            // a failed display is caught by the caller. No read was armed, so none must be cancelled.
+            return PollOutcome.INTERRUPTED
         }
-        if (pollDisplay(timeoutMillis)) {
-            client.readEvents()
-        } else {
-            client.cancelRead()
-        }
-    }
+        return when (val outcome = poller.poll(timeoutMillis)) {
+            PollOutcome.DISPLAY_READY -> if (client.readEvents()) {
+                PollOutcome.DISPLAY_READY
+            } else {
+                PollOutcome.FAILED
+            }
 
-    private fun pollDisplay(timeoutMillis: Int): Boolean {
-        val arena = Arena.ofConfined()
-        try {
-            val descriptors = PollFd.allocate(arena, 2)
-            PollFd.set(descriptors, 0, client.fileDescriptor, PollFd.POLLIN)
-            PollFd.set(descriptors, 1, wakeup.readFd, PollFd.POLLIN)
-            if (PollFd.poll(descriptors, 2, timeoutMillis) <= 0) {
-                return false
+            else -> {
+                client.cancelRead()
+                outcome
             }
-            if (PollFd.revents(descriptors, 1) != 0.toShort()) {
-                wakeup.drain()
-                return false
-            }
-            // A hung-up display is reported as readable here and turns into a read failure, which
-            // the loop observes through `hasError` rather than spinning on a dead socket.
-            return PollFd.revents(descriptors, 0) != 0.toShort()
-        } finally {
-            arena.close()
         }
     }
 

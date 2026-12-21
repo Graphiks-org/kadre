@@ -35,8 +35,10 @@ public sealed interface WindowEvent {
      * A key changed state.
      *
      * Physical identity is always present; [logical] is `null` when the layout cannot map it.
-     * [repeat] is `true` for a repeat produced by the library, and system-level auto-repeat is
-     * disabled on every backend so that a consumer can implement its own repeat policy.
+     * [repeat] is `true` when the platform reports auto-repeat rather than a new physical press.
+     * Backends forward that information instead of synthesizing extra presses. A consumer with its
+     * own repeat policy can filter flagged events; a platform that owns repeat, such as Wayland,
+     * may still deliver them.
      */
     public data class Key(
         public val physical: PhysicalKey,

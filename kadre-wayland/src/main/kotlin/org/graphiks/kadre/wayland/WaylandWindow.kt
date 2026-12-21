@@ -34,6 +34,7 @@ internal class WaylandWindow(
     internal val backend: WaylandWindowBackend,
     private val attributes: WindowAttributes,
     private val deliver: (WaylandWindow, WindowEvent) -> Unit,
+    private val wakeUp: () -> Unit,
 ) : Window {
 
     internal val surfaceHost: WaylandSurfaceHost =
@@ -100,11 +101,15 @@ internal class WaylandWindow(
     }
 
     override fun requestRedraw() {
-        if (!isClosed) redrawRequested = true
+        if (isClosed || redrawRequested) return
+        redrawRequested = true
+        wakeUp()
     }
 
     override fun requestClose() {
-        if (!isClosed) closeRequested = true
+        if (isClosed || closeRequested) return
+        closeRequested = true
+        wakeUp()
     }
 
     override fun close() {
@@ -301,7 +306,9 @@ internal class WaylandChrome(
 
     internal fun applyInitialState(): RequestResult<Unit> {
         toplevel.setTitle(attributes.title)
-        toplevel.setAppId(APP_ID)
+        if (attributes.appId.isNotEmpty()) {
+            toplevel.setAppId(attributes.appId)
+        }
         if (!attributes.resizable) {
             clampToCurrentSize()
         }
@@ -375,10 +382,5 @@ internal class WaylandChrome(
         val size = window.surfaceHost.sizePx
         toplevel.setMinSize(size.width, size.height)
         toplevel.setMaxSize(size.width, size.height)
-    }
-
-    /** `app_id` is how a compositor identifies the application; it must stay stable across runs. */
-    private companion object {
-        const val APP_ID: String = "org.graphiks.kadre.demo"
     }
 }

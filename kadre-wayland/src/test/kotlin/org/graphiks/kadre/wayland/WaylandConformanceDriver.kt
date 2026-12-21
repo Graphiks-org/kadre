@@ -1,6 +1,9 @@
 package org.graphiks.kadre.wayland
 
 import kotlin.system.exitProcess
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
@@ -63,12 +66,13 @@ private class ConformanceDriver : Application {
     private var host: ApplicationHost? = null
     private var window: Window? = null
     private var created: SurfaceEvent.Created? = null
-    private var frames: Int = 0
+    private var deadline: Duration = Duration.ZERO
     private var closeChecked: Boolean = false
 
     override fun onStart(host: ApplicationHost) {
         this.host = host
-        host.controlFlow = ControlFlow.Poll
+        deadline = host.now() + CONFIGURE_TIMEOUT
+        host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
 
         val exclusive = host.createWindow(
             WindowAttributes(fullscreen = FullscreenMode.Exclusive()),
@@ -98,17 +102,22 @@ private class ConformanceDriver : Application {
     }
 
     override fun onAboutToWait(host: ApplicationHost) {
-        frames++
         val current = window
         if (current != null && created != null && !closeChecked) {
             closeChecked = true
             checkClosedWindowContract(current, host)
             return
         }
-        if (frames > MAX_FRAMES && !closeChecked) {
-            verify("the compositor delivers the first configure", false, "frames=$frames")
+        if (host.now() >= deadline && !closeChecked) {
+            verify(
+                "the compositor delivers the first configure before the wall-clock deadline",
+                false,
+                "elapsed=${host.now()}",
+            )
             host.exit()
+            return
         }
+        host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
     }
 
     private fun checkClosedWindowContract(current: Window, host: ApplicationHost) {
@@ -198,6 +207,7 @@ private class ConformanceDriver : Application {
         exceptionOrNull()?.toString() ?: getOrNull().toString()
 
     private companion object {
-        const val MAX_FRAMES: Int = 240
+        val FRAME_BUDGET = 16.milliseconds
+        val CONFIGURE_TIMEOUT = 5.seconds
     }
 }
