@@ -30,11 +30,13 @@ internal class FullscreenIntent(requestedAtCreation: Boolean) {
 
     /**
      * Reconciles with the style mask. Only a change of the mask says a transition has finished, so an
-     * animation still in flight leaves the intent alone.
+     * animation still in flight leaves the intent alone. Returns `true` only for that change, which
+     * lets the chrome apply writes deferred during the transition.
      */
-    fun observe(reportedFullscreen: Boolean) {
-        if (reportedFullscreen == observed) return
+    fun observe(reportedFullscreen: Boolean): Boolean {
+        if (reportedFullscreen == observed) return false
         observed = reportedFullscreen
         requested = reportedFullscreen
+        return true
     }
 }

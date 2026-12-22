@@ -3,13 +3,22 @@
 package org.graphiks.kadre.appkit
 
 import java.lang.foreign.MemorySegment
+import kotlin.math.abs
 import kotlin.system.exitProcess
 import org.graphiks.kffi.objc.CAMetalLayer
+import org.graphiks.kffi.objc.CFArrayGetCount
+import org.graphiks.kffi.objc.CFArrayGetValueAtIndex
+import org.graphiks.kffi.objc.CFRelease
+import org.graphiks.kffi.objc.CGWindowListCreate
+import org.graphiks.kffi.objc.CGWindowListOption
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.NSSize
+import org.graphiks.kffi.objc.appkit.AppKitWindowGeometryReadResult
+import org.graphiks.kffi.objc.appkit.AppKitWindowGeometryServices
+import org.graphiks.kffi.objc.appkit.WindowOuterBoundsSnapshot
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
@@ -50,6 +59,8 @@ fun main() {
     val toolkit = AppKitToolkit()
     verify("toolkit reports MACOS", toolkit.platform == PlatformName.MACOS, toolkit.platform.name)
     verify("toolkit claims WINDOW_CHROME", toolkit.supports(Capability.WINDOW_CHROME))
+    verify("toolkit claims KEYBOARD", toolkit.supports(Capability.KEYBOARD))
+    verify("toolkit claims POINTER", toolkit.supports(Capability.POINTER))
     verify("toolkit refuses EXCLUSIVE_FULLSCREEN", !toolkit.supports(Capability.EXCLUSIVE_FULLSCREEN))
 
     val driver = Driver()
@@ -137,18 +148,6 @@ fun main() {
 
     verify("onExit ran", driver.exitRan)
 
-    // A run loop turn has to wait: this backend installs no run loop sources, so
-    // `-[NSRunLoop runMode:beforeDate:]` returns immediately and a turn that trusted it would spin
-    // a core at 100%. The driver measures the wall time instead of assuming it.
-    val pumpStarted = System.nanoTime()
-    AppKitRuntime.pumpRunLoop(0.2)
-    val pumpedSeconds = (System.nanoTime() - pumpStarted) / NANOS_PER_SECOND
-    verify(
-        "a 200 ms run loop turn actually waits",
-        pumpedSeconds >= 0.15,
-        "%.3f s".format(pumpedSeconds),
-    )
-
     val primary = driver.displays?.primary
     val monitors = driver.displays?.monitors().orEmpty()
     val again = driver.displays?.monitors().orEmpty()
@@ -164,41 +163,19 @@ fun main() {
         primary?.name ?: "null",
     )
 
-    // No real fullscreen transition can complete in this process: the application never becomes
-    // active, even after `activateIgnoringOtherApps(true)` or `activate()`, and setting the
-    // FullScreen bit of the style mask by hand aborts the process. The driver therefore seeds the
-    // observed state through the same entry point the loop uses, then checks that the next poll
-    // reconciles the intent with the mask AppKit really reports. Deleting the call in pollEvents
-    // fails the second assertion.
-    val appKitWindow = window as? AppKitWindow
-    val appKitChrome = window?.chrome as? AppKitChrome
-    appKitChrome?.observeFullscreen(reportedFullscreen = true)
-    verify(
-        "the chrome tracks a fullscreen transition as requested",
-        appKitChrome?.fullscreenRequested == true,
-        "requested=${appKitChrome?.fullscreenRequested}",
-    )
-
-    appKitWindow?.pollEvents()
-    verify(
-        "the next poll reconciles the intent with the mask AppKit reports",
-        appKitChrome?.fullscreenRequested == false,
-        "requested=${appKitChrome?.fullscreenRequested} mask=${nativeWindow.styleMask().rawValue}",
-    )
-
     // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
     // `releasedWhenClosed` is off so AppKit does not spend it first. A wrong balance aborts the
     // process right here instead of failing an assertion.
     val windowsBeforeClose = NSArray(NSApplication(NSApplication.sharedApplication()).windows()).count()
     window?.close()
     window?.close()
-    AppKitRuntime.pumpRunLoop(0.2)
+    AppKitRuntime.turnRunLoop()
     val windowsAfterClose = NSArray(NSApplication(NSApplication.sharedApplication()).windows()).count()
     // A wrong retain/release balance aborts the process here rather than failing an assertion, so
     // reaching this line is the check. The window staying in AppKit's list is expected and proves
     // nothing either way: NSApp holds its own reference, which is AppKit's business, not ours.
     verify(
-        "closing twice does not double-release the window",
+        "AppKit lists exactly one window before the close",
         windowsBeforeClose == 1L,
         "listed before=$windowsBeforeClose, after close=$windowsAfterClose",
     )
@@ -272,8 +249,6 @@ fun main() {
     exitProcess(if (failures == 0) 0 else 1)
 }
 
-private const val NANOS_PER_SECOND: Double = 1_000_000_000.0
-
 private class Driver : Application {
     var window: Window? = null
         private set
@@ -294,6 +269,8 @@ private class Driver : Application {
         private set
 
     private var frames: Int = 0
+    private var nativeWindow: NSWindow? = null
+    private var boundsBeforeResize: WindowOuterBoundsSnapshot? = null
 
     override fun onStart(host: ApplicationHost) {
         this.host = host
@@ -327,14 +304,61 @@ private class Driver : Application {
         if (frames == 3) {
             val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
             verify("AppKit lists the created window", windows.count() > 0, windows.count().toString())
-            NSWindow(windows.objectAtIndex(0L)).setContentSize(NSSize(1024.0, 640.0))
+            val native = NSWindow(windows.objectAtIndex(0L))
+            nativeWindow = native
+            val number = native.windowNumber()
+            verify(
+                "the Window Server lists the window on screen under Poll",
+                isOnScreen(number),
+                "windowNumber=$number",
+            )
+            boundsBeforeResize = (AppKitWindowGeometryServices.readOuterBounds(native)
+                as? AppKitWindowGeometryReadResult.Read)?.bounds
+            verify("the Window Server exposes the outer bounds", boundsBeforeResize != null)
+            native.setContentSize(NSSize(1024.0, 640.0))
         }
         if (resized != null || frames > 200) {
+            if (resized != null) verifyWindowServerResize()
             host.exit()
         }
     }
 
+    private fun verifyWindowServerResize() {
+        val native = nativeWindow
+        val before = boundsBeforeResize
+        if (native == null) {
+            verify("the Window Server commits the resize under Poll", false, "no native window")
+            return
+        }
+        val after = AppKitWindowGeometryServices.readOuterBounds(native)
+        val scale = native.backingScaleFactor()
+        val committed = before != null && after is AppKitWindowGeometryReadResult.Read &&
+            abs(after.bounds.width - before.width - 224.0 * scale) < 0.5 &&
+            abs(after.bounds.height - before.height - 140.0 * scale) < 0.5
+        verify(
+            "the Window Server commits the resize under Poll",
+            committed,
+            "before=$before after=$after scale=$scale",
+        )
+    }
+
     override fun onExit(host: ApplicationHost) {
         exitRan = true
+    }
+}
+
+// CGWindowListCreate returns raw CGWindowID values, unlike CGWindowListCopyWindowInfo's dictionaries.
+// Do not wrap these elements in NSNumber: they are integers, not object pointers.
+private fun isOnScreen(windowNumber: Long): Boolean {
+    val windows = CGWindowListCreate(CGWindowListOption.kCGWindowListOptionOnScreenOnly, 0)
+    if (windows == MemorySegment.NULL) return false
+    try {
+        for (index in 0 until CFArrayGetCount(windows)) {
+            val number = CFArrayGetValueAtIndex(windows, index)
+            if (number.address() == windowNumber) return true
+        }
+        return false
+    } finally {
+        CFRelease(windows)
     }
 }

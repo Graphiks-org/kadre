@@ -1,0 +1,109 @@
+package org.graphiks.kadre.appkit
+
+import java.io.File
+import java.util.Collections
+import java.util.concurrent.TimeUnit
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+import org.junit.jupiter.api.Assumptions.assumeTrue
+
+/** Forks each AppKit scenario because native windows require the process first thread. */
+class AppKitNativeScenariosTest {
+    @Test
+    fun activationScenario() {
+        runScenario("activation", ACTIVATION_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun wakeScenario() {
+        runScenario("wake", WAKE_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun inputScenario() {
+        runScenario("input", INPUT_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun fullscreenScenario() {
+        runScenario("fullscreen", FULLSCREEN_TIMEOUT_SECONDS)
+    }
+
+    private fun runScenario(scenario: String, timeoutSeconds: Long) {
+        assumeTrue(
+            System.getProperty("os.name")?.startsWith("Mac OS") == true,
+            "the AppKit backend is macOS-only",
+        )
+
+        val java = File(System.getProperty("java.home"), "bin/java").path
+        val process = ProcessBuilder(
+            java,
+            "-XstartOnFirstThread",
+            "--enable-native-access=ALL-UNNAMED",
+            "-cp",
+            System.getProperty("java.class.path"),
+            "org.graphiks.kadre.appkit.AppKitNativeScenariosKt",
+            scenario,
+        )
+            .redirectErrorStream(true)
+            .start()
+        val output = SynchronizedOutput()
+        val drain = Thread {
+            try {
+                process.inputStream.bufferedReader().forEachLine(output::add)
+            } catch (error: Exception) {
+                output.add("FAIL scenario output drain threw ${error::class.simpleName}: ${error.message}")
+            }
+        }.apply {
+            name = "appkit-$scenario-output"
+            isDaemon = true
+            start()
+        }
+
+        var finished = false
+        var reaped = false
+        try {
+            finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!finished) process.destroyForcibly()
+            reaped = process.waitFor(CLEANUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+        } finally {
+            if (process.isAlive) {
+                process.destroyForcibly()
+                reaped = process.waitFor(CLEANUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            }
+            drain.join(TimeUnit.SECONDS.toMillis(CLEANUP_TIMEOUT_SECONDS))
+        }
+
+        val text = output.text()
+        assertTrue(reaped && !process.isAlive, "could not reap the $scenario scenario:\n$text")
+        assertTrue(drain.isAlive.not(), "the $scenario output drain did not finish:\n$text")
+        assertTrue(finished, "the $scenario scenario exceeded ${timeoutSeconds}s:\n$text")
+        assertEquals(0, process.exitValue(), "the $scenario scenario failed:\n$text")
+        assertTrue(output.hasResultOk(), "the $scenario scenario never reported RESULT ok:\n$text")
+    }
+
+    private class SynchronizedOutput {
+        private val lines = Collections.synchronizedList(mutableListOf<String>())
+
+        fun add(line: String) {
+            lines += line
+        }
+
+        fun text(): String = synchronized(lines) {
+            lines.joinToString(System.lineSeparator())
+        }
+
+        fun hasResultOk(): Boolean = synchronized(lines) {
+            lines.any { it.trim() == "RESULT ok" }
+        }
+    }
+
+    private companion object {
+        const val ACTIVATION_TIMEOUT_SECONDS: Long = 15L
+        const val WAKE_TIMEOUT_SECONDS: Long = 15L
+        const val INPUT_TIMEOUT_SECONDS: Long = 40L
+        const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
+        const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
+    }
+}

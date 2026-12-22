@@ -58,14 +58,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-XstartOnFirstThread`, because AppKit gates window creation on the process
   main thread, and with `--enable-native-access=ALL-UNNAMED`, because the
   bindings go through `java.lang.foreign`.
-- Known limitation of that backend: it delivers no keyboard, pointer, scroll or
-  focus event, since the `NSEvent` pump of `-[NSApplication run]` is not
-  installed; `CloseRequested` only echoes `Window.requestClose`.
-- Known limitation of that backend: launched from a JVM without a bundle, the
-  application never becomes active, even after `activateIgnoringOtherApps(true)`,
-  so no real fullscreen transition completes in the conformance process. The
-  fullscreen state machine is covered by unit tests, and the driver checks the
-  reconciliation by seeding the observed state.
+- `kadre-appkit` activates an unbundled JVM and delivers keyboard, pointer,
+  scroll, focus and close-request input through a real `NSEvent` pump and a
+  managed content view. The red window button and Cmd-Q emit `CloseRequested`
+  without terminating the host, and `wakeUp` interrupts `Wait`/`WaitUntil` from
+  a secondary thread. Text/IME composition remains unimplemented, so
+  `WindowEvent.Key.logical` is `null` and `WindowEvent.Text` is not produced.
+- `kadre-appkit` completes real borderless fullscreen transitions in an
+  unbundled JVM. Native scenarios verify the enter/exit notifications and the
+  style mask, including a window that becomes resizable after its creation.
 - `org.graphiks.kadre.wayland`: the Wayland windowing backend, built on
   `kffi-wayland`. It creates `xdg_toplevel` windows, publishes
   `NativeSurface.Wayland` from the compositor's first `configure` and honours
@@ -107,8 +108,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Capability.KEYBOARD` and `Capability.POINTER` answer "does this toolkit
   deliver input at all". Both are reported from what the compositor or the
   platform announced rather than from the platform name: a headless Wayland
-  session announces no capability until an input device exists, and
-  `kadre-appkit` claims neither while it has no `NSEvent` pump.
+  session announces no capability until an input device exists. `kadre-appkit`
+  claims both because its `NSEvent` pump delivers them.
 - `kadre-evdev` carries the Linux `KEY_*` numbering of the physical key vocabulary
   (`Scancode.evdevCode()`, `Scancode.fromEvdev()`, `PhysicalKey.fromEvdev()`), moved out of the
   portable `:kadre` module so the common ABI carries no platform numbering. A platform code
@@ -119,10 +120,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
-- A `kadre-appkit` run loop turn now waits for the time it was asked for.
-  `-[NSRunLoop runMode:beforeDate:]` returns immediately when the mode has no
-  run loop source to service, so `ControlFlow.Wait` spun a core at 100% and
-  `EventLoop.wakeUp` was never observed within its documented bound.
+- `kadre-appkit` samples the physical keycode for `flagsChanged` instead of
+  toggling local modifier state. A modifier released after a focus change can
+  no longer be reported as a new press, and focus loss releases the keys the
+  consumer was holding.
+- `kadre-appkit` refuses fullscreen requests on invisible windows and defers
+  style/collection writes during fullscreen transitions. Rewriting the mask
+  while fullscreen previously made AppKit abort because the fullscreen bit was
+  cleared outside a transition; deferred changes are applied after exit.
+- `kadre-appkit` no longer spins or relies on a bounded sleep for
+  `ControlFlow.Wait`. Its `NSEvent` pump blocks until an event or deadline, and
+  `EventLoop.wakeUp` posts an application-defined event and wakes the main
+  CoreFoundation run loop from the calling thread.
 - `kadre-appkit` no longer leaks autoreleased `NSArray`/`NSString` objects from
   the display topology and from the primary-screen lookup, which ran outside an
   autorelease pool on a process that never calls `-[NSApplication run]`.
@@ -151,6 +160,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `FullscreenMode.Exclusive` request at creation, are now refused with
   `RequestError.Invalid` and `RequestError.Unsupported` instead of opening
   windowed.
+- `kadre-appkit` keeps `NSWindowCollectionBehaviorFullScreenPrimary` in sync
+  with the mutable `resizable` intent. A window created fixed-size and then made
+  resizable previously answered `Success` while `toggleFullScreen:` did nothing.
 - `kadre-appkit` notices a fullscreen transition it did not request. The tracked
   intent was never reconciled with the style mask, so after the system UI left
   fullscreen a later `setFullscreen(Borderless)` answered `Success` and did

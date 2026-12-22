@@ -15,12 +15,15 @@ import org.graphiks.kffi.objc.NSScreen
 import org.graphiks.kffi.objc.NSSize
 import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
+import org.graphiks.kffi.objc.NSWindowCollectionBehavior
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.kCGFloatingWindowLevel
 import org.graphiks.kffi.objc.kCGNormalWindowLevel
+import org.graphiks.kffi.objc.managed.ObjCPointerTracking
 import org.graphiks.kffi.objc.managed.allocate
+import org.graphiks.kffi.objc.managed.installPointerTracking
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.FullscreenMode
@@ -49,6 +52,10 @@ internal class AppKitWindow(
     private val native: NSWindow,
     private val contentView: NSView,
     private val layer: MemorySegment,
+    private val input: AppKitWindowInput,
+    private val inputView: AppKitInputView,
+    private val windowDelegate: AppKitWindowDelegate,
+    private val pointerTracking: ObjCPointerTracking,
     private val surfaceHost: AppKitSurfaceHost,
     override val chrome: AppKitChrome,
 ) : Window {
@@ -59,7 +66,6 @@ internal class AppKitWindow(
     override val cursor: CursorControl? = null
 
     private var redrawRequested: Boolean = false
-    private var closeRequested: Boolean = false
 
     var isClosed: Boolean = false
         private set
@@ -81,6 +87,7 @@ internal class AppKitWindow(
      */
     fun pollEvents(): List<WindowEvent> {
         if (isClosed) return emptyList()
+        val inputEvents = input.drain()
 
         // The mask is the only place a transition driven by the system UI shows up, and it is read on
         // every turn anyway: reconciling here is what keeps a later request truthful.
@@ -94,14 +101,14 @@ internal class AppKitWindow(
             (bounds.size.width * scale.value).roundToInt(),
             (bounds.size.height * scale.value).roundToInt(),
         )
-        val events = windowGeometryEvents(surfaceHost.sizePx, surfaceHost.scale, sizePx, scale)
-        if (events.isEmpty()) return emptyList()
-
-        // `drawableSize` is `bounds x contentsScale`, so a layer that keeps the scale of the screen
-        // it was created on hands back drawables of the wrong size after a move between displays.
-        if (scale != surfaceHost.scale) CAMetalLayer(layer).setContentsScale(scale.value)
-        surfaceHost.update(sizePx, scale)
-        return events
+        val geometryEvents = windowGeometryEvents(surfaceHost.sizePx, surfaceHost.scale, sizePx, scale)
+        if (geometryEvents.isNotEmpty()) {
+            // `drawableSize` is `bounds x contentsScale`, so a layer that keeps the scale of the screen
+            // it was created on hands back drawables of the wrong size after a move between displays.
+            if (scale != surfaceHost.scale) CAMetalLayer(layer).setContentsScale(scale.value)
+            surfaceHost.update(sizePx, scale)
+        }
+        return inputEvents + geometryEvents
     }
 
     override fun requestRedraw() {
@@ -109,7 +116,7 @@ internal class AppKitWindow(
     }
 
     override fun requestClose() {
-        if (!isClosed) closeRequested = true
+        if (!isClosed) input.requestClose()
     }
 
     fun consumeRedrawRequest(): Boolean {
@@ -118,32 +125,43 @@ internal class AppKitWindow(
         return pending
     }
 
-    fun consumeCloseRequest(): Boolean {
-        val pending = closeRequested
-        closeRequested = false
-        return pending
-    }
-
     override fun close() {
         if (isClosed) return
         isClosed = true
         redrawRequested = false
-        closeRequested = false
+        input.close()
         chrome.markClosed()
         surfaceHost.invalidate()
         autoreleasePool {
-            native.orderOut(MemorySegment.NULL)
-            native.close()
+            var failure: Throwable? = null
+            fun cleanup(action: () -> Unit) {
+                try {
+                    action()
+                } catch (error: Throwable) {
+                    val previous = failure
+                    if (previous == null) failure = error else previous.addSuppressed(error)
+                }
+            }
+
+            // The tracking owner retains both view and window, and both delegates are assign. Tear
+            // them down while their native peers are alive, then revoke the managed view before the
+            // window's own retain is released.
+            cleanup { pointerTracking.close() }
+            cleanup { windowDelegate.close() }
+            cleanup { native.orderOut(MemorySegment.NULL) }
+            cleanup { native.close() }
+            cleanup { inputView.close() }
             // Balances the retain taken by `allocate` at creation, since `releasedWhenClosed` is off.
-            ObjCRuntime.release(native.ptr)
+            cleanup { ObjCRuntime.release(native.ptr) }
+            failure?.let { throw it }
         }
     }
 
     internal companion object {
         fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
             autoreleasePool {
-                // The two fullscreen intents AppKit cannot honour are refused before a window exists,
-                // with the answers `chrome.setFullscreen` gives: opening a windowed window while the
+                // Fullscreen intents AppKit cannot honour are refused before a window exists, with
+                // the answers `chrome.setFullscreen` gives: opening a windowed window while the
                 // caller believes it is fullscreen is the silent downgrade the contract forbids.
                 if (attributes.fullscreen is FullscreenMode.Exclusive) {
                     return RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
@@ -151,15 +169,33 @@ internal class AppKitWindow(
                 if (attributes.fullscreen != null && !attributes.resizable) {
                     return RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
                 }
+                if (attributes.fullscreen != null && !attributes.visible) {
+                    return RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
+                }
 
                 val allocated = ObjCRuntime.allocate("NSWindow")
 
-                val initialized = NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
-                    CGRect(CGPoint(0.0, 0.0), CGSize(attributes.size.width, attributes.size.height)),
-                    styleMaskFor(attributes.decorations, attributes.resizable),
-                    NSBackingStoreType.NSBackingStoreBuffered,
-                    false,
-                )
+                fun cleanup(error: Throwable, action: () -> Unit) {
+                    try {
+                        action()
+                    } catch (cleanup: Throwable) {
+                        error.addSuppressed(cleanup)
+                    }
+                }
+
+                val initialized = try {
+                    NSWindow(allocated).initWithContentRect_styleMask_backing_defer(
+                        CGRect(CGPoint(0.0, 0.0), CGSize(attributes.size.width, attributes.size.height)),
+                        styleMaskFor(attributes.decorations, attributes.resizable),
+                        NSBackingStoreType.NSBackingStoreBuffered,
+                        false,
+                    )
+                } catch (error: Throwable) {
+                    cleanup(error) { ObjCRuntime.release(allocated) }
+                    return RequestResult.Failure(
+                        RequestError.Platform(0L, error.message ?: "window creation failed"),
+                    )
+                }
                 if (initialized == MemorySegment.NULL) {
                     // `-init` consumes the allocation on failure; giving the `+1` back would be a
                     // second release of the same object.
@@ -168,53 +204,106 @@ internal class AppKitWindow(
                     )
                 }
 
-                val native = NSWindow(initialized)
-                // `alloc` gave this window one retain that the caller owns. AppKit would otherwise
-                // spend it inside `-[NSWindow close]`, which makes the release depend on a flag
-                // rather than on this code; take it explicitly in `close()` instead.
-                native.setReleasedWhenClosed(false)
-                native.setTitle(attributes.title)
-                attributes.minSize?.let { native.setContentMinSize(NSSize(it.width, it.height)) }
+                var nativeRef: NSWindow? = null
+                var input: AppKitWindowInput? = null
+                var inputView: AppKitInputView? = null
+                var windowDelegate: AppKitWindowDelegate? = null
+                var pointerTracking: ObjCPointerTracking? = null
+                var createdWindow: AppKitWindow? = null
+                var closeCannotSpendAlloc = false
 
-                val contentView = NSView(native.contentView())
-                val scale = ScaleFactor(native.backingScaleFactor().coerceAtLeast(1.0))
-                // Everything past this point allocates a layer or touches the window server, and
-                // both can fail. Without a guard the `+1` of `alloc` would leak and the window would
-                // stay registered with AppKit while the caller is told the creation threw.
-                val layer = try {
-                    AppKitLayers.install(contentView, scale.value)
+                try {
+                    val nativeWindow = NSWindow(initialized).also { nativeRef = it }
+                    // `alloc` gave this window one retain that the caller owns. AppKit would otherwise
+                    // spend it inside `-[NSWindow close]`, which makes the release depend on a flag
+                    // rather than on this code; take it explicitly in `close()` instead.
+                    nativeWindow.setReleasedWhenClosed(false)
+                    closeCannotSpendAlloc = true
+                    nativeWindow.setTitle(attributes.title)
+                    attributes.minSize?.let {
+                        nativeWindow.setContentMinSize(NSSize(it.width, it.height))
+                    }
+                    nativeWindow.setCollectionBehavior(
+                        collectionBehaviorFor(nativeWindow.collectionBehavior(), attributes.resizable),
+                    )
+
+                    val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
+                    val newInput = AppKitWindowInput().also { input = it }
+                    val managedInput = AppKitInputView(nativeWindow, newInput).also { inputView = it }
+                    val contentView = managedInput.view
+                    val frame = NSView(nativeWindow.contentView()).frame()
+                    nativeWindow.setContentView(contentView.ptr)
+                    contentView.setFrame(frame)
+                    nativeWindow.setInitialFirstResponder(contentView.ptr)
+
+                    val layer = AppKitLayers.install(contentView, scale.value)
+                    val delegate = AppKitWindowDelegate(
+                        nativeWindow,
+                        onClose = newInput::requestClose,
+                        onFocus = newInput::onFocus,
+                    ).also { windowDelegate = it }
+                    val tracking = contentView.installPointerTracking(nativeWindow).also {
+                        pointerTracking = it
+                    }
+                    val chrome = AppKitChrome(
+                        native = nativeWindow,
+                        initialTitle = attributes.title,
+                        initialDecorations = attributes.decorations,
+                        initialResizable = attributes.resizable,
+                        initialVisible = attributes.visible,
+                        initialFullscreen = attributes.fullscreen is FullscreenMode.Borderless,
+                    )
+                    val surface = AppKitSurfaceHost(
+                        layer = NativeAddress(layer.address()),
+                        sizePx = attributes.size.toPhysical(scale),
+                        scale = scale,
+                    )
+                    val created = AppKitWindow(
+                        id = id,
+                        native = nativeWindow,
+                        contentView = contentView,
+                        layer = layer,
+                        input = newInput,
+                        inputView = managedInput,
+                        windowDelegate = delegate,
+                        pointerTracking = tracking,
+                        surfaceHost = surface,
+                        chrome = chrome,
+                    )
+                    createdWindow = created
+
+                    if (attributes.visible) {
+                        nativeWindow.makeKeyAndOrderFront(MemorySegment.NULL)
+                        nativeWindow.orderFrontRegardless()
+                        check(nativeWindow.makeFirstResponder(contentView.ptr)) {
+                            "AppKit refused the managed content view as first responder"
+                        }
+                    }
+                    when (attributes.fullscreen) {
+                        FullscreenMode.Borderless -> nativeWindow.toggleFullScreen(MemorySegment.NULL)
+                        else -> Unit
+                    }
+                    chrome.level = attributes.level
+                    return RequestResult.Success(created)
                 } catch (error: Throwable) {
-                    autoreleasePool { native.close() }
-                    ObjCRuntime.release(allocated)
+                    val created = createdWindow
+                    if (created != null) {
+                        cleanup(error) { created.close() }
+                    } else {
+                        cleanup(error) { pointerTracking?.close() }
+                        cleanup(error) { windowDelegate?.close() }
+                        cleanup(error) { inputView?.close() }
+                        cleanup(error) { input?.close() }
+                        val nativeWindow = nativeRef
+                        if (nativeWindow != null && closeCannotSpendAlloc) {
+                            cleanup(error) { nativeWindow.close() }
+                        }
+                        cleanup(error) { ObjCRuntime.release(initialized) }
+                    }
                     return RequestResult.Failure(
                         RequestError.Platform(0L, error.message ?: "window creation failed"),
                     )
                 }
-
-                if (attributes.visible) {
-                    native.makeKeyAndOrderFront(MemorySegment.NULL)
-                    native.orderFrontRegardless()
-                }
-                when (attributes.fullscreen) {
-                    FullscreenMode.Borderless -> native.toggleFullScreen(MemorySegment.NULL)
-                    else -> Unit
-                }
-
-                val chrome = AppKitChrome(
-                    native = native,
-                    initialTitle = attributes.title,
-                    initialDecorations = attributes.decorations,
-                    initialResizable = attributes.resizable,
-                    initialVisible = attributes.visible,
-                    initialFullscreen = attributes.fullscreen is FullscreenMode.Borderless,
-                )
-                chrome.level = attributes.level
-                val surface = AppKitSurfaceHost(
-                    layer = NativeAddress(layer.address()),
-                    sizePx = attributes.size.toPhysical(scale),
-                    scale = scale,
-                )
-                RequestResult.Success(AppKitWindow(id, native, contentView, layer, surface, chrome))
             }
     }
 }
@@ -240,6 +329,25 @@ internal fun styleMaskFor(decorations: Boolean, resizable: Boolean): NSWindowSty
     }
     if (resizable) mask = mask or NSWindowStyleMask.NSWindowStyleMaskResizable.rawValue
     return NSWindowStyleMask(mask)
+}
+
+/**
+ * `toggleFullScreen:` is a no-op without `NSWindowCollectionBehaviorFullScreenPrimary`, even when
+ * the window is active, key, visible and resizable. The bit follows the mutable chrome intent too:
+ * a fixed-size window can become resizable after its creation.
+ */
+internal fun collectionBehaviorFor(
+    current: NSWindowCollectionBehavior,
+    resizable: Boolean,
+): NSWindowCollectionBehavior {
+    val fullScreenPrimary =
+        NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+    val raw = if (resizable) {
+        current.rawValue or fullScreenPrimary
+    } else {
+        current.rawValue and fullScreenPrimary.inv()
+    }
+    return NSWindowCollectionBehavior(raw)
 }
 
 /**
@@ -278,6 +386,9 @@ private const val EXCLUSIVE_FULLSCREEN: String =
 
 private const val NOT_RESIZABLE_FULLSCREEN: String =
     "AppKit enters fullscreen only from a resizable window"
+
+private const val NOT_VISIBLE_FULLSCREEN: String =
+    "AppKit enters fullscreen only from a visible window"
 
 /**
  * The surface a window currently exposes.
@@ -353,11 +464,9 @@ internal class AppKitChrome(
      * anyway: this is where a transition driven by the system UI reaches the tracked intent.
      */
     fun observeFullscreen(reportedFullscreen: Boolean) {
-        fullscreen.observe(reportedFullscreen)
+        val changed = fullscreen.observe(reportedFullscreen)
+        if (changed && !reportedFullscreen) applyStyleMask()
     }
-
-    /** The fullscreen state this backend reports, read by the conformance driver. */
-    val fullscreenRequested: Boolean get() = fullscreen.isRequested
 
     override var title: String
         get() = titleText
@@ -432,6 +541,7 @@ internal class AppKitChrome(
         closed -> closedWindow()
         mode is FullscreenMode.Exclusive -> RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
         mode != null && !resizeable -> RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
+        mode != null && !native.isVisible() -> RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
         // `toggleFullScreen:` animates and only adds `NSWindowStyleMaskFullScreen` when the
         // animation ends, so reading the mask back would make a second call made in the same frame
         // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
@@ -452,8 +562,13 @@ internal class AppKitChrome(
         else -> WindowLevel.NORMAL
     }
 
+    /** AppKit aborts if the fullscreen bit is rewritten outside a transition; defer until it clears. */
     private fun applyStyleMask() {
+        if (fullscreen.isRequested || native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)) {
+            return
+        }
         native.setStyleMask(styleMaskFor(decorated, resizeable))
+        native.setCollectionBehavior(collectionBehaviorFor(native.collectionBehavior(), resizeable))
     }
 
     private fun primaryScreenHeight(): Double = autoreleasePool {

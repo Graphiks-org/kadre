@@ -6,6 +6,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.graphiks.kffi.objc.NSWindowCollectionBehavior
 import org.graphiks.kffi.objc.NSWindowStyleMask
 
 /**
@@ -47,5 +48,29 @@ class AppKitStyleMaskTest {
             NSWindowStyleMask.NSWindowStyleMaskBorderless,
             styleMaskFor(decorations = false, resizable = false),
         )
+    }
+
+    @Test
+    fun resizableAddsFullScreenPrimaryWithoutDroppingOtherCollectionBits() {
+        val other = NSWindowCollectionBehavior.NSWindowCollectionBehaviorCanJoinAllSpaces.rawValue
+        val primary = NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+
+        val result = collectionBehaviorFor(NSWindowCollectionBehavior(other), resizable = true)
+
+        assertEquals(other or primary, result.rawValue)
+    }
+
+    @Test
+    fun fixedSizeClearsOnlyFullScreenPrimary() {
+        val other = NSWindowCollectionBehavior.NSWindowCollectionBehaviorCanJoinAllSpaces.rawValue
+        val primary = NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+        val auxiliary = NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenAuxiliary.rawValue
+
+        val result = collectionBehaviorFor(
+            NSWindowCollectionBehavior(other or primary or auxiliary),
+            resizable = false,
+        )
+
+        assertEquals(other or auxiliary, result.rawValue)
     }
 }

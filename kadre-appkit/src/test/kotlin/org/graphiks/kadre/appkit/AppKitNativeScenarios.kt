@@ -1,0 +1,1001 @@
+@file:OptIn(org.graphiks.kffi.objc.PlatformAvailability::class)
+
+package org.graphiks.kadre.appkit
+
+import java.lang.foreign.Arena
+import java.lang.foreign.MemorySegment
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.milliseconds
+import org.graphiks.kadre.Application
+import org.graphiks.kadre.ApplicationHost
+import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalSize
+import org.graphiks.kadre.MouseButton
+import org.graphiks.kadre.PhysicalKey
+import org.graphiks.kadre.RequestError
+import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.Scancode
+import org.graphiks.kadre.SurfaceEvent
+import org.graphiks.kadre.Window
+import org.graphiks.kadre.WindowAttributes
+import org.graphiks.kadre.WindowEvent
+import org.graphiks.kadre.WindowId
+import org.graphiks.kffi.objc.CFRelease
+import org.graphiks.kffi.objc.CGError
+import org.graphiks.kffi.objc.CGEventCreate
+import org.graphiks.kffi.objc.CGEventGetLocationTyped
+import org.graphiks.kffi.objc.CGMomentumScrollPhase
+import org.graphiks.kffi.objc.CGPoint
+import org.graphiks.kffi.objc.CGScrollEventUnit
+import org.graphiks.kffi.objc.CGScrollPhase
+import org.graphiks.kffi.objc.CGWarpMouseCursorPosition
+import org.graphiks.kffi.objc.NSApplication
+import org.graphiks.kffi.objc.NSArray
+import org.graphiks.kffi.objc.NSEvent
+import org.graphiks.kffi.objc.NSEventMask
+import org.graphiks.kffi.objc.NSEventModifierFlags
+import org.graphiks.kffi.objc.NSEventType
+import org.graphiks.kffi.objc.NSNotificationCenter
+import org.graphiks.kffi.objc.NSPoint
+import org.graphiks.kffi.objc.NSRunningApplication
+import org.graphiks.kffi.objc.NSScreen
+import org.graphiks.kffi.objc.NSView
+import org.graphiks.kffi.objc.NSWindow
+import org.graphiks.kffi.objc.NSWindowCollectionBehavior
+import org.graphiks.kffi.objc.NSWindowDidEnterFullScreenNotification
+import org.graphiks.kffi.objc.NSWindowDidExitFullScreenNotification
+import org.graphiks.kffi.objc.NSWindowStyleMask
+import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.objc.appkit.AppKitScrollWheelEvent
+import org.graphiks.kffi.objc.appkit.postScrollWheelEvent
+import org.graphiks.kffi.objc.managed.observe
+import org.graphiks.kffi.objc.postEvent_atStart
+
+/** Run one native scenario per process, on AppKit's required first thread. */
+fun main(args: Array<String>) {
+    val scenario = args.firstOrNull().orEmpty()
+    val timeoutSeconds = SCENARIO_TIMEOUTS[scenario]
+    if (timeoutSeconds == null) {
+        System.err.println("FAIL expected args[0] to be one of ${SCENARIO_TIMEOUTS.keys}, got '$scenario'")
+        exitProcess(2)
+    }
+
+    val log = ScenarioLog()
+    val completed = AtomicBoolean(false)
+    val watchdog = startWatchdog(scenario, timeoutSeconds, log, completed)
+    try {
+        when (scenario) {
+            "activation" -> runActivation(log)
+            "wake" -> runWake(log)
+            "input" -> runInput(log)
+            "fullscreen" -> runFullscreen(log)
+        }
+    } catch (error: Throwable) {
+        log.verify(
+            "scenario completes without throwing",
+            false,
+            "${error::class.qualifiedName}: ${error.message}",
+        )
+        error.printStackTrace()
+    } finally {
+        completed.set(true)
+        watchdog.interrupt()
+    }
+    log.finish()
+}
+
+private val SCENARIO_TIMEOUTS = mapOf(
+    "activation" to 10L,
+    "wake" to 10L,
+    "input" to 30L,
+    "fullscreen" to 35L,
+)
+
+private class ScenarioLog {
+    private val failures = AtomicInteger(0)
+
+    @Volatile
+    private var cleanup: (() -> Unit)? = null
+
+    fun onFinish(cleanup: () -> Unit) {
+        this.cleanup = cleanup
+    }
+
+    fun verify(label: String, ok: Boolean, detail: String = "") {
+        if (!ok) failures.incrementAndGet()
+        val status = if (ok) "PASS" else "FAIL"
+        val suffix = if (detail.isEmpty()) "" else "  [$detail]"
+        println("$status  $label$suffix")
+    }
+
+    fun finish(): Nothing {
+        try {
+            cleanup?.invoke()
+        } catch (_: Throwable) {
+            // Cleanup is best-effort and must not hide the scenario's actual result.
+        }
+        val count = failures.get()
+        println(if (count == 0) "RESULT ok" else "RESULT fail ($count assertion(s))")
+        System.out.flush()
+        exitProcess(if (count == 0) 0 else 1)
+    }
+}
+
+private fun startWatchdog(
+    scenario: String,
+    timeoutSeconds: Long,
+    log: ScenarioLog,
+    completed: AtomicBoolean,
+): Thread = Thread {
+    try {
+        Thread.sleep(timeoutSeconds * MILLIS_PER_SECOND)
+    } catch (_: InterruptedException) {
+        return@Thread
+    }
+    if (!completed.get()) {
+        log.verify("$scenario outer ${timeoutSeconds}s failure deadline", false, "scenario is still running")
+        log.finish()
+    }
+}.apply {
+    name = "appkit-$scenario-watchdog"
+    isDaemon = true
+    start()
+}
+
+private fun runActivation(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(
+            object : Application {
+                override fun onStart(host: ApplicationHost) {
+                    val applicationActive = NSApplication(NSApplication.sharedApplication()).isActive()
+                    val runningApplicationActive =
+                        NSRunningApplication(NSRunningApplication.currentApplication()).isActive()
+                    log.verify(
+                        "NSApplication.sharedApplication().isActive() is true",
+                        applicationActive,
+                        "actual=$applicationActive",
+                    )
+                    log.verify(
+                        "NSRunningApplication.currentApplication().isActive() is true",
+                        runningApplicationActive,
+                        "actual=$runningApplicationActive",
+                    )
+                    host.exit()
+                }
+            },
+        )
+    } finally {
+        loop.close()
+    }
+}
+
+private fun runWake(log: ScenarioLog) {
+    AppKitApplication.ensureLaunched()
+    val pump = AppKitEventPump()
+    val wakeThreadRan = AtomicBoolean(false)
+    try {
+        val application = NSApplication(NSApplication.sharedApplication())
+        val mask = NSEventMask.NSEventMaskApplicationDefined
+        pump.pump(0.0, mask)
+        postForeignApplicationDefinedEvent(application)
+
+        val startedAt = System.nanoTime()
+        Thread {
+            Thread.sleep(WAKE_DELAY_MILLIS)
+            wakeThreadRan.set(true)
+            pump.wakeUp()
+        }.apply {
+            name = "appkit-wake-signal"
+            isDaemon = true
+            start()
+        }
+
+        // A foreign application-defined event is already queued. Only our dedicated payload may
+        // satisfy the scenario, not the fact that some application-defined event arrived.
+        val deadline = startedAt + (WAKE_PUMP_TIMEOUT_SECONDS * NANOS_PER_SECOND).toLong()
+        var result = AppKitPumpResult.TIMEOUT
+        while (true) {
+            val remainingNanos = deadline - System.nanoTime()
+            if (remainingNanos <= 0L) break
+            result = pump.pump(remainingNanos.toDouble() / NANOS_PER_SECOND.toDouble(), mask)
+            if (result == AppKitPumpResult.WAKE) break
+        }
+        val elapsedMillis = (System.nanoTime() - startedAt) / NANOS_PER_MILLI
+        log.verify(
+            "the pump reports the dedicated wake event",
+            result == AppKitPumpResult.WAKE,
+            "result=$result elapsed=${elapsedMillis}ms",
+        )
+        log.verify(
+            "the wake arrives at least 600ms after the second thread starts",
+            elapsedMillis >= MIN_WAKE_ELAPSED_MILLIS,
+            "elapsed=${elapsedMillis}ms",
+        )
+        log.verify(
+            "the daemon wake thread ran before the pump returned",
+            wakeThreadRan.get(),
+            "wakeThreadRan=${wakeThreadRan.get()}",
+        )
+    } finally {
+        pump.close()
+    }
+}
+
+private fun postForeignApplicationDefinedEvent(application: NSApplication) {
+    autoreleasePool {
+        val event = NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            type = NSEventType.NSEventTypeApplicationDefined,
+            location = NSPoint(0.0, 0.0),
+            flags = NO_MODIFIERS,
+            time = 0.0,
+            wNum = 0L,
+            unusedPassNil = MemorySegment.NULL,
+            subtype = 0,
+            d1 = 0L,
+            d2 = 0L,
+        )
+        check(event != MemorySegment.NULL) { "AppKit could not create the foreign event" }
+        application.postEvent_atStart(event, false)
+    }
+}
+
+private fun runInput(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(InputApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private enum class InputPhase {
+    MAPPING,
+    POINTER_ENTER,
+    INPUT_EVENTS,
+    POINTER_EXIT,
+    PERFORM_CLOSE,
+    COMMAND_CLOSE,
+    APPLICATION_TERMINATE,
+    DONE,
+}
+
+private class InputApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private val events = mutableListOf<WindowEvent>()
+    private var host: ApplicationHost? = null
+    private var window: Window? = null
+    private var nativeWindow: NSWindow? = null
+    private var windowNumber = 0L
+    private var surfaceCreated = false
+    private var phase = InputPhase.MAPPING
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var closeBaseline = 0
+
+    @Volatile
+    private var originalCursor: CGPoint? = null
+    private var cursorTargets: CursorTargets? = null
+    private var pointerEntryBaseline = 0
+    private var pointerExitBaseline = 0
+    private var inputPosted = false
+
+    init {
+        log.onFinish(::restoreCursor)
+    }
+
+    override fun onStart(host: ApplicationHost) {
+        this.host = host
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "kadre native input scenario",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+                resizable = true,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("input window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            phase = InputPhase.DONE
+            host.exit()
+            return
+        }
+        window = created
+        beginPhase(InputPhase.MAPPING, MAPPING_TIMEOUT_SECONDS)
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += event
+        if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
+            surfaceCreated = true
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        restoreCursor()
+    }
+
+    private fun restoreCursor() {
+        val point = synchronized(this) {
+            originalCursor?.also { originalCursor = null }
+        } ?: return
+        try {
+            warpCursor(point)
+        } catch (_: IllegalStateException) {
+            // Restoring the user's cursor is best-effort; the scenario result is already fixed.
+        }
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (phase == InputPhase.DONE) return
+        pace(host)
+        when (phase) {
+            InputPhase.MAPPING -> advanceMapping(host)
+            InputPhase.POINTER_ENTER -> advancePointerEnter()
+            InputPhase.INPUT_EVENTS -> advanceInputEvents()
+            InputPhase.POINTER_EXIT -> advancePointerExit()
+            InputPhase.PERFORM_CLOSE -> advancePerformClose()
+            InputPhase.COMMAND_CLOSE -> advanceCommandClose(host)
+            InputPhase.APPLICATION_TERMINATE -> advanceApplicationTerminate(host)
+            InputPhase.DONE -> Unit
+        }
+    }
+
+    private fun advanceMapping(host: ApplicationHost) {
+        val native = onlyNativeWindow()
+        val number = native?.windowNumber() ?: 0L
+        val visible = native?.isVisible() == true
+        if (surfaceCreated && visible && number != 0L) {
+            nativeWindow = native
+            windowNumber = number
+            log.verify("input window maps within ${MAPPING_TIMEOUT_SECONDS}s", true, "windowNumber=$number")
+            originalCursor = currentCursorPosition()
+            cursorTargets = computeCursorTargets(native)
+            pointerEntryBaseline = pointerEntryCount()
+            pointerExitBaseline = pointerExitCount()
+            warpCursor(requireNotNull(cursorTargets).outside)
+            beginPhase(InputPhase.POINTER_ENTER, INPUT_TIMEOUT_SECONDS)
+            return
+        }
+        if (System.nanoTime() >= phaseDeadline) {
+            log.verify(
+                "input window maps within ${MAPPING_TIMEOUT_SECONDS}s",
+                false,
+                "created=$surfaceCreated visible=$visible windowNumber=$number",
+            )
+            phase = InputPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun advancePointerEnter() {
+        if (!inputPosted && System.nanoTime() - phaseStartedAt >= CURSOR_SETTLE_NANOS) {
+            warpCursor(requireNotNull(cursorTargets).inside)
+            postInputEvents(NSApplication(NSApplication.sharedApplication()), windowNumber)
+            inputPosted = true
+        }
+        if (inputPosted && pointerEntryCount() > pointerEntryBaseline) {
+            beginPhase(InputPhase.INPUT_EVENTS, INPUT_TIMEOUT_SECONDS)
+            return
+        }
+        if (System.nanoTime() >= phaseDeadline) {
+            verifyInputEvents()
+            log.finish()
+        }
+    }
+
+    private fun advanceInputEvents() {
+        if (!allInputEventsArrived() && System.nanoTime() < phaseDeadline) return
+        verifyInputEvents()
+        if (nativeWindow == null) {
+            log.verify("performClose has a live native window", false)
+            log.finish()
+        }
+        pointerExitBaseline = pointerExitCount()
+        warpCursor(requireNotNull(cursorTargets).outside)
+        beginPhase(InputPhase.POINTER_EXIT, PERFORM_CLOSE_TIMEOUT_SECONDS)
+    }
+
+    private fun advancePointerExit() {
+        val exitDelivered = pointerExitCount() > pointerExitBaseline
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (exitDelivered && withinDeadline) {
+            log.verify("pointer exit is delivered", true)
+            beginPerformClose()
+            return
+        }
+        if (!withinDeadline) {
+            log.verify("pointer exit is delivered", false, "events=$events")
+            log.finish()
+        }
+    }
+
+    private fun beginPerformClose() {
+        closeBaseline = closeRequestCount()
+        beginPhase(InputPhase.PERFORM_CLOSE, PERFORM_CLOSE_TIMEOUT_SECONDS)
+        requireNotNull(nativeWindow).performClose(MemorySegment.NULL)
+    }
+
+    private fun advancePerformClose() {
+        val closeDelivered = closeRequestCount() > closeBaseline
+        val windowOpen = windowRemainsOpen()
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (closeDelivered && windowOpen && withinDeadline) {
+            log.verify(
+                "performClose delivers CloseRequested within ${PERFORM_CLOSE_TIMEOUT_SECONDS}s",
+                true,
+            )
+            log.verify("performClose keeps the window open", true)
+            postCommandQ()
+            return
+        }
+        if (!windowOpen || !withinDeadline) {
+            log.verify(
+                "performClose delivers CloseRequested within ${PERFORM_CLOSE_TIMEOUT_SECONDS}s",
+                closeDelivered && withinDeadline,
+                "closeDelivered=$closeDelivered withinDeadline=$withinDeadline",
+            )
+            log.verify("performClose keeps the window open", windowOpen, "windowOpen=$windowOpen")
+            // A native close invalidates later event-routing assumptions. Do not post Command+Q or
+            // make any more AppKit calls after this guard fails.
+            log.finish()
+        }
+    }
+
+    private fun postCommandQ() {
+        closeBaseline = closeRequestCount()
+        beginPhase(InputPhase.COMMAND_CLOSE, COMMAND_CLOSE_TIMEOUT_SECONDS)
+        postKeyEvent(
+            application = NSApplication(NSApplication.sharedApplication()),
+            type = NSEventType.NSEventTypeKeyDown,
+            windowNumber = windowNumber,
+            characters = "q",
+            keyCode = COMMAND_Q_KEY_CODE,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+    }
+
+    private fun advanceCommandClose(host: ApplicationHost) {
+        val closeDelivered = closeRequestCount() > closeBaseline
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (closeDelivered && withinDeadline) {
+            log.verify("Command+Q delivers CloseRequested without process termination", true)
+            closeBaseline = closeRequestCount()
+            beginPhase(InputPhase.APPLICATION_TERMINATE, COMMAND_CLOSE_TIMEOUT_SECONDS)
+            NSApplication(NSApplication.sharedApplication()).terminate(MemorySegment.NULL)
+            return
+        }
+        if (!withinDeadline) {
+            log.verify(
+                "Command+Q delivers CloseRequested without process termination",
+                false,
+                "closeDelivered=$closeDelivered events=$events",
+            )
+            phase = InputPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun allInputEventsArrived(): Boolean =
+        hasPhysicalA(ButtonState.PRESSED) &&
+            hasPhysicalA(ButtonState.RELEASED) &&
+            hasLeftButton(ButtonState.PRESSED) &&
+            hasLeftButton(ButtonState.RELEASED) &&
+            events.any { it is WindowEvent.PointerMoved } &&
+            pointerEntryCount() > pointerEntryBaseline &&
+            events.any { it is WindowEvent.Scroll } &&
+            events.any { it == WindowEvent.Focused(true) }
+
+    private fun verifyInputEvents() {
+        verifyEvent("physical A is pressed", hasPhysicalA(ButtonState.PRESSED))
+        verifyEvent("physical A is released", hasPhysicalA(ButtonState.RELEASED))
+        verifyEvent("left pointer button is pressed", hasLeftButton(ButtonState.PRESSED))
+        verifyEvent("left pointer button is released", hasLeftButton(ButtonState.RELEASED))
+        verifyEvent("pointer movement is delivered", events.any { it is WindowEvent.PointerMoved })
+        verifyEvent("pointer entry is delivered", pointerEntryCount() > pointerEntryBaseline)
+        verifyEvent("scroll is delivered", events.any { it is WindowEvent.Scroll })
+        verifyEvent("Focused(true) is delivered", events.any { it == WindowEvent.Focused(true) })
+    }
+
+    private fun verifyEvent(label: String, ok: Boolean) {
+        log.verify(label, ok, if (ok) "" else "events=$events")
+    }
+
+    private fun hasPhysicalA(state: ButtonState): Boolean = events.any { event ->
+        (event as? WindowEvent.Key)?.let { key ->
+            key.physical == PhysicalKey.Named(Scancode.A) && key.state == state
+        } == true
+    }
+
+    private fun hasLeftButton(state: ButtonState): Boolean = events.any { event ->
+        (event as? WindowEvent.PointerButton)?.let { button ->
+            button.button == MouseButton.LEFT && button.state == state
+        } == true
+    }
+
+    private fun closeRequestCount(): Int = events.count { it == WindowEvent.CloseRequested }
+
+    private fun pointerEntryCount(): Int = events.count { it == WindowEvent.PointerEntered(true) }
+
+    private fun pointerExitCount(): Int = events.count { it == WindowEvent.PointerEntered(false) }
+
+    private fun windowRemainsOpen(): Boolean {
+        val currentWindow = window ?: return false
+        val currentHost = host ?: return false
+        return currentHost.window(currentWindow.id) === currentWindow &&
+            currentWindow.surface.current != null &&
+            nativeWindow?.isVisible() == true
+    }
+
+    private fun advanceApplicationTerminate(host: ApplicationHost) {
+        val closeDelivered = closeRequestCount() > closeBaseline
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (closeDelivered && withinDeadline) {
+            log.verify("NSApplication.terminate is cancelled and delivers CloseRequested", true)
+            phase = InputPhase.DONE
+            host.exit()
+            return
+        }
+        if (!withinDeadline) {
+            log.verify(
+                "NSApplication.terminate is cancelled and delivers CloseRequested",
+                false,
+                "closeDelivered=$closeDelivered events=$events",
+            )
+            phase = InputPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun beginPhase(next: InputPhase, timeoutSeconds: Long) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + timeoutSeconds * NANOS_PER_SECOND
+    }
+
+    private companion object {
+        const val MAPPING_TIMEOUT_SECONDS: Long = 5L
+        const val INPUT_TIMEOUT_SECONDS: Long = 5L
+        const val PERFORM_CLOSE_TIMEOUT_SECONDS: Long = 4L
+        const val COMMAND_CLOSE_TIMEOUT_SECONDS: Long = 5L
+        const val COMMAND_Q_KEY_CODE: Short = 12
+        const val CURSOR_SETTLE_NANOS: Long = 100_000_000L
+    }
+}
+
+private fun postInputEvents(application: NSApplication, windowNumber: Long) {
+    postKeyEvent(application, NSEventType.NSEventTypeKeyDown, windowNumber, "a", A_KEY_CODE)
+    postKeyEvent(application, NSEventType.NSEventTypeKeyUp, windowNumber, "a", A_KEY_CODE)
+    postMouseEvent(
+        application,
+        NSEventType.NSEventTypeLeftMouseDown,
+        windowNumber,
+        clickCount = 1L,
+        pressure = 1.0f,
+    )
+    postMouseEvent(
+        application,
+        NSEventType.NSEventTypeLeftMouseUp,
+        windowNumber,
+        clickCount = 1L,
+        pressure = 0.0f,
+    )
+    postMouseEvent(
+        application,
+        NSEventType.NSEventTypeMouseMoved,
+        windowNumber,
+        clickCount = 0L,
+        pressure = 0.0f,
+    )
+    // kffi creates this through CoreGraphics; its NSEvent windowNumber is expected to be zero.
+    // The cursor was warped inside the content view immediately before posting this event.
+    application.postScrollWheelEvent(
+        AppKitScrollWheelEvent(
+            unit = CGScrollEventUnit.kCGScrollEventUnitLine,
+            deltaX = 1.0,
+            deltaY = 2.0,
+            phase = CGScrollPhase.kCGScrollPhaseEnded,
+            momentumPhase = CGMomentumScrollPhase.kCGMomentumScrollPhaseNone,
+            isContinuous = false,
+        ),
+    )
+}
+
+private fun postKeyEvent(
+    application: NSApplication,
+    type: NSEventType,
+    windowNumber: Long,
+    characters: String,
+    keyCode: Short,
+    modifiers: NSEventModifierFlags = NO_MODIFIERS,
+) {
+    autoreleasePool {
+        val event = NSEvent.keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            type = type,
+            location = NSPoint(EVENT_X, EVENT_Y),
+            flags = modifiers,
+            time = 0.0,
+            wNum = windowNumber,
+            unusedPassNil = MemorySegment.NULL,
+            keys = characters,
+            ukeys = characters,
+            flag = false,
+            code = keyCode,
+        )
+        check(event != MemorySegment.NULL) { "AppKit could not create key event $type" }
+        application.postEvent_atStart(event, false)
+    }
+}
+
+private fun postMouseEvent(
+    application: NSApplication,
+    type: NSEventType,
+    windowNumber: Long,
+    clickCount: Long,
+    pressure: Float,
+) {
+    autoreleasePool {
+        val event = NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            type = type,
+            location = NSPoint(EVENT_X, EVENT_Y),
+            flags = NO_MODIFIERS,
+            time = 0.0,
+            wNum = windowNumber,
+            unusedPassNil = MemorySegment.NULL,
+            eNum = 0L,
+            cNum = clickCount,
+            pressure = pressure,
+        )
+        check(event != MemorySegment.NULL) { "AppKit could not create mouse event $type" }
+        application.postEvent_atStart(event, false)
+    }
+}
+
+private data class CursorTargets(
+    val inside: CGPoint,
+    val outside: CGPoint,
+)
+
+/** Real cursor targets produce tracking events owned by the view's actual NSTrackingArea. */
+private fun computeCursorTargets(window: NSWindow): CursorTargets = autoreleasePool {
+    val view = NSView(window.contentView())
+    val bounds = view.bounds()
+    val centerX = bounds.origin.x + bounds.size.width / 2.0
+    val centerY = bounds.origin.y + bounds.size.height / 2.0
+    val centerInWindow = view.convertPoint_toView(NSPoint(centerX, centerY), MemorySegment.NULL)
+    val centerOnScreen = window.convertPointToScreen(centerInWindow)
+    val screens = NSArray(NSScreen.screens())
+    check(screens.count() > 0L) { "AppKit reported no screen" }
+    val primaryFrame = NSScreen(screens.objectAtIndex(0L)).frame()
+
+    // Stay outside the whole NSWindow frame: its title bar is non-client space and does not forward
+    // the mouse move that would make the content view's tracking area emit an exit.
+    val frame = window.frame()
+    val frameCenterX = frame.origin.x + frame.size.width / 2.0
+    val frameCenterY = frame.origin.y + frame.size.height / 2.0
+    val minX = primaryFrame.origin.x
+    val maxX = minX + primaryFrame.size.width
+    val minY = primaryFrame.origin.y
+    val maxY = minY + primaryFrame.size.height
+    val right = frame.origin.x + frame.size.width + CURSOR_OUTSIDE_OFFSET
+    val left = frame.origin.x - CURSOR_OUTSIDE_OFFSET
+    val above = frame.origin.y + frame.size.height + CURSOR_OUTSIDE_OFFSET
+    val below = frame.origin.y - CURSOR_OUTSIDE_OFFSET
+    val outsideOnScreen = when {
+        right <= maxX -> NSPoint(right, frameCenterY)
+        left >= minX -> NSPoint(left, frameCenterY)
+        above <= maxY -> NSPoint(frameCenterX, above)
+        else -> {
+            check(below >= minY) { "the input scenario needs screen space outside its window" }
+            NSPoint(frameCenterX, below)
+        }
+    }
+
+    // AppKit uses a bottom-left global origin; CoreGraphics uses the main display's top-left one.
+    fun toCoreGraphics(point: NSPoint): CGPoint = CGPoint(
+        point.x - primaryFrame.origin.x,
+        primaryFrame.origin.y + primaryFrame.size.height - point.y,
+    )
+
+    CursorTargets(
+        inside = toCoreGraphics(centerOnScreen),
+        outside = toCoreGraphics(outsideOnScreen),
+    )
+}
+
+private fun currentCursorPosition(): CGPoint {
+    val event = CGEventCreate(MemorySegment.NULL)
+    check(event != MemorySegment.NULL) { "CoreGraphics could not snapshot the cursor position" }
+    try {
+        Arena.ofConfined().use { arena ->
+            val location = CGEventGetLocationTyped(arena, event)
+            return CGPoint(location.x, location.y)
+        }
+    } finally {
+        CFRelease(event)
+    }
+}
+
+private fun warpCursor(point: CGPoint) {
+    val error = CGWarpMouseCursorPosition(point)
+    check(error == CGError.kCGErrorSuccess) { "CGWarpMouseCursorPosition failed: $error" }
+}
+
+private fun runFullscreen(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(FullscreenApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private enum class FullscreenPhase {
+    MAPPING,
+    ENTERING,
+    EXITING,
+    DONE,
+}
+
+private class FullscreenApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private var window: Window? = null
+    private var nativeWindow: NSWindow? = null
+    private var surfaceCreated = false
+    private var phase = FullscreenPhase.MAPPING
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private val observations = mutableListOf<AutoCloseable>()
+    private var enterNotifications = 0
+    private var exitNotifications = 0
+
+    override fun onStart(host: ApplicationHost) {
+        val invisibleAtCreation = host.createWindow(
+            WindowAttributes(
+                title = "kadre invisible fullscreen creation",
+                visible = false,
+                fullscreen = FullscreenMode.Borderless,
+            ),
+        )
+        val refusedAtCreation = invisibleAtCreation is RequestResult.Failure &&
+            invisibleAtCreation.error is RequestError.Invalid
+        log.verify(
+            "creating an invisible window directly fullscreen reports Invalid",
+            refusedAtCreation,
+            invisibleAtCreation.toString(),
+        )
+        if (!refusedAtCreation) log.finish()
+
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "kadre native fullscreen scenario",
+                size = LogicalSize(640.0, 480.0),
+                visible = false,
+                resizable = false,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("fullscreen window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            phase = FullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        window = created
+        val chrome = requireNotNull(created.chrome)
+        chrome.resizable = true
+        val invisibleRequest = chrome.setFullscreen(FullscreenMode.Borderless)
+        val refusedInvisible = invisibleRequest is RequestResult.Failure &&
+            invisibleRequest.error is RequestError.Invalid
+        log.verify(
+            "requesting fullscreen while the window is invisible reports Invalid",
+            refusedInvisible,
+            invisibleRequest.toString(),
+        )
+        if (!refusedInvisible) log.finish()
+
+        chrome.visible = true
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        observations += center.observe(name = NSWindowDidEnterFullScreenNotification) {
+            enterNotifications++
+        }
+        observations += center.observe(name = NSWindowDidExitFullScreenNotification) {
+            exitNotifications++
+        }
+        beginPhase(FullscreenPhase.MAPPING, MAPPING_TIMEOUT_SECONDS)
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
+            surfaceCreated = true
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        observations.forEach { observation -> observation.close() }
+        observations.clear()
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (phase == FullscreenPhase.DONE) return
+        pace(host)
+        when (phase) {
+            FullscreenPhase.MAPPING -> advanceMapping(host)
+            FullscreenPhase.ENTERING -> advanceEntering(host)
+            FullscreenPhase.EXITING -> advanceExiting(host)
+            FullscreenPhase.DONE -> Unit
+        }
+    }
+
+    private fun advanceMapping(host: ApplicationHost) {
+        val native = onlyNativeWindow()
+        val number = native?.windowNumber() ?: 0L
+        val visible = native?.isVisible() == true
+        if (surfaceCreated && visible && number != 0L) {
+            nativeWindow = native
+            log.verify("fullscreen window maps within ${MAPPING_TIMEOUT_SECONDS}s", true)
+            val chrome = requireNotNull(window?.chrome)
+            chrome.resizable = true
+            val fullScreenPrimary =
+                NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+            log.verify(
+                "making the window resizable enables the fullscreen collection behavior",
+                (native.collectionBehavior().rawValue and fullScreenPrimary) != 0L,
+                "collection=${native.collectionBehavior().rawValue}",
+            )
+            val result = chrome.setFullscreen(FullscreenMode.Borderless)
+            val accepted = result is RequestResult.Success
+            log.verify("enter fullscreen request succeeds", accepted, result.toString())
+            if (!accepted) {
+                phase = FullscreenPhase.DONE
+                host.exit()
+                return
+            }
+            beginPhase(FullscreenPhase.ENTERING, FULLSCREEN_TIMEOUT_SECONDS)
+            return
+        }
+        if (System.nanoTime() >= phaseDeadline) {
+            log.verify(
+                "fullscreen window maps within ${MAPPING_TIMEOUT_SECONDS}s",
+                false,
+                "created=$surfaceCreated visible=$visible windowNumber=$number",
+            )
+            phase = FullscreenPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun advanceEntering(host: ApplicationHost) {
+        val native = requireNotNull(nativeWindow)
+        val maskEntered = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val transitioned = maskEntered && enterNotifications > 0
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (transitioned && withinDeadline) {
+            log.verify(
+                "fullscreen enter notification and mask arrive within ${FULLSCREEN_TIMEOUT_SECONDS}s",
+                true,
+                "elapsed=${elapsedMillis()}ms notifications=$enterNotifications",
+            )
+            val chrome = requireNotNull(window?.chrome)
+            chrome.resizable = false
+            chrome.decorations = false
+            val fullScreenPrimary =
+                NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+            val maskDuring = native.styleMask()
+            val collectionDuring = native.collectionBehavior().rawValue
+            val preserved = maskDuring.contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen) &&
+                (collectionDuring and fullScreenPrimary) != 0L
+            log.verify(
+                "chrome changes during fullscreen preserve the native transition",
+                preserved,
+                "mask=${maskDuring.rawValue} collection=$collectionDuring",
+            )
+            if (!preserved) log.finish()
+
+            val result = chrome.setFullscreen(null)
+            val accepted = result is RequestResult.Success
+            log.verify("leave fullscreen request succeeds", accepted, result.toString())
+            if (!accepted) {
+                phase = FullscreenPhase.DONE
+                host.exit()
+                return
+            }
+            beginPhase(FullscreenPhase.EXITING, FULLSCREEN_TIMEOUT_SECONDS)
+            return
+        }
+        if (!withinDeadline) {
+            log.verify(
+                "fullscreen enter notification and mask arrive within ${FULLSCREEN_TIMEOUT_SECONDS}s",
+                false,
+                "elapsed=${elapsedMillis()}ms enterNotifications=$enterNotifications " +
+                    "mask=${native.styleMask().rawValue} collection=${native.collectionBehavior().rawValue}",
+            )
+            phase = FullscreenPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun advanceExiting(host: ApplicationHost) {
+        val native = requireNotNull(nativeWindow)
+        val cleared = !native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val transitioned = cleared && exitNotifications > 0
+        val withinDeadline = System.nanoTime() <= phaseDeadline
+        if (transitioned && withinDeadline) {
+            log.verify(
+                "fullscreen exit notification and mask clearance arrive within ${FULLSCREEN_TIMEOUT_SECONDS}s",
+                true,
+                "elapsed=${elapsedMillis()}ms notifications=$exitNotifications",
+            )
+            val fullScreenPrimary =
+                NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+            val style = native.styleMask()
+            val collection = native.collectionBehavior().rawValue
+            log.verify(
+                "deferred chrome changes apply after fullscreen exit",
+                !style.contains(NSWindowStyleMask.NSWindowStyleMaskResizable) &&
+                    !style.contains(NSWindowStyleMask.NSWindowStyleMaskTitled) &&
+                    (collection and fullScreenPrimary) == 0L,
+                "mask=${style.rawValue} collection=$collection",
+            )
+            phase = FullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        if (!withinDeadline) {
+            log.verify(
+                "fullscreen exit notification and mask clearance arrive within ${FULLSCREEN_TIMEOUT_SECONDS}s",
+                false,
+                "elapsed=${elapsedMillis()}ms exitNotifications=$exitNotifications " +
+                    "mask=${native.styleMask().rawValue} collection=${native.collectionBehavior().rawValue}",
+            )
+            phase = FullscreenPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun beginPhase(next: FullscreenPhase, timeoutSeconds: Long) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + timeoutSeconds * NANOS_PER_SECOND
+    }
+
+    private fun elapsedMillis(): Long = (System.nanoTime() - phaseStartedAt) / NANOS_PER_MILLI
+
+    private companion object {
+        const val MAPPING_TIMEOUT_SECONDS: Long = 5L
+        const val FULLSCREEN_TIMEOUT_SECONDS: Long = 10L
+    }
+}
+
+private fun onlyNativeWindow(): NSWindow? {
+    val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
+    if (windows.count() != 1L) return null
+    return NSWindow(windows.objectAtIndex(0L))
+}
+
+private fun pace(host: ApplicationHost) {
+    host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_PACE)
+}
+
+private val NO_MODIFIERS = NSEventModifierFlags(0L)
+private val FRAME_PACE = 16.milliseconds
+private const val WAKE_DELAY_MILLIS: Long = 700L
+private const val MIN_WAKE_ELAPSED_MILLIS: Long = 600L
+private const val WAKE_PUMP_TIMEOUT_SECONDS: Double = 5.0
+private const val A_KEY_CODE: Short = 0
+private const val CURSOR_OUTSIDE_OFFSET: Double = 10.0
+private const val EVENT_X: Double = 40.0
+private const val EVENT_Y: Double = 40.0
+private const val NANOS_PER_MILLI: Long = 1_000_000L
+private const val NANOS_PER_SECOND: Long = 1_000_000_000L
+private const val MILLIS_PER_SECOND: Long = 1_000L
