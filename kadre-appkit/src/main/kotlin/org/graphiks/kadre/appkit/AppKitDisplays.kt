@@ -34,9 +34,9 @@ internal data class ScreenReading(
  * The contract promises a [Monitor] handle that is stable for the lifetime of the topology that
  * produced it, and AppKit gives no callback this backend can rely on: invalidating on
  * `NSApplicationDidChangeScreenParametersNotification` would tie the freshness of the cache to the
- * delivery of a notification, and this backend does not run `-[NSApplication run]` — it turns the run
- * loop by hand, see [AppKitRuntime.pumpRunLoop], so delivery is not guaranteed at the moment a
- * consumer asks. Sampling and comparing keeps the answer true at the moment of the question, which
+ * delivery of a notification, and this backend does not run `-[NSApplication run]` — it pumps events
+ * and turns the run loop by hand, see [AppKitEventPump], so delivery is not guaranteed at the moment
+ * a consumer asks. Sampling and comparing keeps the answer true at the moment of the question, which
  * is what a consumer choosing a fullscreen display needs.
  *
  * A sample costs tens of microseconds, and the contract has no per-frame display query: a window's

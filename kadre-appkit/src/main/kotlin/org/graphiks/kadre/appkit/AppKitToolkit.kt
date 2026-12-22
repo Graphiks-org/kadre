@@ -2,13 +2,17 @@
 
 package org.graphiks.kadre.appkit
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
 import org.graphiks.kffi.objc.NSApplication
+import org.graphiks.kffi.objc.NSApplicationActivationOptions
 import org.graphiks.kffi.objc.NSApplicationActivationPolicy
+import org.graphiks.kffi.objc.NSRunningApplication
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.objc.appkit.AppKitProcessActivation
 import org.graphiks.kffi.posix.DarwinProcess
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
@@ -27,20 +31,17 @@ import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * The macOS backend: real `NSWindow`s, each hosting a `CAMetalLayer`.
  *
+ * Keyboard, pointer, scroll, focus and close-request events are delivered through a managed content
+ * view and an application event pump. Text/IME composition is not implemented: raw responder strings
+ * are not exposed as `WindowEvent.Text`.
+ *
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * pointer locking, cursor control and adopted host views are absent from this version, so their
  * properties are `null` and [supports] answers `false`.
- *
- * No input event is delivered yet either. Driving `-[NSRunLoop runMode:beforeDate:]` does not install
- * the `NSEvent` pump that lives inside `-[NSApplication run]`, so no key, pointer, scroll or focus
- * event can reach the caller, and the `CloseRequested` this backend reports is the echo of
- * [Window.requestClose], not the window's red button. A consumer must keep its own input path until
- * that pump exists.
  */
 public class AppKitToolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.MACOS
@@ -55,6 +56,8 @@ public class AppKitToolkit : DesktopToolkit {
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.KEYBOARD,
+            Capability.POINTER,
         )
     }
 }
@@ -62,14 +65,18 @@ public class AppKitToolkit : DesktopToolkit {
 /**
  * AppKit's event loop.
  *
- * AppKit has no `poll` primitive: the only way to let a window map, resize or repaint is to turn
- * the run loop. [ControlFlow.Poll] therefore turns it with a zero timeout, [ControlFlow.WaitUntil]
- * turns it until the deadline, and [ControlFlow.Wait] uses a bounded turn because this version has
- * no run-loop source to interrupt, so [wakeUp] is observed within that bound rather than instantly.
+ * [ControlFlow.Poll] drains pending events without blocking, [ControlFlow.WaitUntil] waits until its
+ * deadline or the next event, and [ControlFlow.Wait] blocks until the next event. [wakeUp] posts an
+ * application-defined event and wakes the main CoreFoundation run loop, so it can interrupt either
+ * waiting mode from a secondary thread. Every turn also commits pending AppKit window transactions.
  */
 public class AppKitEventLoop internal constructor() : EventLoop {
+    @Volatile
     private var closed: Boolean = false
     private val wakeUpRequested: AtomicBoolean = AtomicBoolean(false)
+
+    @Volatile
+    private var pump: AppKitEventPump? = null
 
     override fun runBlocking(application: Application) {
         check(!closed) { "this event loop has been closed" }
@@ -78,25 +85,46 @@ public class AppKitEventLoop internal constructor() : EventLoop {
         }
 
         AppKitApplication.ensureLaunched()
-
-        val host = AppKitHost(onWakeUp = { wakeUpRequested.set(true) })
-        application.onStart(host)
-        while (!host.exitRequested) {
-            step(host, application)
+        val eventPump = AppKitEventPump()
+        pump = eventPump
+        val host = AppKitHost(onWakeUp = ::wakeUp)
+        var applicationDelegate: AppKitApplicationDelegate? = null
+        try {
+            applicationDelegate = AppKitApplicationDelegate(
+                NSApplication(NSApplication.sharedApplication()),
+                onTerminate = host::requestCloseFromApplication,
+            )
+            application.onStart(host)
+            while (!host.exitRequested && !closed) {
+                step(host, application, eventPump)
+            }
+            application.onExit(host)
+        } finally {
+            pump = null
+            try {
+                applicationDelegate?.close()
+            } finally {
+                eventPump.close()
+                wakeUpRequested.set(false)
+            }
         }
-        application.onExit(host)
     }
 
     override fun wakeUp() {
         wakeUpRequested.set(true)
+        pump?.wakeUp()
     }
 
     override fun close() {
         closed = true
+        wakeUp()
     }
 
-    private fun step(host: AppKitHost, application: Application) {
-        AppKitRuntime.pumpRunLoop(waitSeconds(host))
+    private fun step(host: AppKitHost, application: Application, eventPump: AppKitEventPump) {
+        eventPump.pump(waitSeconds(host))
+        // A wake that races this reset still has its event queued, so the next pump cannot sleep
+        // through it even when the flag was consumed here.
+        wakeUpRequested.set(false)
 
         while (host.hasPending()) {
             val pending = host.removeFirstPending()
@@ -110,9 +138,6 @@ public class AppKitEventLoop internal constructor() : EventLoop {
             if (window.consumeRedrawRequest()) {
                 application.onWindowEvent(window.id, WindowEvent.RedrawRequested)
             }
-            if (window.consumeCloseRequest()) {
-                application.onWindowEvent(window.id, WindowEvent.CloseRequested)
-            }
         }
 
         application.onAboutToWait(host)
@@ -120,27 +145,15 @@ public class AppKitEventLoop internal constructor() : EventLoop {
 
     private fun waitSeconds(host: AppKitHost): Double = when (val flow = host.controlFlow) {
         ControlFlow.Poll -> 0.0
-        ControlFlow.Wait -> if (wakeUpRequested.getAndSet(false)) 0.0 else WAIT_BOUND_SECONDS
-        // Bounded even when the deadline is far away: `wakeUp` is drained between turns, so an
-        // unbounded turn would make it unobservable until the deadline, which is what the class
-        // documentation promises it is not.
+        ControlFlow.Wait -> if (wakeUpRequested.get()) 0.0 else -1.0
         is ControlFlow.WaitUntil -> {
             val remaining: Duration = flow.deadline - host.now()
             if (remaining <= Duration.ZERO) {
                 0.0
             } else {
-                minOf(remaining.toDouble(DurationUnit.SECONDS), WAIT_BOUND_SECONDS)
+                remaining.toDouble(DurationUnit.SECONDS)
             }
         }
-    }
-
-    private companion object {
-        /**
-         * Upper bound on a [ControlFlow.Wait] turn. Turning the run loop with a far-future date would
-         * block until an AppKit event arrives, and nothing would ever arrive for a windowed game that
-         * only renders. A quarter second keeps an idle application at four wakeups per second.
-         */
-        const val WAIT_BOUND_SECONDS: Double = 0.25
     }
 }
 
@@ -151,6 +164,22 @@ internal object AppKitApplication {
     fun ensureLaunched() {
         if (launched) return
         autoreleasePool {
+            // An unbundled JVM must become a foreground process before AppKit initializes. Activating
+            // after sharedApplication is too late: the window can be visible without ever becoming key.
+            val transformation = AppKitProcessActivation.transformCurrentProcessToForeground()
+            check(transformation.isSuccess) {
+                "TransformProcessType failed with OSStatus ${transformation.status}"
+            }
+            val running = NSRunningApplication(NSRunningApplication.currentApplication())
+            check(running.ptr.address() != 0L) {
+                "NSRunningApplication.currentApplication returned nil before NSApplication launch"
+            }
+            check(
+                running.activateWithOptions(
+                    NSApplicationActivationOptions.NSApplicationActivateAllWindows,
+                ),
+            ) { "NSRunningApplication.activateWithOptions failed before NSApplication launch" }
+
             val application = NSApplication(NSApplication.sharedApplication())
             application.setActivationPolicy(
                 NSApplicationActivationPolicy.NSApplicationActivationPolicyRegular,
@@ -211,6 +240,10 @@ private class AppKitHost(
     }
 
     fun openWindows(): List<AppKitWindow> = windows.filterNot { it.isClosed }
+
+    fun requestCloseFromApplication() {
+        openWindows().forEach { window -> window.requestClose() }
+    }
 
     fun hasPending(): Boolean = pending.isNotEmpty()
 
