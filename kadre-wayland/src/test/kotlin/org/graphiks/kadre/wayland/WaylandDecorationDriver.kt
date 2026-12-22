@@ -2,6 +2,7 @@ package org.graphiks.kadre.wayland
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.TimeUnit
 import kotlin.system.exitProcess
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -31,6 +32,10 @@ import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
  * - `opt-out`: with `decorations = false`, the same mapping recipe must keep no title bar.
  * - `creation-failure`: a child probe refuses an exclusive-fullscreen creation and the parent
  *   reads the child's `WAYLAND_DEBUG=1` log to prove every proxy is destroyed, in order.
+ *
+ * IPC assertions run on the settled compositor state: [SettleTracker] requires two reads at least
+ * [SETTLE_INTERVAL] apart with identical nodes, inside the five-second scenario deadline, and
+ * `border=none` (sway's pre-commit transient) never counts as settled.
  */
 private var failures = 0
 
@@ -44,6 +49,16 @@ private fun verify(label: String, ok: Boolean, detail: String = "") {
 private const val APP_ID = "org.graphiks.kadre.demo"
 private val FRAME_BUDGET = 16.milliseconds
 private val SCENARIO_TIMEOUT = 5.seconds
+
+/**
+ * Stability window for the bounded settle polling: a compositor state only counts as settled once
+ * two reads at least this far apart returned identical nodes. `border=none` never counts — it is
+ * sway's pre-commit zero state for a freshly mapped container, not a settled one.
+ */
+private val SETTLE_INTERVAL = 100.milliseconds
+
+private const val CHILD_TIMEOUT_SECONDS = 30L
+private const val CHILD_DESTROY_GRACE_SECONDS = 5L
 
 public fun main(args: Array<String>): Unit {
     when (val scenario = args.getOrElse(0) { "" }) {
@@ -86,6 +101,32 @@ private fun runMappingScenario(expectedChrome: Boolean, beforePng: String?, afte
     }
 }
 
+/**
+ * Bounded stability polling over [SwayIpc] reads. Returns the node once two reads at least
+ * [SETTLE_INTERVAL] apart were identical in every field (type, border, rect, decoRect, geometry);
+ * any different or missing read restarts the window, so only a state that held still across the
+ * whole interval is ever returned. Polling spans event-loop callbacks so the client keeps pumping
+ * and acknowledging the configures the settle is waiting on.
+ */
+private class SettleTracker {
+    private var candidate: SwayWindow? = null
+    private var since: Duration = Duration.ZERO
+
+    fun advance(node: SwayWindow?, now: Duration): SwayWindow? {
+        if (node == null) {
+            candidate = null
+            return null
+        }
+        val current = candidate
+        if (current == null || current != node) {
+            candidate = node
+            since = now
+            return null
+        }
+        return if (now - since >= SETTLE_INTERVAL) node else null
+    }
+}
+
 /** The shared mapping recipe for `ssd` and `opt-out`: one floating 800x480 demo window. */
 private class MappingApplication(
     private val expectedChrome: Boolean,
@@ -96,6 +137,12 @@ private class MappingApplication(
     private var buffer: WaylandShmBuffer? = null
     private var deadline: Duration = Duration.ZERO
     private var finished: Boolean = false
+
+    private val preSettle = SettleTracker()
+    private val postSettle = SettleTracker()
+    private var lastNode: SwayWindow? = null
+    private var before: SwayWindow? = null
+    private var dragDone: Boolean = false
 
     override fun onStart(host: ApplicationHost) {
         deadline = host.now() + SCENARIO_TIMEOUT
@@ -132,21 +179,87 @@ private class MappingApplication(
     override fun onAboutToWait(host: ApplicationHost) {
         if (finished) return
         if (host.now() >= deadline) {
+            onDeadline(host)
+            return
+        }
+        val node = SwayIpc.window(APP_ID)
+        if (node != null) lastNode = node
+        // `border=none` is the pre-commit transient of a freshly mapped container, never a settled
+        // state, so such reads restart the stability window instead of counting toward it.
+        val eligible = node?.takeIf { it.border != "none" }
+        if (!expectedChrome) {
+            val settled = preSettle.advance(eligible, host.now())
+            if (settled == null) {
+                rearm(host)
+                return
+            }
+            finished = true
+            runOptOutAssertions(settled)
+            host.exit()
+            return
+        }
+        if (!dragDone) {
+            val settled = preSettle.advance(eligible, host.now())
+            if (settled == null) {
+                rearm(host)
+                return
+            }
+            before = settled
+            runSsdBeforeAssertions(settled)
+            capture(beforePng, "before")
+            // In this one-output (0,0) floating layout `decoRect` is the global title-bar rectangle
+            // and `rect` is the content rectangle, which may start below the title bar — so the
+            // drag starts at the `decoRect` centre, never at `rect.y + decoRect.height`.
+            val startX = settled.decoRect.x + settled.decoRect.width / 2.0
+            val startY = settled.decoRect.y + settled.decoRect.height / 2.0
+            VirtualPointerDrag.connect().use { pointer -> pointer.drag(startX, startY) }
+            dragDone = true
+            rearm(host)
+            return
+        }
+        val settled = postSettle.advance(eligible, host.now())
+        if (settled == null) {
+            rearm(host)
+            return
+        }
+        finished = true
+        runSsdAfterAssertions(checkNotNull(before) { "drag completed without a settled before-state" }, settled)
+        capture(afterPng, "after")
+        host.exit()
+    }
+
+    private fun rearm(host: ApplicationHost) {
+        host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
+    }
+
+    /**
+     * Deadline path: the settle window never closed inside [SCENARIO_TIMEOUT]. Records the settle
+     * failure and then the scenario's existing assertions evaluated against the last observed
+     * state, so the output shows exactly what the compositor last reported.
+     */
+    private fun onDeadline(host: ApplicationHost) {
+        finished = true
+        val node = lastNode
+        if (node == null) {
             verify(
                 "the compositor maps the window before the five-second deadline",
                 false,
                 "elapsed=${host.now()}",
             )
-            finished = true
-            host.exit()
-            return
+        } else {
+            verify(
+                "the compositor state stabilizes before the five-second deadline",
+                false,
+                "elapsed=${host.now()} last=$node",
+            )
+            val baseline = before
+            when {
+                dragDone && baseline != null -> runSsdAfterAssertions(baseline, node)
+                expectedChrome -> runSsdBeforeAssertions(node)
+                else -> runOptOutAssertions(node)
+            }
         }
-        val node = SwayIpc.window(APP_ID) ?: run {
-            host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
-            return
-        }
-        finished = true
-        if (expectedChrome) runSsdScenario(node, host) else runOptOutScenario(node, host)
+        host.exit()
     }
 
     fun cleanup() {
@@ -157,14 +270,11 @@ private class MappingApplication(
     }
 
     /**
-     * `ssd`: the node must carry a native title bar, and dragging that title bar with the virtual
-     * pointer must move the window by exactly (100, 50) while the geometry stays 800x480.
-     *
-     * In this one-output (0,0) floating layout `decoRect` is the global title-bar rectangle and
-     * `rect` is the content rectangle, which may start below the title bar — so the drag starts at
-     * the `decoRect` centre, never at `rect.y + decoRect.height`.
+     * `ssd`, before the drag: the settled node must carry a native title bar and the requested
+     * geometry. These assertions are never relaxed — a settled `border=none` is impossible because
+     * such reads never count toward the settle window.
      */
-    private fun runSsdScenario(node: SwayWindow, host: ApplicationHost) {
+    private fun runSsdBeforeAssertions(node: SwayWindow) {
         verify("the sway node is a floating container", node.type == "floating_con", "type=${node.type}")
         verify("the sway border is normal", node.border == "normal", "border=${node.border}")
         verify(
@@ -177,41 +287,34 @@ private class MappingApplication(
             node.geometry.width == 800 && node.geometry.height == 480,
             "geometry=${node.geometry}",
         )
+    }
 
-        capture(beforePng, "before")
-        val startX = node.decoRect.x + node.decoRect.width / 2.0
-        val startY = node.decoRect.y + node.decoRect.height / 2.0
-        VirtualPointerDrag.connect().use { pointer -> pointer.drag(startX, startY) }
-
-        val after = SwayIpc.window(APP_ID)
-        if (after == null) {
-            verify("the sway node survives the drag", false)
-        } else {
-            verify(
-                "the drag moves the window right by 100 px",
-                after.rect.x - node.rect.x == 100,
-                "dx=${after.rect.x - node.rect.x}",
-            )
-            verify(
-                "the drag moves the window down by 50 px",
-                after.rect.y - node.rect.y == 50,
-                "dy=${after.rect.y - node.rect.y}",
-            )
-            verify(
-                "the geometry stays 800x480 after the drag",
-                after.geometry.width == 800 && after.geometry.height == 480,
-                "geometry=${after.geometry}",
-            )
-        }
-        capture(afterPng, "after")
-        host.exit()
+    /**
+     * `ssd`, after the drag: the position must have stabilized again within the same deadline, then
+     * the move must measure exactly (100, 50) with the geometry still 800x480.
+     */
+    private fun runSsdAfterAssertions(before: SwayWindow, after: SwayWindow) {
+        verify(
+            "the drag moves the window right by 100 px",
+            after.rect.x - before.rect.x == 100,
+            "dx=${after.rect.x - before.rect.x}",
+        )
+        verify(
+            "the drag moves the window down by 50 px",
+            after.rect.y - before.rect.y == 50,
+            "dy=${after.rect.y - before.rect.y}",
+        )
+        verify(
+            "the geometry stays 800x480 after the drag",
+            after.geometry.width == 800 && after.geometry.height == 480,
+            "geometry=${after.geometry}",
+        )
     }
 
     /** `opt-out`: the same mapping recipe with `decorations = false` must keep no title bar. */
-    private fun runOptOutScenario(node: SwayWindow, host: ApplicationHost) {
+    private fun runOptOutAssertions(node: SwayWindow) {
         verify("the opt-out keeps no title bar", node.decoRect.height == 0, "decoRect=${node.decoRect}")
         verify("the opt-out border is not normal", node.border != "normal", "border=${node.border}")
-        host.exit()
     }
 
     private fun capture(path: String?, label: String) {
@@ -229,7 +332,8 @@ private class MappingApplication(
  * The child refuses an exclusive-fullscreen creation with `decorations = true`, then creates and
  * closes a valid window — proving the refused creation's cleanup did not kill the connection. The
  * log must show every proxy of the refused window destroyed, decoration first, then the manager
- * when the toolkit closes.
+ * when the toolkit closes. The child is bounded by [CHILD_TIMEOUT_SECONDS] seconds and destroyed
+ * forcibly on timeout, so a hung probe fails the scenario instead of hanging it.
  */
 private fun runCreationFailureScenario() {
     val log = Files.createTempFile("kadre-creation-failure", ".log").toFile()
@@ -245,8 +349,23 @@ private fun runCreationFailureScenario() {
     builder.environment()["WAYLAND_DEBUG"] = "1"
     builder.redirectErrorStream(true)
     builder.redirectOutput(log)
-    val exit = builder.start().waitFor()
-    verify("the creation-failure wire probe exits 0", exit == 0, "exit=$exit log=${log.absolutePath}")
+    val process = builder.start()
+    val exited = process.waitFor(CHILD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+    if (!exited) {
+        process.destroyForcibly()
+        process.waitFor(CHILD_DESTROY_GRACE_SECONDS, TimeUnit.SECONDS)
+        verify(
+            "the creation-failure wire probe exits 0",
+            false,
+            "timed out after ${CHILD_TIMEOUT_SECONDS}s and was destroyed; log=${log.absolutePath}",
+        )
+    } else {
+        verify(
+            "the creation-failure wire probe exits 0",
+            process.exitValue() == 0,
+            "exit=${process.exitValue()} log=${log.absolutePath}",
+        )
+    }
 
     val lines = log.readLines()
     val destructors = listOf(
