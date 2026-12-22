@@ -33,6 +33,18 @@ public enum class Capability {
     /** [DisplayTopology] is available. */
     DISPLAY_TOPOLOGY,
 
+    /**
+     * [WindowEvent.Key] is delivered.
+     *
+     * Not universal, which is why it is claimed: a Wayland compositor can advertise no `wl_seat`,
+     * and a backend whose event pump is not wired yet delivers nothing. Without this flag that
+     * absence is indistinguishable from a keyboard nobody touched.
+     */
+    KEYBOARD,
+
+    /** [WindowEvent.PointerMoved], [WindowEvent.PointerButton] and [WindowEvent.Scroll] are delivered. */
+    POINTER,
+
     /** [FullscreenMode.Exclusive] can be honoured. */
     EXCLUSIVE_FULLSCREEN,
 

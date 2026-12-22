@@ -6,14 +6,21 @@ import kotlin.jvm.JvmInline
  * Physical position of a key, independent of the keyboard layout.
  *
  * This is the only key identity a game should use: [A] is the key in the QWERTY `A` position
- * whatever the layout, so a WASD mapping keeps working on AZERTY and Dvorak. It mirrors the Linux
- * evdev `KEY_*` codes, which is the vocabulary the backends already speak.
+ * whatever the layout, so a WASD mapping keeps working on AZERTY and Dvorak. The Linux evdev
+ * `KEY_*` numbering of these entries is deliberately not part of this API: it lives in the
+ * `kadre-evdev` module (`org.graphiks.kadre.evdev`), so the portable vocabulary carries no
+ * platform numbering in its ABI.
  *
  * ## Naming
  *
  * Entry names describe **US positions**, the same convention as evdev `KEY_A`, macOS `kVK_ANSI_A`
  * and every other scancode vocabulary. On AZERTY, [A] designates the key that types `q`. That is not
  * an inconsistency, it is the definition: a position has no character.
+ *
+ * Consumer launch keys are semantic interpretations, not literal kernel identifier names:
+ * [LAUNCH_MUSIC] maps `KEY_MEDIA`, [LAUNCH_APP1] maps `KEY_BOOKMARKS`, and [LAUNCH_APP2] maps
+ * `KEY_FAVORITES`. The numeric evdev code is the compatibility contract; the portable enum name
+ * describes what a consumer expects the key to launch.
  *
  * ## What this enum cannot express
  *
@@ -75,9 +82,18 @@ public enum class Scancode {
     ABNT_C1, ABNT_C2,
 
     /** Japanese keyboards. */
-    INTL_RO, INTL_YEN, KATAKANA_HIRAGANA, HENKAN, MUHENKAN, CONVERT, NON_CONVERT,
+    INTL_RO, INTL_YEN, KATAKANA_HIRAGANA,
 
-    /** Korean and vendor IME keys (evdev `KEY_LANG1`..`KEY_LANG5`). */
+    /**
+     * The 変換 key. Windows reports the same physical key as `VK_CONVERT`; a backend translates
+     * that virtual key onto this entry rather than duplicating it under its Windows name.
+     */
+    HENKAN,
+
+    /** The 無変換 key, same physical key as Windows `VK_NONCONVERT`. See [HENKAN]. */
+    MUHENKAN,
+
+    /** Korean and vendor IME keys. Windows virtual keys with no evdev equivalent. */
     LANG1, LANG2, LANG3, LANG4, LANG5,
 
     // Multimedia, where the platform reports it.
@@ -90,7 +106,14 @@ public enum class Scancode {
     BRIGHTNESS_UP, BRIGHTNESS_DOWN,
     KEYBOARD_BACKLIGHT_UP, KEYBOARD_BACKLIGHT_DOWN,
     BROWSER_BACK, BROWSER_FORWARD, BROWSER_REFRESH, BROWSER_STOP, BROWSER_HOME,
-    LAUNCH_MAIL, LAUNCH_CALCULATOR, LAUNCH_MUSIC, LAUNCH_APP1, LAUNCH_APP2,
+    LAUNCH_MAIL, LAUNCH_CALCULATOR, LAUNCH_MUSIC, LAUNCH_APP1, LAUNCH_APP2;
+
+    /**
+     * Extension point for platform code vocabularies: `kadre-evdev` attaches its `fromEvdev`
+     * lookup on this companion, which keeps call sites reading `Scancode.fromEvdev(code)`. The
+     * portable API itself carries no platform numbering.
+     */
+    public companion object
 }
 
 /** A physical key, or the platform code for a key this library does not name. */
@@ -102,6 +125,12 @@ public sealed interface PhysicalKey {
 
     /** The backend could not identify the key at all. */
     public data object Unidentified : PhysicalKey
+
+    /**
+     * Extension point for platform code vocabularies, same reason as the [Scancode] companion:
+     * `kadre-evdev` attaches its `fromEvdev` translation on this companion.
+     */
+    public companion object
 }
 
 /**

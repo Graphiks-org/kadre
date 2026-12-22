@@ -29,15 +29,14 @@
 <!-- STATUT : ARCHIVÉ (ARCHIVED) -->
 <!-- [![Project: Archived](https://img.shields.io/badge/Status-Archived-lightgrey)](https://github.com/Graphiks-org/kadre) -->
 
-`kadre` is a Kotlin Multiplatform library foundation for the Graphiks
-ecosystem. The repository currently provides the standalone Gradle module,
-publication metadata, API documentation pipeline, and contributor workflow
-that future library sources will build on.
+`kadre` is a Kotlin Multiplatform windowing contract for the Graphiks
+ecosystem. It exposes windows, native surface handles, input events and typed
+request results without choosing a rendering API. The repository also provides
+a deterministic headless backend and real AppKit and Wayland backends.
 
-This is an **incubating foundation**: no provisional public runtime API has
-been introduced yet. The initial work focuses on keeping the build, targets,
-publication coordinates, documentation, and CI coherent before the library
-contract is defined.
+This is an **incubating library**: the portable contract and each backend's
+supported envelope are still evolving. Backend limits are documented in the
+CHANGELOG and KDoc, and capabilities stay unclaimed until the backend enforces them.
 
 - [Supported targets](#supported-targets)
 - [Consuming kadre](#consuming-kadre)
@@ -61,6 +60,13 @@ contract is defined.
 The supported target set is intentionally limited to the current foundation.
 Additional Kotlin/Native targets can be introduced when the library contract
 requires them.
+
+| Backend | Runtime | Purpose |
+|---------|---------|---------|
+| `kadre` headless | Every core target | Deterministic contract and consumer tests |
+| `kadre-appkit` | JVM on macOS | Real `NSWindow` and `CAMetalLayer` surfaces |
+| `kadre-wayland` | JVM on Linux | Real `xdg_toplevel` and `wl_surface` handles |
+| `kadre-evdev` | JVM on Linux | Linux `KEY_*` numbering of the key vocabulary, shared by the Linux backends |
 
 ## Consuming kadre
 
@@ -87,25 +93,26 @@ The default development version is `1.0.0-SNAPSHOT`. Replace it with an
 explicit release version when consuming a published release. Platform
 variants are resolved by Gradle from the Kotlin Multiplatform metadata.
 
-The runtime surface is intentionally empty in this foundation release, so
-there is no application-level API to demonstrate yet.
+The dependency gives access to the portable contract. Platform backends are
+separate modules, so a consumer only pulls the window system it actually uses.
 
 ## Current library contract
 
-The repository is prepared to receive future sources under the
-`org.graphiks.kadre` package. The public source sets will follow the standard
-Kotlin Multiplatform layout:
+The portable `org.graphiks.kadre` package contains:
 
-```text
-kadre/src/commonMain/kotlin/org/graphiks/kadre/
-kadre/src/androidMain/kotlin/org/graphiks/kadre/
-kadre/src/jvmMain/kotlin/org/graphiks/kadre/
-kadre/src/iosMain/kotlin/org/graphiks/kadre/
-```
+- `Toolkit` and `DesktopToolkit` for backend capabilities and event loops;
+- `Application` and `ApplicationHost` for the consumer-owned lifecycle;
+- `Window`, `WindowAttributes` and optional chrome, pointer-lock and cursor capabilities;
+- `NativeSurface` handles for Vulkan, Metal, D3D12, WebGPU or software rendering;
+- keyboard, pointer, touch, scroll and surface-lifecycle events;
+- `RequestResult` failures instead of silent no-ops.
 
-No placeholder `Kadre` class, sample Clean Architecture layer, or provisional
-domain contract is published. This keeps the initial artifact focused on
-project integration until the real library API is agreed.
+`org.graphiks.kadre.headless` provides a manual clock and deterministic event
+injection for consumer tests. `kadre-appkit` and `kadre-wayland` are JVM
+backends; the latter creates real `xdg_toplevel` surfaces through `kffi-wayland`.
+`kadre-evdev` carries the Linux evdev `KEY_*` numbering of the key vocabulary,
+kept out of the portable core so its ABI stays platform-free.
+The library exposes native handles and capabilities, not a rendering API.
 
 ## Versioning and publication
 
@@ -144,13 +151,15 @@ Pull requests targeting `master` also run the deep multiplatform CI checks.
 
 ## Project architecture
 
-This repository is a standalone Kotlin Multiplatform build with two library
+This repository is a standalone Kotlin Multiplatform build with four library
 modules and one documentation module:
 
 | Module | Purpose |
 |--------|---------|
 | `:kadre` | The portable windowing contract and its headless backend |
 | `:kadre-appkit` | The macOS AppKit backend, published as `org.graphiks:kadre-appkit` |
+| `:kadre-evdev` | The Linux evdev keycode vocabulary, published as `org.graphiks:kadre-evdev` |
+| `:kadre-wayland` | The JVM Wayland backend, with native conformance tests against a real compositor |
 | `:docs` | Dokka API output, MkDocs content, and contributor documentation |
 | `buildSrc` | Internal Kotlin and publication conventions |
 
@@ -178,15 +187,16 @@ The GitHub Actions workflows provide separate checks for library builds,
 documentation, policy validation, and publication:
 
 - **Fast-track checks** run `./gradlew jvmCheck` on branches and pull requests
-  that do not target `master`: the portable JVM tests and the AppKit backend.
+  that do not target `master`: the portable JVM tests, AppKit conformance on
+  macOS, and Wayland's portable tests.
 - **Deep checks** run `./gradlew check` for pushes to `master` and pull requests
   targeting `master`, covering JVM, Android and iOS Simulator paths plus the
   published ABI.
 - **Documentation deployment** generates Dokka output, embeds it into MkDocs,
   builds the Material site, and deploys it to GitHub Pages.
 - **Publication** runs `publishToMavenCentral`, which covers every published
-  module (`:kadre` and `:kadre-appkit`), with the configured Maven Central and
-  signing credentials. The snapshot line resolves `kffi` from the Sonatype
+  module (`:kadre`, `:kadre-appkit` and `:kadre-evdev`), with the configured
+  Maven Central and signing credentials. The snapshot line resolves `kffi` from the Sonatype
   snapshots repository; a release line needs a released `kffi` first.
 - **PR policy** validates the branch prefix, Conventional Commit title and
   subjects, required PR headings, changelog decision, documentation decision,
@@ -205,6 +215,51 @@ documentation, policy validation, and publication:
 ```bash
 ./gradlew jvmCheck
 ```
+
+### Run the native Wayland conformance driver
+
+This task needs a running compositor named by `WAYLAND_DISPLAY`; it is deliberately
+not part of `jvmCheck`. `:kadre-wayland:waylandConformanceDist` builds the same
+test runtime as a flat directory that can be copied into the Linux preview container.
+
+```bash
+./gradlew :kadre-wayland:waylandConformance
+```
+
+On a macOS host, the Docker preview supplies a visible sway session mirrored over
+VNC at `vnc://localhost:5900`. The image is a development preview, not a hermetic
+CI image; its base tag and distribution packages are intentionally not digest-pinned.
+
+```bash
+docker build -t kadre-wayland-preview docker/wayland-preview
+docker run -d --name kadre-wayland -p 5900:5900 kadre-wayland-preview
+./gradlew :kadre-wayland:waylandConformanceDist
+docker exec kadre-wayland rm -rf /opt/kadre-conformance
+docker cp kadre-wayland/build/wayland-conformance kadre-wayland:/opt/kadre-conformance
+docker exec -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
+  -e WAYLAND_DISPLAY="$(docker exec kadre-wayland cat /tmp/kadre-wayland-display)" \
+  kadre-wayland /opt/java/openjdk/bin/java --enable-native-access=ALL-UNNAMED \
+  -cp '/opt/kadre-conformance:/opt/kadre-conformance/*' \
+  org.graphiks.kadre.wayland.WaylandConformanceDriverKt
+```
+
+`WaylandLivenessDriverKt` takes one scenario name: `topology [count]`, `wake`,
+`redraw`, `close` or `appid [identity]`. Its watchdogs fail instead of hanging when
+a wake or request is swallowed. `disconnect` expects the compositor to be terminated
+externally after `READY disconnect` and verifies `SurfaceEvent.Lost` plus `onExit`.
+The `appid` scenario also needs `SWAYSOCK` in the Java process environment so it can
+read the real sway tree.
+
+For the demo input smoke, noble's `wtype 0.4` package emits a minimal keymap and
+maps every attempted `a` form to code 1. Use the deterministic Escape stimulus and
+let the initial delay establish focus first:
+
+```bash
+wtype -s 500 -P Escape -s 200 -p Escape
+```
+
+The expected demo lines are `ESCAPE PRESSED` and `ESCAPE RELEASED`; the evdev mapping
+itself is pinned by the portable tests, not by this old input tool.
 
 ### Run JVM tests
 

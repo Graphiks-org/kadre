@@ -36,6 +36,12 @@ public data class WindowAttributes(
      * they are part of the creation attributes rather than setters.
      */
     public val surfaceRequirements: SurfaceRequirements = SurfaceRequirements(),
+    /**
+     * Application identity sent to the window system when it has one, such as Wayland's `app_id`.
+     * Empty leaves the identity unset; the demo opts into its own id instead of the backend
+     * imposing one on every consumer.
+     */
+    public val appId: String = "",
 )
 
 /**

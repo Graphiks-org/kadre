@@ -1,14 +1,15 @@
 # kadre documentation
 
-`kadre` is a Kotlin Multiplatform library for the Graphiks ecosystem.
-This repository is being prepared as a reusable library foundation with a
-published API, contributor guides, and generated reference documentation.
+`kadre` is a Kotlin Multiplatform windowing contract for the Graphiks ecosystem.
+It exposes native surface handles and input events without selecting Vulkan,
+Metal, D3D12, WebGPU or a software renderer for the consumer.
 
 ## Current status
 
-The project is in foundation setup. The goal is to stabilize the module
-layout, documentation, publication metadata, and contributor workflow before
-expanding the runtime surface.
+The project is incubating. The portable contract and deterministic headless
+backend are complemented by real JVM backends for AppKit on macOS and Wayland on
+Linux. Each backend documents its supported envelope; capabilities stay absent
+or conservatively unclaimed until they are enforced, and request failures are typed.
 
 ## Supported targets
 
@@ -23,9 +24,24 @@ Use these commands from the repository root:
 
 ```bash
 ./gradlew :kadre:jvmTest
+./gradlew :kadre-wayland:test
 ./gradlew build
 ./gradlew :docs:embedDokkaIntoMkDocs
 ```
+
+## Wayland preview
+
+`kadre-wayland` creates `xdg_toplevel` windows and publishes
+`NativeSurface.Wayland` after the compositor's first configure. It supports
+`Poll`, `Wait` and `WaitUntil`, seat input, multiple outputs and explicit surface
+loss on disconnect. `WindowAttributes.appId` controls the Wayland `app_id`; its
+empty default leaves the identity unset.
+
+The first version keeps surface scale at 1, does not track display hotplug, and
+does not enforce `visible`, `decorations` or `level`. Logical key identity and
+text need xkbcommon bindings that are not exposed yet. See the CHANGELOG for the
+complete limits and the README for the visible Docker/VNC preview and native
+liveness scenarios.
 
 ## API reference
 

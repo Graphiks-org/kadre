@@ -1,0 +1,28 @@
+public final class org/graphiks/kadre/wayland/WaylandBackendKt {
+	public static final fun waylandBackend (Lorg/graphiks/kadre/Window;)Lorg/graphiks/kadre/wayland/WaylandWindowBackend;
+}
+
+public final class org/graphiks/kadre/wayland/WaylandToolkit : java/lang/AutoCloseable, org/graphiks/kadre/DesktopToolkit {
+	public static final field Companion Lorg/graphiks/kadre/wayland/WaylandToolkit$Companion;
+	public fun close ()V
+	public fun createEventLoop (Lorg/graphiks/kadre/EventLoopConfig;)Lorg/graphiks/kadre/EventLoop;
+	public fun getPlatform ()Lorg/graphiks/kadre/PlatformName;
+	public fun supports (Lorg/graphiks/kadre/Capability;)Z
+}
+
+public final class org/graphiks/kadre/wayland/WaylandToolkit$Companion {
+	public final fun connect ()Lorg/graphiks/kadre/RequestResult;
+}
+
+public final class org/graphiks/kadre/wayland/WaylandWindowBackend {
+	public final fun getClient ()Lorg/graphiks/kffi/wayland/managed/WaylandClient;
+	public final fun getSurface ()Lorg/graphiks/kffi/wayland/managed/WaylandSurface;
+	public final fun getToplevel ()Lorg/graphiks/kffi/wayland/managed/WaylandToplevel;
+	public final fun getXdgSurface ()Lorg/graphiks/kffi/wayland/managed/WaylandXdgSurface;
+}
+
+public final class org/graphiks/kadre/wayland/demo/DemoMainKt {
+	public static final fun main ()V
+	public static synthetic fun main ([Ljava/lang/String;)V
+}
+

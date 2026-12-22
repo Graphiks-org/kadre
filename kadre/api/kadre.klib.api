@@ -42,6 +42,8 @@ final enum class org.graphiks.kadre/Capability : kotlin/Enum<org.graphiks.kadre/
     enum entry EXCLUSIVE_FULLSCREEN // org.graphiks.kadre/Capability.EXCLUSIVE_FULLSCREEN|null[0]
     enum entry EXTERNAL_SURFACE // org.graphiks.kadre/Capability.EXTERNAL_SURFACE|null[0]
     enum entry GAMEPAD // org.graphiks.kadre/Capability.GAMEPAD|null[0]
+    enum entry KEYBOARD // org.graphiks.kadre/Capability.KEYBOARD|null[0]
+    enum entry POINTER // org.graphiks.kadre/Capability.POINTER|null[0]
     enum entry POINTER_LOCK // org.graphiks.kadre/Capability.POINTER_LOCK|null[0]
     enum entry TOUCH // org.graphiks.kadre/Capability.TOUCH|null[0]
     enum entry WINDOW_CHROME // org.graphiks.kadre/Capability.WINDOW_CHROME|null[0]
@@ -213,7 +215,6 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
     enum entry CONTEXT_MENU // org.graphiks.kadre/Scancode.CONTEXT_MENU|null[0]
     enum entry CONTROL_LEFT // org.graphiks.kadre/Scancode.CONTROL_LEFT|null[0]
     enum entry CONTROL_RIGHT // org.graphiks.kadre/Scancode.CONTROL_RIGHT|null[0]
-    enum entry CONVERT // org.graphiks.kadre/Scancode.CONVERT|null[0]
     enum entry D // org.graphiks.kadre/Scancode.D|null[0]
     enum entry DELETE // org.graphiks.kadre/Scancode.DELETE|null[0]
     enum entry DIGIT_0 // org.graphiks.kadre/Scancode.DIGIT_0|null[0]
@@ -281,7 +282,6 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
     enum entry MINUS // org.graphiks.kadre/Scancode.MINUS|null[0]
     enum entry MUHENKAN // org.graphiks.kadre/Scancode.MUHENKAN|null[0]
     enum entry N // org.graphiks.kadre/Scancode.N|null[0]
-    enum entry NON_CONVERT // org.graphiks.kadre/Scancode.NON_CONVERT|null[0]
     enum entry NUMPAD_0 // org.graphiks.kadre/Scancode.NUMPAD_0|null[0]
     enum entry NUMPAD_1 // org.graphiks.kadre/Scancode.NUMPAD_1|null[0]
     enum entry NUMPAD_2 // org.graphiks.kadre/Scancode.NUMPAD_2|null[0]
@@ -336,6 +336,8 @@ final enum class org.graphiks.kadre/Scancode : kotlin/Enum<org.graphiks.kadre/Sc
 
     final fun valueOf(kotlin/String): org.graphiks.kadre/Scancode // org.graphiks.kadre/Scancode.valueOf|valueOf#static(kotlin.String){}[0]
     final fun values(): kotlin/Array<org.graphiks.kadre/Scancode> // org.graphiks.kadre/Scancode.values|values#static(){}[0]
+
+    final object Companion // org.graphiks.kadre/Scancode.Companion|null[0]
 }
 
 final enum class org.graphiks.kadre/TouchPhase : kotlin/Enum<org.graphiks.kadre/TouchPhase> { // org.graphiks.kadre/TouchPhase|null[0]
@@ -885,6 +887,8 @@ sealed interface org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/Physical
         final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalKey.Native.toString|toString(){}[0]
     }
 
+    final object Companion // org.graphiks.kadre/PhysicalKey.Companion|null[0]
+
     final object Unidentified : org.graphiks.kadre/PhysicalKey { // org.graphiks.kadre/PhysicalKey.Unidentified|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalKey.Unidentified.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalKey.Unidentified.hashCode|hashCode(){}[0]
@@ -1419,8 +1423,10 @@ final class org.graphiks.kadre/VideoMode { // org.graphiks.kadre/VideoMode|null[
 }
 
 final class org.graphiks.kadre/WindowAttributes { // org.graphiks.kadre/WindowAttributes|null[0]
-    constructor <init>(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ...) // org.graphiks.kadre/WindowAttributes.<init>|<init>(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements){}[0]
+    constructor <init>(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ..., kotlin/String = ...) // org.graphiks.kadre/WindowAttributes.<init>|<init>(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements;kotlin.String){}[0]
 
+    final val appId // org.graphiks.kadre/WindowAttributes.appId|{}appId[0]
+        final fun <get-appId>(): kotlin/String // org.graphiks.kadre/WindowAttributes.appId.<get-appId>|<get-appId>(){}[0]
     final val decorations // org.graphiks.kadre/WindowAttributes.decorations|{}decorations[0]
         final fun <get-decorations>(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.decorations.<get-decorations>|<get-decorations>(){}[0]
     final val fullscreen // org.graphiks.kadre/WindowAttributes.fullscreen|{}fullscreen[0]
@@ -1441,6 +1447,7 @@ final class org.graphiks.kadre/WindowAttributes { // org.graphiks.kadre/WindowAt
         final fun <get-visible>(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.visible.<get-visible>|<get-visible>(){}[0]
 
     final fun component1(): kotlin/String // org.graphiks.kadre/WindowAttributes.component1|component1(){}[0]
+    final fun component10(): kotlin/String // org.graphiks.kadre/WindowAttributes.component10|component10(){}[0]
     final fun component2(): org.graphiks.kadre/LogicalSize // org.graphiks.kadre/WindowAttributes.component2|component2(){}[0]
     final fun component3(): org.graphiks.kadre/LogicalSize? // org.graphiks.kadre/WindowAttributes.component3|component3(){}[0]
     final fun component4(): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.component4|component4(){}[0]
@@ -1449,7 +1456,7 @@ final class org.graphiks.kadre/WindowAttributes { // org.graphiks.kadre/WindowAt
     final fun component7(): org.graphiks.kadre/WindowLevel // org.graphiks.kadre/WindowAttributes.component7|component7(){}[0]
     final fun component8(): org.graphiks.kadre/FullscreenMode? // org.graphiks.kadre/WindowAttributes.component8|component8(){}[0]
     final fun component9(): org.graphiks.kadre/SurfaceRequirements // org.graphiks.kadre/WindowAttributes.component9|component9(){}[0]
-    final fun copy(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ...): org.graphiks.kadre/WindowAttributes // org.graphiks.kadre/WindowAttributes.copy|copy(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements){}[0]
+    final fun copy(kotlin/String = ..., org.graphiks.kadre/LogicalSize = ..., org.graphiks.kadre/LogicalSize? = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., kotlin/Boolean = ..., org.graphiks.kadre/WindowLevel = ..., org.graphiks.kadre/FullscreenMode? = ..., org.graphiks.kadre/SurfaceRequirements = ..., kotlin/String = ...): org.graphiks.kadre/WindowAttributes // org.graphiks.kadre/WindowAttributes.copy|copy(kotlin.String;org.graphiks.kadre.LogicalSize;org.graphiks.kadre.LogicalSize?;kotlin.Boolean;kotlin.Boolean;kotlin.Boolean;org.graphiks.kadre.WindowLevel;org.graphiks.kadre.FullscreenMode?;org.graphiks.kadre.SurfaceRequirements;kotlin.String){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/WindowAttributes.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // org.graphiks.kadre/WindowAttributes.hashCode|hashCode(){}[0]
     final fun toString(): kotlin/String // org.graphiks.kadre/WindowAttributes.toString|toString(){}[0]

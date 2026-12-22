@@ -69,6 +69,8 @@ public final class org/graphiks/kadre/Capability : java/lang/Enum {
 	public static final field EXCLUSIVE_FULLSCREEN Lorg/graphiks/kadre/Capability;
 	public static final field EXTERNAL_SURFACE Lorg/graphiks/kadre/Capability;
 	public static final field GAMEPAD Lorg/graphiks/kadre/Capability;
+	public static final field KEYBOARD Lorg/graphiks/kadre/Capability;
+	public static final field POINTER Lorg/graphiks/kadre/Capability;
 	public static final field POINTER_LOCK Lorg/graphiks/kadre/Capability;
 	public static final field TOUCH Lorg/graphiks/kadre/Capability;
 	public static final field WINDOW_CHROME Lorg/graphiks/kadre/Capability;
@@ -659,6 +661,10 @@ public final class org/graphiks/kadre/NativeSurface$Xlib : org/graphiks/kadre/Na
 }
 
 public abstract interface class org/graphiks/kadre/PhysicalKey {
+	public static final field Companion Lorg/graphiks/kadre/PhysicalKey$Companion;
+}
+
+public final class org/graphiks/kadre/PhysicalKey$Companion {
 }
 
 public final class org/graphiks/kadre/PhysicalKey$Named : org/graphiks/kadre/PhysicalKey {
@@ -864,7 +870,7 @@ public final class org/graphiks/kadre/Scancode : java/lang/Enum {
 	public static final field CONTEXT_MENU Lorg/graphiks/kadre/Scancode;
 	public static final field CONTROL_LEFT Lorg/graphiks/kadre/Scancode;
 	public static final field CONTROL_RIGHT Lorg/graphiks/kadre/Scancode;
-	public static final field CONVERT Lorg/graphiks/kadre/Scancode;
+	public static final field Companion Lorg/graphiks/kadre/Scancode$Companion;
 	public static final field D Lorg/graphiks/kadre/Scancode;
 	public static final field DELETE Lorg/graphiks/kadre/Scancode;
 	public static final field DIGIT_0 Lorg/graphiks/kadre/Scancode;
@@ -932,7 +938,6 @@ public final class org/graphiks/kadre/Scancode : java/lang/Enum {
 	public static final field MINUS Lorg/graphiks/kadre/Scancode;
 	public static final field MUHENKAN Lorg/graphiks/kadre/Scancode;
 	public static final field N Lorg/graphiks/kadre/Scancode;
-	public static final field NON_CONVERT Lorg/graphiks/kadre/Scancode;
 	public static final field NUMPAD_0 Lorg/graphiks/kadre/Scancode;
 	public static final field NUMPAD_1 Lorg/graphiks/kadre/Scancode;
 	public static final field NUMPAD_2 Lorg/graphiks/kadre/Scancode;
@@ -984,6 +989,9 @@ public final class org/graphiks/kadre/Scancode : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lorg/graphiks/kadre/Scancode;
 	public static fun values ()[Lorg/graphiks/kadre/Scancode;
+}
+
+public final class org/graphiks/kadre/Scancode$Companion {
 }
 
 public abstract interface class org/graphiks/kadre/ScrollDelta {
@@ -1120,9 +1128,10 @@ public abstract interface class org/graphiks/kadre/Window : java/lang/AutoClosea
 
 public final class org/graphiks/kadre/WindowAttributes {
 	public fun <init> ()V
-	public fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;)V
-	public synthetic fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;Ljava/lang/String;)V
+	public synthetic fun <init> (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun component1 ()Ljava/lang/String;
+	public final fun component10 ()Ljava/lang/String;
 	public final fun component2 ()Lorg/graphiks/kadre/LogicalSize;
 	public final fun component3 ()Lorg/graphiks/kadre/LogicalSize;
 	public final fun component4 ()Z
@@ -1131,9 +1140,10 @@ public final class org/graphiks/kadre/WindowAttributes {
 	public final fun component7 ()Lorg/graphiks/kadre/WindowLevel;
 	public final fun component8 ()Lorg/graphiks/kadre/FullscreenMode;
 	public final fun component9 ()Lorg/graphiks/kadre/SurfaceRequirements;
-	public final fun copy (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;)Lorg/graphiks/kadre/WindowAttributes;
-	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowAttributes;Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowAttributes;
+	public final fun copy (Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;Ljava/lang/String;)Lorg/graphiks/kadre/WindowAttributes;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/WindowAttributes;Ljava/lang/String;Lorg/graphiks/kadre/LogicalSize;Lorg/graphiks/kadre/LogicalSize;ZZZLorg/graphiks/kadre/WindowLevel;Lorg/graphiks/kadre/FullscreenMode;Lorg/graphiks/kadre/SurfaceRequirements;Ljava/lang/String;ILjava/lang/Object;)Lorg/graphiks/kadre/WindowAttributes;
 	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAppId ()Ljava/lang/String;
 	public final fun getDecorations ()Z
 	public final fun getFullscreen ()Lorg/graphiks/kadre/FullscreenMode;
 	public final fun getLevel ()Lorg/graphiks/kadre/WindowLevel;
