@@ -3,7 +3,10 @@ package org.graphiks.kadre
 /** A display mode, as reported by [Monitor.videoModes]. */
 public data class VideoMode(
     public val size: PhysicalSize,
-    /** Refresh rate in millihertz, to keep the value exact without floating point. */
+    /**
+     * Refresh rate in millihertz, to keep the value exact without floating point.
+     * A value of `0` means that the platform did not report a refresh rate.
+     */
     public val refreshRateMilliHertz: Int,
 ) {
     public val refreshRateHertz: Double get() = refreshRateMilliHertz / 1000.0

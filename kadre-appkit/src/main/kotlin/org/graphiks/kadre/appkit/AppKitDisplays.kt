@@ -26,6 +26,7 @@ internal data class ScreenReading(
     val name: String?,
     val scale: ScaleFactor,
     val sizePx: PhysicalSize,
+    val displayId: Int? = null,
 )
 
 /**
@@ -45,6 +46,7 @@ internal data class ScreenReading(
  * Reads must happen on the main thread, like every other AppKit call in this backend.
  */
 internal class AppKitDisplays(
+    private val modeSource: AppKitDisplayModeSource = AppKitCoreGraphicsDisplayModeSource,
     private val read: () -> List<ScreenReading> = AppKitScreens::read,
 ) : DisplayTopology {
     private var reading: List<ScreenReading> = emptyList()
@@ -68,7 +70,8 @@ internal class AppKitDisplays(
 
         val previous = cached.associateBy { it.address }
         cached = current.map { sample ->
-            previous[sample.address]?.also { it.update(sample) } ?: AppKitMonitor(sample)
+            previous[sample.address]?.also { it.update(sample) }
+                ?: AppKitMonitor(sample, modeSource)
         }
         reading = current
         return cached
@@ -83,24 +86,30 @@ internal object AppKitScreens {
      * happens inside a pool, and everything that escapes is a Kotlin value rather than a native
      * pointer.
      */
-    fun read(): List<ScreenReading> = autoreleasePool {
-        val array = NSArray(NSScreen.screens())
-        val count = array.count()
-        (0 until count).map { index ->
-            val screen = NSScreen(array.objectAtIndex(index))
-            // A window that is between screens reports 0 while AppKit reconfigures it; the contract
-            // requires a strictly positive factor, and 1 is the honest reading of "unknown".
-            val scale = ScaleFactor(screen.backingScaleFactor().coerceAtLeast(1.0))
-            val frame = screen.frame().size
-            ScreenReading(
-                address = screen.ptr.address(),
-                name = readName(screen),
-                scale = scale,
-                sizePx = PhysicalSize(
-                    (frame.width * scale.value).roundToInt(),
-                    (frame.height * scale.value).roundToInt(),
-                ),
-            )
+    fun read(): List<ScreenReading> {
+        // CGDirectDisplayID is a macOS 26 selector. Calling it on an older system raises an
+        // unrecognized-selector exception, so sample the OS gate once before reading any screen.
+        val displayIdsAvailable = appKitIsMacOs26OrLater()
+        return autoreleasePool {
+            val array = NSArray(NSScreen.screens())
+            val count = array.count()
+            (0 until count).map { index ->
+                val screen = NSScreen(array.objectAtIndex(index))
+                // A window that is between screens reports 0 while AppKit reconfigures it; the contract
+                // requires a strictly positive factor, and 1 is the honest reading of "unknown".
+                val scale = ScaleFactor(screen.backingScaleFactor().coerceAtLeast(1.0))
+                val frame = screen.frame().size
+                ScreenReading(
+                    address = screen.ptr.address(),
+                    name = readName(screen),
+                    scale = scale,
+                    sizePx = PhysicalSize(
+                        (frame.width * scale.value).roundToInt(),
+                        (frame.height * scale.value).roundToInt(),
+                    ),
+                    displayId = if (displayIdsAvailable) screen.CGDirectDisplayID() else null,
+                )
+            }
         }
     }
 
@@ -110,7 +119,10 @@ internal object AppKitScreens {
     }
 }
 
-private class AppKitMonitor(reading: ScreenReading) : Monitor {
+private class AppKitMonitor(
+    reading: ScreenReading,
+    private val modeSource: AppKitDisplayModeSource,
+) : Monitor {
     val address: Long = reading.address
 
     override var name: String? = reading.name
@@ -122,18 +134,34 @@ private class AppKitMonitor(reading: ScreenReading) : Monitor {
     override var sizePx: PhysicalSize = reading.sizePx
         private set
 
+    private var displayId: Int? = reading.displayId
+
     fun update(reading: ScreenReading) {
         name = reading.name
         scale = reading.scale
         sizePx = reading.sizePx
+        displayId = reading.displayId
     }
 
-    override fun videoModes(): List<VideoMode> = emptyList()
+    override fun videoModes(): List<VideoMode> {
+        val id = displayId ?: return emptyList()
+        return try {
+            // Public equality deliberately excludes the native identity and I/O flags.
+            modeSource.allModes(id).map { it.toVideoMode() }.distinct()
+        } catch (_: RuntimeException) {
+            // The display may have been unplugged since the last NSScreen sample.
+            emptyList()
+        }
+    }
 
-    /**
-     * AppKit exposes no refresh rate for a display, and inventing one would make a consumer's frame
-     * pacing look calibrated when it is not. Use `CGDisplayCopyDisplayMode` from CoreGraphics before
-     * reporting a mode.
-     */
-    override fun currentVideoMode(): VideoMode? = null
+    /** Returns null before macOS 26, without a display ID, or when CoreGraphics cannot read the mode. */
+    override fun currentVideoMode(): VideoMode? {
+        val id = displayId ?: return null
+        return try {
+            modeSource.currentMode(id).use { lease -> lease.mode.toVideoMode() }
+        } catch (_: RuntimeException) {
+            // This also covers conversion and owner-close failures; no native pointer escapes.
+            null
+        }
+    }
 }

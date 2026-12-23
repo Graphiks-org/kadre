@@ -65,6 +65,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kadre-appkit` exposes per-window cursor icons and visibility through AppKit
   cursor rects. Shapes without a public native equivalent and cursor positioning
   report `RequestError.Unsupported`.
+- `kadre-appkit` reports read-only monitor video modes from CoreGraphics on
+  macOS 26 and later. Sizes use physical pixels, refresh rates are rounded to
+  millihertz, and `0` means unknown. Older systems and stale display reads
+  return an empty mode list or a null current mode; changing display modes
+  remains unsupported.
 - `kadre-appkit` supports one process-wide pointer lock through a listen-only
   CoreGraphics event tap. Locking requires Input Monitoring permission, reports
   denial as a typed platform failure without prompting, and delivers summed

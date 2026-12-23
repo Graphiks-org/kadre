@@ -17,6 +17,7 @@ import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.PhysicalKey
+import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.Scancode
@@ -26,6 +27,10 @@ import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.objc.CFRelease
+import org.graphiks.kffi.objc.CGDisplayCopyDisplayMode
+import org.graphiks.kffi.objc.CGDisplayModeGetPixelHeight
+import org.graphiks.kffi.objc.CGDisplayModeGetPixelWidth
+import org.graphiks.kffi.objc.CGDisplayModeRelease
 import org.graphiks.kffi.objc.CGError
 import org.graphiks.kffi.objc.CGEventCreate
 import org.graphiks.kffi.objc.CGEventGetLocationTyped
@@ -74,6 +79,7 @@ fun main(args: Array<String>) {
             "wake" -> runWake(log)
             "input" -> runInput(log)
             "fullscreen" -> runFullscreen(log)
+            "display-modes" -> runDisplayModes(log)
         }
     } catch (error: Throwable) {
         log.verify(
@@ -94,6 +100,7 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "wake" to 10L,
     "input" to 30L,
     "fullscreen" to 35L,
+    "display-modes" to 10L,
 )
 
 private class ScenarioLog {
@@ -172,6 +179,120 @@ private fun runActivation(log: ScenarioLog) {
         )
     } finally {
         loop.close()
+    }
+}
+
+private fun runDisplayModes(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(
+            object : Application {
+                override fun onStart(host: ApplicationHost) {
+                    try {
+                        verifyDisplayModes(host, log)
+                    } finally {
+                        host.exit()
+                    }
+                }
+            },
+        )
+    } finally {
+        loop.close()
+    }
+}
+
+private fun verifyDisplayModes(host: ApplicationHost, log: ScenarioLog) {
+    // Deliberately independent from the production availability helper: a shared gate bug must not
+    // make the scenario expect the empty legacy answer on a macOS 26+ host.
+    val version = System.getProperty("os.version").orEmpty()
+    val majorVersion = version.substringBefore('.').toIntOrNull()
+    log.verify(
+        "display modes scenario reads the macOS version",
+        majorVersion != null,
+        "os.version=$version",
+    )
+    if (majorVersion == null) return
+
+    val topology = host.displays()
+    log.verify("display modes have an AppKit topology", topology != null)
+    if (topology == null) return
+    val monitors = topology.monitors()
+    log.verify(
+        "display modes have at least one monitor",
+        monitors.isNotEmpty(),
+        "monitors=${monitors.map { it.name }}",
+    )
+    val primary = topology.primary
+    log.verify("display modes have a primary monitor", primary != null)
+    if (primary == null) return
+
+    if (majorVersion >= 26) {
+        val modes = primary.videoModes()
+        val current = primary.currentVideoMode()
+        val expectedCurrentSize = readPrimaryCurrentPixelSize()
+        val invalidSizes = modes.filter { it.size.width <= 0 || it.size.height <= 0 }
+        log.verify(
+            "display modes are non-empty on macOS 26+",
+            modes.isNotEmpty(),
+            "primary=${primary.name} modeCount=${modes.size}",
+        )
+        log.verify(
+            "display mode sizes are positive physical pixels",
+            modes.isNotEmpty() && invalidSizes.isEmpty(),
+            "invalid=$invalidSizes",
+        )
+        log.verify(
+            "display modes include a current mode on macOS 26+",
+            current != null,
+            "current=$current",
+        )
+        log.verify(
+            "display modes give the current mode a positive physical size",
+            current?.size?.let { it.width > 0 && it.height > 0 } == true,
+            "current=$current",
+        )
+        log.verify(
+            "display modes use CoreGraphics pixel dimensions",
+            current?.size == expectedCurrentSize,
+            "expected=$expectedCurrentSize current=$current monitor=${primary.sizePx}",
+        )
+        log.verify(
+            "display modes contain the current mode",
+            current != null && modes.contains(current),
+            "current=$current modeCount=${modes.size}",
+        )
+    } else {
+        val modes = monitors.map { it.videoModes() }
+        val current = monitors.map { it.currentVideoMode() }
+        log.verify(
+            "display modes are empty before macOS 26",
+            modes.all { it.isEmpty() },
+            "modeCounts=${modes.map { it.size }}",
+        )
+        log.verify(
+            "display modes have no current mode before macOS 26",
+            current.all { it == null },
+            "current=$current",
+        )
+    }
+}
+
+/** Independent native oracle. The caller must establish macOS 26 before reading the display ID. */
+private fun readPrimaryCurrentPixelSize(): PhysicalSize {
+    val displayId = autoreleasePool {
+        val screens = NSArray(NSScreen.screens())
+        check(screens.count() > 0L) { "AppKit reported no primary screen" }
+        NSScreen(screens.objectAtIndex(0L)).CGDirectDisplayID()
+    }
+    val mode = CGDisplayCopyDisplayMode(displayId)
+    check(mode.address() != 0L) { "CGDisplayCopyDisplayMode returned null for display $displayId" }
+    try {
+        return PhysicalSize(
+            Math.toIntExact(CGDisplayModeGetPixelWidth(mode)),
+            Math.toIntExact(CGDisplayModeGetPixelHeight(mode)),
+        )
+    } finally {
+        CGDisplayModeRelease(mode)
     }
 }
 
