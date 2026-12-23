@@ -243,12 +243,62 @@ docker exec -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
   org.graphiks.kadre.wayland.WaylandConformanceDriverKt
 ```
 
+Reconnect to the visible demo on 5900 with TigerVNC:
+
+```bash
+/Applications/TigerVNC.app/Contents/MacOS/vncviewer -SecurityTypes=None -Shared=1 127.0.0.1::5900
+```
+
 `WaylandLivenessDriverKt` takes one scenario name: `topology [count]`, `wake`,
 `redraw`, `close` or `appid [identity]`. Its watchdogs fail instead of hanging when
 a wake or request is swallowed. `disconnect` expects the compositor to be terminated
-externally after `READY disconnect` and verifies `SurfaceEvent.Lost` plus `onExit`.
+externally after `READY disconnect` and verifies `SurfaceEvent.Lost` plus `onExit`;
+it needs that external termination, so it is not run in the shared preview suite.
 The `appid` scenario also needs `SWAYSOCK` in the Java process environment so it can
 read the real sway tree.
+
+`WaylandDecorationDriverKt` checks server-side decorations against a separate test
+container, `kadre-wayland-decoration-test`, published on host port **5901** so the
+visible demo on 5900 stays untouched. The container needs `jq` (the IPC assertions
+parse `swaymsg -t get_tree` through it) alongside `swaymsg` and `grim`. Its three
+scenarios are:
+
+- `ssd <before.png> <after.png>`: with `decorations = true`, sway must show a
+  native title bar, and a drag on that title bar must move the window by exactly
+  (100, 50). The real client content size — tracked from the `SurfaceEvent.Created`
+  and `SurfaceEvent.Resized` sizes the backend delivers, with a buffer attached for
+  each delivered size — must be exactly 800×480 before and after the drag, in
+  addition to the IPC `geometry` checks. The drag is injected through a virtual
+  pointer on a **separate** client connection, with motion extents of **1280×720**
+  (the headless output size) and a start point at the absolute centre of the node's
+  `deco_rect`.
+- `opt-out`: the same mapping recipe with `decorations = false` must keep no title
+  bar and the real content at 800×480.
+- `creation-failure`: a child probe refuses an exclusive-fullscreen creation and
+  the parent reads its `WAYLAND_DEBUG=1` log to prove every proxy is destroyed,
+  decoration first, in wire order.
+
+The preview sway config deliberately imposes no outer-frame `resize set` rule on the
+demo window: the content size comes from `WindowAttributes.size`, and the outer frame
+may be larger because it includes the SSD title bar and borders. Such a rule would
+size the frame including that chrome and shrink the real content through a reducing
+`xdg_toplevel.configure`, which the real-size assertions above exist to catch.
+
+Copy the runtime into the test container, then invoke each scenario through the
+preview helper, which sets `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` and the
+conformance classpath:
+
+```bash
+./gradlew :kadre-wayland:waylandConformanceDist
+docker exec kadre-wayland-decoration-test rm -rf /opt/kadre-conformance
+docker cp kadre-wayland/build/wayland-conformance kadre-wayland-decoration-test:/opt/kadre-conformance
+docker/wayland-preview/run-test-main.sh kadre-wayland-decoration-test \
+  org.graphiks.kadre.wayland.WaylandDecorationDriverKt ssd /tmp/ssd-before.png /tmp/ssd-after.png
+docker/wayland-preview/run-test-main.sh kadre-wayland-decoration-test \
+  org.graphiks.kadre.wayland.WaylandDecorationDriverKt opt-out
+docker/wayland-preview/run-test-main.sh kadre-wayland-decoration-test \
+  org.graphiks.kadre.wayland.WaylandDecorationDriverKt creation-failure
+```
 
 For the demo input smoke, noble's `wtype 0.4` package emits a minimal keymap and
 maps every attempted `a` form to code 1. Use the deterministic Escape stimulus and

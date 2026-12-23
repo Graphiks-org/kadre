@@ -62,8 +62,10 @@ public class WaylandToolkit private constructor(
          */
         private val REQUIRED_GLOBALS: List<String> = listOf("wl_compositor", "wl_shm", "xdg_wm_base")
 
-        // WINDOW_CHROME stays unclaimed until visible, decorations and level are enforced rather
-        // than merely stored. The chrome object remains available for the properties that work.
+        // WINDOW_CHROME and DECORATIONS stay unclaimed: server-side decorations are negotiated at
+        // creation on request, but the runtime decorations toggle is stored rather than applied,
+        // and visible and level are enforced nowhere. The chrome object remains available for the
+        // properties that work.
         private val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
             Capability.DISPLAY_TOPOLOGY,
         )

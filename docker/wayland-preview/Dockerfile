@@ -18,6 +18,7 @@ RUN apt-get -o APT::Sandbox::User=root update \
     && apt-get -o APT::Sandbox::User=root install -y --no-install-recommends \
         ca-certificates \
         grim \
+        jq \
         libwayland-client0 \
         libwayland-cursor0 \
         libwayland-egl1 \

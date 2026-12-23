@@ -75,7 +75,7 @@ private class ConformanceDriver : Application {
         host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
 
         val exclusive = host.createWindow(
-            WindowAttributes(fullscreen = FullscreenMode.Exclusive()),
+            WindowAttributes(fullscreen = FullscreenMode.Exclusive(), decorations = false),
         )
         verify(
             "creation refuses exclusive fullscreen",
@@ -89,6 +89,7 @@ private class ConformanceDriver : Application {
                 title = "kadre wayland conformance",
                 size = LogicalSize(320.0, 240.0),
                 visible = true,
+                decorations = false,
             ),
         )
         window = createdResult.getOrNull()

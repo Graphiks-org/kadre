@@ -20,7 +20,9 @@ import org.graphiks.kadre.WindowChrome
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 import org.graphiks.kadre.WindowLevel
+import org.graphiks.kffi.wayland.managed.WaylandDecorationMode
 import org.graphiks.kffi.wayland.managed.WaylandSurfaceListener
+import org.graphiks.kffi.wayland.managed.WaylandToplevelDecoration
 
 /**
  * One `xdg_toplevel` on the toolkit's connection.
@@ -64,6 +66,14 @@ internal class WaylandWindow(
 
     private var closeRequested: Boolean = false
 
+    /** Negotiated `zxdg_toplevel_decoration_v1`; null when unrequested or the manager is absent. */
+    private var decoration: WaylandToplevelDecoration? = null
+
+    /** Last mode the compositor selected; null until the first decoration configure arrives. */
+    private var observedDecorationMode: WaylandDecorationMode? = null
+
+    private var clientSideWarningPrinted: Boolean = false
+
     var isClosed: Boolean = false
         private set
 
@@ -74,9 +84,6 @@ internal class WaylandWindow(
      * handing out a window that cannot honour its creation attributes.
      */
     internal fun install(): RequestResult<Unit> {
-        val initial = waylandChrome.applyInitialState()
-        if (initial is RequestResult.Failure) return initial
-
         listeners += backend.xdgSurface.addConfigureListener(
             onConfigure = { serial -> onXdgConfigure(serial) },
             onFailure = { failure -> reportListenerFailure("xdg_surface.configure", failure) },
@@ -86,7 +93,25 @@ internal class WaylandWindow(
             onClose = { closeRequested = true },
             onFailure = { failure -> reportListenerFailure("xdg_toplevel.configure", failure) },
         )
-        return RequestResult.Success(Unit)
+        if (attributes.decorations) {
+            // A factory exception propagates to the host, which cleans up the partial creation.
+            val created = backend.client.createToplevelDecoration(backend.toplevel)
+            if (created != null) {
+                decoration = created
+                // No dispatch or roundtrip between the factory and this listener: the compositor's
+                // first mode configure must never arrive before its observer is installed.
+                listeners += created.addConfigureListener(
+                    onConfigure = { mode -> onDecorationConfigure(mode) },
+                    onFailure = { failure ->
+                        reportListenerFailure("zxdg_toplevel_decoration_v1.configure", failure)
+                    },
+                )
+                created.setMode(WaylandDecorationMode.ServerSide)
+            }
+            // Null means the compositor advertises no decoration manager: kffi has already warned
+            // once per client, and creation continues with no decoration object and no mode gate.
+        }
+        return waylandChrome.applyInitialState()
     }
 
     /**
@@ -120,6 +145,11 @@ internal class WaylandWindow(
         surfaceHost.invalidate()
         listeners.forEach { listener -> listener.revoke() }
         listeners.clear()
+        // Wire order is decoration, toplevel, xdg_surface, wl_surface: the decoration role is
+        // destroyed before the toplevel it decorates. The manager belongs to the client.
+        decoration?.close()
+        decoration = null
+        observedDecorationMode = null
         backend.toplevel.close()
         backend.xdgSurface.close()
         backend.surface.close()
@@ -139,6 +169,22 @@ internal class WaylandWindow(
 
     private fun onXdgConfigure(serial: Int) {
         pendingSerial = serial
+        applyPendingConfigure()
+    }
+
+    /**
+     * Record the compositor-selected decoration mode and release the first-configure gate.
+     *
+     * A compositor that answers the SSD request with client-side decorations is reported once;
+     * kadre draws no fallback either way, so the public chrome state is left untouched.
+     */
+    private fun onDecorationConfigure(mode: WaylandDecorationMode) {
+        if (isClosed) return
+        observedDecorationMode = mode
+        if (mode == WaylandDecorationMode.ClientSide && !clientSideWarningPrinted) {
+            clientSideWarningPrinted = true
+            System.err.println("kadre: compositor selected client-side decoration on window ${id.raw}")
+        }
         applyPendingConfigure()
     }
 
@@ -165,6 +211,10 @@ internal class WaylandWindow(
         val serial = pendingSerial
         if (serial == 0) return
         val requested = pendingSize ?: return
+        // A negotiated decoration adds a third half to the handshake: whatever the order the events
+        // arrive in, the first acknowledge waits for the compositor's mode too. The observed mode
+        // is kept, so later configures pass this gate once it has opened.
+        if (decoration != null && observedDecorationMode == null) return
         pendingSerial = 0
         pendingSize = null
 
@@ -250,12 +300,15 @@ internal class WaylandSurfaceHost(initialSize: PhysicalSize) : SurfaceHost {
 /**
  * Window chrome over `xdg_toplevel`.
  *
- * Three of these properties have no Wayland equivalent without `xdg-decoration` or
- * `wlr-layer-shell`, both of which are unbound here: [decorations], [level] and [visible] store what
- * was asked for and cannot enforce it. They are `var`s in the contract, so there is no error channel
- * to report that through — the honest workaround is [WaylandToolkit.supports] not claiming
- * [org.graphiks.kadre.Capability.DECORATIONS] or [org.graphiks.kadre.Capability.WINDOW_CHROME]
- * until every property those capabilities describe is enforced.
+ * Server-side decorations are negotiated at creation through `xdg-decoration` v1 when
+ * [WindowAttributes.decorations] asks for them: the window requests `ServerSide` and records the
+ * mode the compositor selects. The runtime [decorations] toggle remains stored but unapplied, and
+ * [level] and [visible] still have no Wayland equivalent without `wlr-layer-shell`: they store what
+ * was asked for and cannot enforce it. These properties are `var`s in the contract, so there is no
+ * error channel to report that through — the honest workaround is [WaylandToolkit.supports] not
+ * claiming [org.graphiks.kadre.Capability.DECORATIONS] or
+ * [org.graphiks.kadre.Capability.WINDOW_CHROME] until every property those capabilities describe is
+ * enforced.
  *
  * Once the window is closed, requests report `RequestError.Invalid` and property writes are ignored,
  * so no message reaches a destroyed proxy.

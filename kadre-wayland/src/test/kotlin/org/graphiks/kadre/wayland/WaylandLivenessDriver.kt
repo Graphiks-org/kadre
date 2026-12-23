@@ -117,7 +117,7 @@ private fun runAppIdScenario(toolkit: WaylandToolkit, expectedAppId: String) {
         override fun onStart(host: ApplicationHost) {
             applicationHost = host
             host.controlFlow = ControlFlow.Wait
-            when (val result = host.createWindow(WindowAttributes(appId = expectedAppId))) {
+            when (val result = host.createWindow(WindowAttributes(appId = expectedAppId, decorations = false))) {
                 is RequestResult.Failure -> {
                     verify("window creation for appid", false, result.error.message)
                     host.exit()
@@ -167,7 +167,7 @@ private fun runDisconnectScenario(toolkit: WaylandToolkit) {
     val application = object : Application {
         override fun onStart(host: ApplicationHost) {
             host.controlFlow = ControlFlow.Wait
-            when (val result = host.createWindow()) {
+            when (val result = host.createWindow(WindowAttributes(decorations = false))) {
                 is RequestResult.Failure -> {
                     verify("window creation for disconnect", false, result.error.message)
                     host.exit()
@@ -229,7 +229,7 @@ private fun runRequestScenario(toolkit: WaylandToolkit, request: PendingRequest)
         override fun onStart(host: ApplicationHost) {
             applicationHost = host
             host.controlFlow = ControlFlow.Wait
-            when (val result = host.createWindow()) {
+            when (val result = host.createWindow(WindowAttributes(decorations = false))) {
                 is RequestResult.Failure -> {
                     verify("window creation for $request", false, result.error.message)
                     host.exit()
