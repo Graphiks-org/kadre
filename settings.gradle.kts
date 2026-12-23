@@ -33,6 +33,7 @@ include(":kadre")
 include(":kadre-appkit")
 include(":kadre-evdev")
 include(":kadre-wayland")
+include(":kadre-win32")
 include(":docs")
 
 val releaseVersion = providers.gradleProperty("releaseVersion")

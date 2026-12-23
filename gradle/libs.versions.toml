@@ -10,6 +10,7 @@ kffi = "1.0.0-SNAPSHOT"
 # publishes as `org.graphiks.kffi:objc` and `:kffi-wayland` as `org.graphiks.kffi:wayland`.
 kffi-objc = { module = "org.graphiks.kffi:objc", version.ref = "kffi" }
 kffi-wayland = { module = "org.graphiks.kffi:wayland", version.ref = "kffi" }
+kffi-win32 = { module = "org.graphiks.kffi:win32", version.ref = "kffi" }
 kffi-posix = { module = "org.graphiks.kffi:posix", version.ref = "kffi" }
 
 [plugins]

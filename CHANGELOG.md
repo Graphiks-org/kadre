@@ -41,6 +41,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--refresh-dependencies`.
 
 ### Added
+- `org.graphiks.kadre.win32`: the first Win32 runtime increment adds an
+  owner-thread `Win32Toolkit`, a hidden-control-window message pump using
+  `MsgWaitForMultipleObjectsEx`, and `Poll`, `Wait`, `WaitUntil`, cross-thread
+  wake/exit and owner-thread callback delivery. Window creation, displays,
+  input and fullscreen remain explicitly unsupported until their later phases.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.
