@@ -64,7 +64,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bindings go through `java.lang.foreign`.
 - `kadre-appkit` exposes per-window cursor icons and visibility through AppKit
   cursor rects. Shapes without a public native equivalent and cursor positioning
-  report `RequestError.Unsupported`; pointer lock remains unavailable.
+  report `RequestError.Unsupported`.
+- `kadre-appkit` supports one process-wide pointer lock through a listen-only
+  CoreGraphics event tap. Locking requires Input Monitoring permission, reports
+  denial as a typed platform failure without prompting, and delivers summed
+  unaccelerated pointer deltas as `DeviceEvent.RawPointerMotion`. Focus loss and
+  window close release the lock; focus return does not relock automatically. Failures from native
+  focus or tap callbacks are reported on the next event-loop turn, not thrown through AppKit.
+  CoreGraphics supplies the delta values, while the contract does not yet define
+  their physical units or sign convention. Cursor warping remains unsupported.
 - `kadre-appkit` activates an unbundled JVM and delivers keyboard, pointer,
   scroll, focus and close-request input through a real `NSEvent` pump and a
   managed content view. The red window button and Cmd-Q emit `CloseRequested`

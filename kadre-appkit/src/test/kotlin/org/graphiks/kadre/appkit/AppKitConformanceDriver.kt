@@ -66,7 +66,7 @@ fun main() {
     verify("toolkit claims POINTER", toolkit.supports(Capability.POINTER))
     verify("toolkit claims CURSOR_ICON", toolkit.supports(Capability.CURSOR_ICON))
     verify("toolkit refuses CURSOR_POSITION", !toolkit.supports(Capability.CURSOR_POSITION))
-    verify("toolkit refuses POINTER_LOCK", !toolkit.supports(Capability.POINTER_LOCK))
+    verify("toolkit claims POINTER_LOCK", toolkit.supports(Capability.POINTER_LOCK))
     verify("toolkit refuses EXCLUSIVE_FULLSCREEN", !toolkit.supports(Capability.EXCLUSIVE_FULLSCREEN))
 
     val driver = Driver()
@@ -161,6 +161,7 @@ fun main() {
     // The contract: "Closing is idempotent. Using a closed window reports RequestError.Invalid."
     val closedChrome = window?.chrome
     val closedCursor = window?.cursor
+    val closedPointerLock = window?.pointerLock
     val refusals = listOf(
         closedChrome?.setPosition(LogicalPosition(10.0, 10.0)),
         closedChrome?.setMinSize(LogicalSize(100.0, 100.0)),
@@ -169,6 +170,7 @@ fun main() {
         closedCursor?.setIcon(CursorIcon.DEFAULT),
         closedCursor?.setVisible(true),
         closedCursor?.setPosition(PhysicalPosition(10, 10)),
+        closedPointerLock?.setLocked(true),
     )
     verify(
         "every request on a closed window reports Invalid",
