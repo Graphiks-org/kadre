@@ -27,7 +27,7 @@ public interface CursorControl {
     /** Hide or show the cursor without releasing the pointer lock. */
     public fun setVisible(visible: Boolean): RequestResult<Unit>
 
-    /** Warp the cursor. Unsupported on Wayland. */
+    /** Warp the cursor. Unsupported on Wayland and in the current AppKit backend. */
     public fun setPosition(position: PhysicalPosition): RequestResult<Unit>
 }
 
@@ -45,5 +45,7 @@ public enum class CursorIcon {
     RESIZE_HORIZONTAL,
     RESIZE_DIAGONAL_NWSE,
     RESIZE_DIAGONAL_NESW,
+
+    /** No cursor image; use [CursorControl.setVisible] to express visibility instead. */
     NONE,
 }
