@@ -18,7 +18,10 @@ import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.posix.PosixWakeup
 import org.graphiks.kffi.wayland.managed.WaylandClient
 import org.graphiks.kffi.wayland.managed.WaylandSeat
+import org.graphiks.kffi.wayland.managed.WaylandSurface
+import org.graphiks.kffi.wayland.managed.WaylandToplevel
 import org.graphiks.kffi.wayland.managed.WaylandWindowingException
+import org.graphiks.kffi.wayland.managed.WaylandXdgSurface
 
 internal class WaylandHost(
     private val client: WaylandClient,
@@ -52,29 +55,50 @@ internal class WaylandHost(
         if (exitRequested || terminated) {
             return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
         }
-        return try {
-            val surface = client.createSurface()
-            val xdgSurface = client.createXdgSurface(surface)
-            val toplevel = client.createToplevel(xdgSurface)
-            val window = WaylandWindow(
+        var surface: WaylandSurface? = null
+        var xdgSurface: WaylandXdgSurface? = null
+        var toplevel: WaylandToplevel? = null
+        var window: WaylandWindow? = null
+        try {
+            val newSurface = client.createSurface()
+            surface = newSurface
+            val newXdgSurface = client.createXdgSurface(newSurface)
+            xdgSurface = newXdgSurface
+            val newToplevel = client.createToplevel(newXdgSurface)
+            toplevel = newToplevel
+            val newWindow = WaylandWindow(
                 id = WindowId(nextWindowId++),
-                backend = WaylandWindowBackend(client, surface, xdgSurface, toplevel),
+                backend = WaylandWindowBackend(client, newSurface, newXdgSurface, newToplevel),
                 attributes = attributes,
                 deliver = ::enqueue,
                 wakeUp = { wakeup.signal() },
             )
-            val installed = window.install()
+            window = newWindow
+            val installed = newWindow.install()
             if (installed is RequestResult.Failure) {
-                window.close()
+                newWindow.close()
                 return RequestResult.Failure(installed.error)
             }
-            windows.add(window)
-            window.requestFirstConfigure()
-            RequestResult.Success(window)
-        } catch (failure: WaylandWindowingException) {
-            RequestResult.Failure(
-                RequestError.Platform(0L, failure.message ?: "the compositor refused to create a toplevel"),
-            )
+            // The commit precedes the registration: an exception here must not leave a closed
+            // window in the list.
+            newWindow.requestFirstConfigure()
+            windows.add(newWindow)
+            return RequestResult.Success(newWindow)
+        } catch (failure: Exception) {
+            val created = window
+            if (created != null) {
+                created.close()
+            } else {
+                toplevel?.close()
+                xdgSurface?.close()
+                surface?.close()
+            }
+            if (failure is WaylandWindowingException) {
+                return RequestResult.Failure(
+                    RequestError.Platform(0L, failure.message ?: "the compositor refused to create a toplevel"),
+                )
+            }
+            throw failure
         }
     }
 
