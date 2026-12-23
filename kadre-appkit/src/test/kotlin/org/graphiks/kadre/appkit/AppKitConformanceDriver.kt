@@ -24,12 +24,14 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.CursorIcon
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PlatformName
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
@@ -62,6 +64,9 @@ fun main() {
     verify("toolkit claims WINDOW_CHROME", toolkit.supports(Capability.WINDOW_CHROME))
     verify("toolkit claims KEYBOARD", toolkit.supports(Capability.KEYBOARD))
     verify("toolkit claims POINTER", toolkit.supports(Capability.POINTER))
+    verify("toolkit claims CURSOR_ICON", toolkit.supports(Capability.CURSOR_ICON))
+    verify("toolkit refuses CURSOR_POSITION", !toolkit.supports(Capability.CURSOR_POSITION))
+    verify("toolkit refuses POINTER_LOCK", !toolkit.supports(Capability.POINTER_LOCK))
     verify("toolkit refuses EXCLUSIVE_FULLSCREEN", !toolkit.supports(Capability.EXCLUSIVE_FULLSCREEN))
 
     val driver = Driver()
@@ -155,11 +160,15 @@ fun main() {
 
     // The contract: "Closing is idempotent. Using a closed window reports RequestError.Invalid."
     val closedChrome = window?.chrome
+    val closedCursor = window?.cursor
     val refusals = listOf(
         closedChrome?.setPosition(LogicalPosition(10.0, 10.0)),
         closedChrome?.setMinSize(LogicalSize(100.0, 100.0)),
         closedChrome?.setMaxSize(null),
         closedChrome?.setFullscreen(null),
+        closedCursor?.setIcon(CursorIcon.DEFAULT),
+        closedCursor?.setVisible(true),
+        closedCursor?.setPosition(PhysicalPosition(10, 10)),
     )
     verify(
         "every request on a closed window reports Invalid",

@@ -18,14 +18,17 @@ import org.graphiks.kffi.objc.managed.ObjCMethodSignatures
  *
  * These overrides intentionally do not call super: raw responder strings are not composed text, and
  * WindowEvent.Text/IME support is a separate chantier. Key equivalents not handled here still follow
- * AppKit's normal responder and application-delegate paths.
+ * AppKit's normal responder and application-delegate paths. `resetCursorRects` installs the
+ * per-window cursor shape and visibility instead of relying on a one-shot global cursor change.
  */
 internal class AppKitInputView(
     private val nativeWindow: NSWindow,
     private val input: AppKitWindowInput,
+    private val cursor: AppKitCursor,
 ) : AutoCloseable {
     private val instance = inputViewClass.createInstance {
         onBoolean("acceptsFirstResponder", fallback = true) { true }
+        onVoid("resetCursorRects") { cursor.resetCursorRects() }
         EVENT_SELECTORS.forEach { selector ->
             onVoidObject(selector) { event ->
                 input.onEvent(
@@ -66,6 +69,7 @@ private val EVENT_SELECTORS = listOf(
 private val inputViewClass: ObjCManagedClass by lazy {
     val methods = buildMap<String, ObjCMethodSignature<*>> {
         put("acceptsFirstResponder", ObjCMethodSignatures.Boolean)
+        put("resetCursorRects", ObjCMethodSignatures.Void)
         EVENT_SELECTORS.forEach { selector -> put(selector, ObjCMethodSignatures.VoidObject) }
     }
     ObjCManagedClass.registerOnce(superclassName = "NSView", methods = methods)

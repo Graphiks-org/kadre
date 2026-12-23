@@ -52,6 +52,7 @@ internal class AppKitWindow(
     private val layer: MemorySegment,
     private val input: AppKitWindowInput,
     private val inputView: AppKitInputView,
+    private val cursorControl: AppKitCursor,
     private val windowDelegate: AppKitWindowDelegate,
     private val pointerTracking: ObjCPointerTracking,
     private val surfaceHost: AppKitSurfaceHost,
@@ -59,9 +60,9 @@ internal class AppKitWindow(
 ) : Window {
     override val surface: SurfaceHost get() = surfaceHost
 
-    // This version implements neither, and a null property is the contract's way of saying so.
+    // Pointer locking remains unavailable; cursor control is installed per content view.
     override val pointerLock: PointerLock? = null
-    override val cursor: CursorControl? = null
+    override val cursor: CursorControl? = cursorControl
 
     private var redrawRequested: Boolean = false
 
@@ -130,6 +131,7 @@ internal class AppKitWindow(
         redrawRequested = false
         input.close()
         chrome.markClosed()
+        cursorControl.markClosed()
         surfaceHost.invalidate()
         autoreleasePool {
             var failure: Throwable? = null
@@ -152,6 +154,8 @@ internal class AppKitWindow(
             cleanup { inputView.close() }
             // Balances the retain taken by `allocate` at creation, since `releasedWhenClosed` is off.
             cleanup { ObjCRuntime.release(native.ptr) }
+            // The cursor owners are per window and are no longer needed after the view dies.
+            cleanup { cursorControl.close() }
             failure?.let { throw it }
         }
     }
@@ -206,6 +210,7 @@ internal class AppKitWindow(
                 var nativeRef: NSWindow? = null
                 var input: AppKitWindowInput? = null
                 var inputView: AppKitInputView? = null
+                var cursorControl: AppKitCursor? = null
                 var windowDelegate: AppKitWindowDelegate? = null
                 var pointerTracking: ObjCPointerTracking? = null
                 var createdWindow: AppKitWindow? = null
@@ -228,12 +233,14 @@ internal class AppKitWindow(
 
                     val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
                     val newInput = AppKitWindowInput().also { input = it }
-                    val managedInput = AppKitInputView(nativeWindow, newInput).also { inputView = it }
+                    val cursor = AppKitCursor().also { cursorControl = it }
+                    val managedInput = AppKitInputView(nativeWindow, newInput, cursor).also { inputView = it }
                     val contentView = managedInput.view
                     val frame = NSView(nativeWindow.contentView()).frame()
                     nativeWindow.setContentView(contentView.ptr)
                     contentView.setFrame(frame)
                     nativeWindow.setInitialFirstResponder(contentView.ptr)
+                    cursor.attachView(AppKitNativeCursorView(nativeWindow, contentView))
 
                     val initialSizePx = attributes.size.toPhysical(scale)
                     val layer = AppKitLayers.install(contentView, scale.value, initialSizePx)
@@ -265,6 +272,7 @@ internal class AppKitWindow(
                         layer = layer,
                         input = newInput,
                         inputView = managedInput,
+                        cursorControl = cursor,
                         windowDelegate = delegate,
                         pointerTracking = tracking,
                         surfaceHost = surface,
@@ -290,6 +298,7 @@ internal class AppKitWindow(
                     if (created != null) {
                         cleanup(error) { created.close() }
                     } else {
+                        cursorControl?.markClosed()
                         cleanup(error) { pointerTracking?.close() }
                         cleanup(error) { windowDelegate?.close() }
                         cleanup(error) { inputView?.close() }
@@ -298,6 +307,7 @@ internal class AppKitWindow(
                         if (nativeWindow != null && closeCannotSpendAlloc) {
                             cleanup(error) { nativeWindow.close() }
                         }
+                        cleanup(error) { cursorControl?.close() }
                         cleanup(error) { ObjCRuntime.release(initialized) }
                     }
                     return RequestResult.Failure(

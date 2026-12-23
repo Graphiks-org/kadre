@@ -62,6 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `-XstartOnFirstThread`, because AppKit gates window creation on the process
   main thread, and with `--enable-native-access=ALL-UNNAMED`, because the
   bindings go through `java.lang.foreign`.
+- `kadre-appkit` exposes per-window cursor icons and visibility through AppKit
+  cursor rects. Shapes without a public native equivalent and cursor positioning
+  report `RequestError.Unsupported`; pointer lock remains unavailable.
 - `kadre-appkit` activates an unbundled JVM and delivers keyboard, pointer,
   scroll, focus and close-request input through a real `NSEvent` pump and a
   managed content view. The red window button and Cmd-Q emit `CloseRequested`

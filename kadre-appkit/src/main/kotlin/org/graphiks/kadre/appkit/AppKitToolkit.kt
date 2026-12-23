@@ -40,8 +40,9 @@ import org.graphiks.kadre.WindowId
  * are not exposed as `WindowEvent.Text`.
  *
  * Capabilities are reported from what is implemented, never from what the platform could do:
- * pointer locking, cursor control and adopted host views are absent from this version, so their
- * properties are `null` and [supports] answers `false`.
+ * cursor icons and visibility are installed through each content view's cursor rects. Pointer
+ * locking, cursor positioning and adopted host views remain absent, so their properties are `null`
+ * or their requests report `Unsupported`.
  */
 public class AppKitToolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.MACOS
@@ -58,6 +59,7 @@ public class AppKitToolkit : DesktopToolkit {
             Capability.DISPLAY_TOPOLOGY,
             Capability.KEYBOARD,
             Capability.POINTER,
+            Capability.CURSOR_ICON,
         )
     }
 }
