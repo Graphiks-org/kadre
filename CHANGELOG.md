@@ -73,6 +73,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all three `ControlFlow` modes with a single `poll(2)`. Consumers must pass
   `--enable-native-access=ALL-UNNAMED`, because the bindings go through
   `java.lang.foreign`.
+- `kadre-wayland` negotiates xdg-decoration v1 server-side decorations at
+  creation when `decorations = true`: it requests SSD mode, waits for the
+  compositor's initial decoration mode before exposing the surface, and
+  destroys each decoration proxy before its toplevel.
 - `WindowAttributes.appId` lets each consumer choose the identity sent as
   Wayland's `app_id`. The empty default leaves it unset; the software demo opts
   into `org.graphiks.kadre.demo` instead of the backend imposing that identity
@@ -91,17 +95,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   injects name the keys of that keymap and not the evdev ones. Auto-repeat is
   owned by the compositor and forwarded with `repeat = true`; the backend neither
   disables it nor synthesizes additional presses.
-- Known limitation of that backend: `visible`, `decorations` and `level` store
-  the requested value without enforcing it yet, so `WINDOW_CHROME` is not
-  claimed until those properties work.
+- Known limitation of that backend: `visible`, runtime changes to `decorations`, and `level` still store the requested value without enforcing it. Wayland decoration is a creation-time SSD request; `WINDOW_CHROME` remains unclaimed.
 - Known limitation of that backend: size, min-size and max-size requests are
   asynchronous. The kffi setters have no error channel, so the compositor's
   answer arrives through a later `configure`, not through the creation result.
-- Known limitation of that backend: kffi's managed closers currently destroy
-  client proxies without sending protocol destructor requests, so server-side
-  objects are reclaimed at display disconnect. Three resize/reallocation cycles
-  passed in the preview, but automated resize coverage and the destructor-request
-  lifecycle remain follow-ups.
 - Known limitation of that backend: surface scale remains fixed at `1` and
   outputs are bound only when the toolkit connects. Scaled outputs and display
   hotplug are outside this first version's supported envelope.
