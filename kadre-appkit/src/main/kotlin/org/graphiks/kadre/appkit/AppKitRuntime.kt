@@ -6,6 +6,7 @@ import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.lang.foreign.SymbolLookup
 import org.graphiks.kffi.objc.CAMetalLayer
+import org.graphiks.kffi.objc.CGSize
 import org.graphiks.kffi.objc.NSDate_dateWithTimeIntervalSinceNow
 import org.graphiks.kffi.objc.NSDefaultRunLoopMode
 import org.graphiks.kffi.objc.NSRunLoop
@@ -15,6 +16,20 @@ import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.managed.allocate
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kffi.objc.runMode_beforeDate
+import org.graphiks.kadre.PhysicalSize
+
+/** Balances one owned layer retain on every exit from [block]. */
+internal fun withLayerRelease(
+    layer: MemorySegment,
+    release: (MemorySegment) -> Unit,
+    block: () -> MemorySegment,
+): MemorySegment {
+    try {
+        return block()
+    } finally {
+        release(layer)
+    }
+}
 
 /**
  * The AppKit facts this backend has to respect, in one place.
@@ -45,7 +60,7 @@ internal object AppKitRuntime {
  * framework has been loaded, which is why it is opened explicitly first.
  */
 internal object AppKitLayers {
-    fun install(contentView: NSView, scaleFactor: Double): MemorySegment {
+    fun install(contentView: NSView, scaleFactor: Double, sizePx: PhysicalSize): MemorySegment {
         try {
             SymbolLookup.libraryLookup(
                 "/System/Library/Frameworks/QuartzCore.framework/QuartzCore",
@@ -58,12 +73,19 @@ internal object AppKitLayers {
         val layer = CAMetalLayer(ObjCRuntime.allocate("CAMetalLayer")).init()
         check(layer != MemorySegment.NULL) { "CAMetalLayer could not be allocated" }
 
-        contentView.setWantsLayer(true)
-        contentView.setLayer(layer)
-        CAMetalLayer(layer).setContentsScale(scaleFactor)
-        // `setLayer` retains the layer, so the +1 taken by `alloc` is given back here: the content
-        // view owns it for as long as the window lives.
-        ObjCRuntime.release(layer)
-        return layer
+        return withLayerRelease(layer, { ObjCRuntime.release(it) }) {
+            contentView.setWantsLayer(true)
+            contentView.setLayer(layer)
+            CAMetalLayer(layer).setContentsScale(scaleFactor)
+            syncDrawableSize(layer, sizePx)
+            // `setLayer` retains independently; the helper balances only the +1 taken by `alloc`.
+            layer
+        }
+    }
+
+    fun syncDrawableSize(layer: MemorySegment, sizePx: PhysicalSize) {
+        CAMetalLayer(layer).setDrawableSize(
+            CGSize(sizePx.width.toDouble(), sizePx.height.toDouble()),
+        )
     }
 }

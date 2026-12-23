@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Surface lifecycle documentation now distinguishes drawable geometry changes
+  from native handle replacement. AppKit keeps the same `CAMetalLayer` across
+  fullscreen and monitor changes, and GPU device loss belongs to the rendering
+  API unless the window backend can observe it.
 - Kotlin 2.4.0 -> 2.5.0, and Native targets now publish as a single Kotlin
   archive (`.kar`) attached to the root publication instead of one directory
   of files per target.
@@ -117,6 +121,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` closes every window still owned by the host when
+  `runBlocking` returns, including exceptional exits. `onExit` runs exactly
+  once before that cleanup, creation after exit reports `RequestError.Invalid`,
+  and closed windows are purged from the host.
+- `kadre-appkit` maps `LogicalPosition` in the global primary-display point
+  space using `CGMainDisplayID`, instead of assuming the first `NSScreen` is
+  the main display. Non-finite positions and degenerate display heights are
+  refused, and `setPosition` now documents that it moves the outer frame.
 - `kadre-appkit` samples the physical keycode for `flagsChanged` instead of
   toggling local modifier state. A modifier released after a focus change can
   no longer be reported as a new press, and focus loss releases the keys the
@@ -132,9 +144,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kadre-appkit` no longer leaks autoreleased `NSArray`/`NSString` objects from
   the display topology and from the primary-screen lookup, which ran outside an
   autorelease pool on a process that never calls `-[NSApplication run]`.
-- `kadre-appkit` propagates a scale change to the layer. `CAMetalLayer`
-  computes its drawable size from `bounds x contentsScale`, so a window moved to
-  a display with another factor kept producing drawables of the wrong size.
+- `kadre-appkit` propagates scale changes and explicitly synchronizes
+  `CAMetalLayer.drawableSize` at creation and on every geometry change.
+  Previously it relied on the `bounds x contentsScale` derivation, which left
+  the initial drawable size wrong and preserved a stale size across resizes.
+  The layer's `alloc` retain is also released on every installation exit.
 - `chrome.title` reports the title a window was created with, and writing the
   same title twice no longer allocates a second `NSString`.
 - Default snapshot publication version when no workflow version is provided.

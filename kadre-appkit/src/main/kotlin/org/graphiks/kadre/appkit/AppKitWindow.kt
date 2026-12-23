@@ -8,10 +8,8 @@ import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGRect
 import org.graphiks.kffi.objc.CGSize
-import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSBackingStoreType
 import org.graphiks.kffi.objc.NSPoint
-import org.graphiks.kffi.objc.NSScreen
 import org.graphiks.kffi.objc.NSSize
 import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
@@ -103,9 +101,10 @@ internal class AppKitWindow(
         )
         val geometryEvents = windowGeometryEvents(surfaceHost.sizePx, surfaceHost.scale, sizePx, scale)
         if (geometryEvents.isNotEmpty()) {
-            // `drawableSize` is `bounds x contentsScale`, so a layer that keeps the scale of the screen
-            // it was created on hands back drawables of the wrong size after a move between displays.
             if (scale != surfaceHost.scale) CAMetalLayer(layer).setContentsScale(scale.value)
+            // A consumer may have written drawableSize itself; every geometry change restores the
+            // size that SurfaceHost reports to the swapchain owner.
+            AppKitLayers.syncDrawableSize(layer, sizePx)
             surfaceHost.update(sizePx, scale)
         }
         return inputEvents + geometryEvents
@@ -236,7 +235,8 @@ internal class AppKitWindow(
                     contentView.setFrame(frame)
                     nativeWindow.setInitialFirstResponder(contentView.ptr)
 
-                    val layer = AppKitLayers.install(contentView, scale.value)
+                    val initialSizePx = attributes.size.toPhysical(scale)
+                    val layer = AppKitLayers.install(contentView, scale.value, initialSizePx)
                     val delegate = AppKitWindowDelegate(
                         nativeWindow,
                         onClose = newInput::requestClose,
@@ -255,7 +255,7 @@ internal class AppKitWindow(
                     )
                     val surface = AppKitSurfaceHost(
                         layer = NativeAddress(layer.address()),
-                        sizePx = attributes.size.toPhysical(scale),
+                        sizePx = initialSizePx,
                         scale = scale,
                     )
                     val created = AppKitWindow(
@@ -518,8 +518,11 @@ internal class AppKitChrome(
 
     override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
         if (closed) return closedWindow()
-        // AppKit places windows in a bottom-left origin space; the contract speaks top-left.
-        native.setFrameTopLeftPoint(NSPoint(position.x, primaryScreenHeight() - position.y))
+        val point = appKitTopLeft(position, readMainDisplayHeight())
+            ?: return RequestResult.Failure(
+                RequestError.Invalid("position must be finite and the main display height must be positive"),
+            )
+        native.setFrameTopLeftPoint(NSPoint(point.x, point.y))
         return RequestResult.Success(Unit)
     }
 
@@ -569,11 +572,6 @@ internal class AppKitChrome(
         }
         native.setStyleMask(styleMaskFor(decorated, resizeable))
         native.setCollectionBehavior(collectionBehaviorFor(native.collectionBehavior(), resizeable))
-    }
-
-    private fun primaryScreenHeight(): Double = autoreleasePool {
-        val screens = NSArray(NSScreen.screens())
-        if (screens.count() == 0L) 0.0 else NSScreen(screens.objectAtIndex(0L)).frame().size.height
     }
 
     private fun nativeLevelOf(level: WindowLevel): Long = when (level) {
