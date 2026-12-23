@@ -64,7 +64,7 @@ public interface WindowChrome {
 
     public var level: WindowLevel
 
-    /** Move the window. [RequestError.Unsupported] on Wayland. */
+    /** Move the window's outer frame. [RequestError.Unsupported] on Wayland. */
     public fun setPosition(position: LogicalPosition): RequestResult<Unit>
 
     public fun setMinSize(size: LogicalSize?): RequestResult<Unit>

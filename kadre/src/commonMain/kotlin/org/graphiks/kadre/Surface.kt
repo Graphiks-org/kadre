@@ -23,8 +23,9 @@ public data class SurfaceRequirements(
  * Metal, MoltenVK and Dawn expect. The same handle serves every graphics API on that platform, which
  * is the whole point of this type.
  *
- * Handles are borrowed from the window and must not outlive it. They are re-created on some events
- * ([SurfaceEvent.Resized], [SurfaceEvent.Lost]) and must never be cached across one.
+ * Handles are borrowed from the window and must not outlive it. Re-read [SurfaceHost.current] and
+ * the geometry after every event: [SurfaceEvent.Resized] can change the drawable geometry without
+ * replacing the handle, while [SurfaceEvent.Lost] invalidates it until a new [SurfaceEvent.Created].
  */
 public sealed interface NativeSurface {
     /** Wayland: `wl_display*` and `wl_surface*`. */
@@ -92,8 +93,9 @@ public sealed interface ExternalSurface {
  * The surface a window currently exposes, and the units around it.
  *
  * Read [current] on every frame. It is `null` between [SurfaceEvent.Lost] and the next
- * [SurfaceEvent.Created], which happens on suspend/resume, on host view detachment, and after a
- * device loss.
+ * [SurfaceEvent.Created] when the backend reports that the native handle disappeared and was later
+ * recreated. A rendering API that owns the GPU device reports its own device loss; a window backend
+ * only reports the losses it can observe.
  */
 public interface SurfaceHost {
     public val current: NativeSurface?
@@ -114,9 +116,11 @@ public interface SurfaceHost {
 /**
  * Lifecycle of the native surface behind a window.
  *
- * Delivered as [WindowEvent.Surface] and present on every platform, including desktop: a fullscreen
- * transition, a monitor change or a GPU device loss recreate the surface there too. A consumer that
- * assumes a surface is created once will fail on all three.
+ * Delivered as [WindowEvent.Surface]. [Created] reports a newly available handle, [Resized] reports
+ * new drawable geometry, and [Lost] invalidates the current handle. A fullscreen transition or a
+ * monitor change emits these events only when the native handle actually changes: AppKit, for
+ * example, keeps the same `CAMetalLayer`. GPU device loss is reported here only when the backend can
+ * observe it.
  */
 public sealed interface SurfaceEvent {
     public data class Created(

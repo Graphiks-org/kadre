@@ -9,6 +9,7 @@ import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.CFArrayGetCount
 import org.graphiks.kffi.objc.CFArrayGetValueAtIndex
 import org.graphiks.kffi.objc.CFRelease
+import org.graphiks.kffi.objc.CGSize
 import org.graphiks.kffi.objc.CGWindowListCreate
 import org.graphiks.kffi.objc.CGWindowListOption
 import org.graphiks.kffi.objc.NSApplication
@@ -97,22 +98,20 @@ fun main() {
         "${created?.sizePx} at scale ${created?.scale?.value}",
     )
     verify("scale is strictly positive", (created?.scale?.value ?: 0.0) > 0.0, "${created?.scale?.value}")
-
-    val layerScale = (createdSurface as? NativeSurface.MetalLayer)?.layer?.raw
-        ?.takeIf { it != 0L }
-        ?.let { CAMetalLayer(MemorySegment.ofAddress(it)).contentsScale() }
     verify(
-        "the layer contents scale matches the window scale",
-        layerScale != null && layerScale == created.scale.value,
-        "layer=$layerScale window=${created?.scale?.value}",
+        "the layer contents scale matches the surface scale",
+        driver.layerScaleMatchesSurface,
+        "layer=${driver.layerScale} surface=${driver.surfaceScale}",
     )
-
-    val currentLayer = window?.surface?.current
     verify(
         "the layer handle is stable across the resize",
-        currentLayer is NativeSurface.MetalLayer && createdSurface is NativeSurface.MetalLayer &&
-            currentLayer.layer.raw == createdSurface.layer.raw,
-        "${currentLayer?.let { it::class.simpleName }}",
+        driver.layerStableAcrossResize,
+        "recorded while the native window was alive",
+    )
+    verify(
+        "the initial drawable size matches the surface",
+        driver.initialDrawableSizeMatchesSurface,
+        "measured before the sentinel write",
     )
 
     val resized = driver.resized
@@ -122,30 +121,16 @@ fun main() {
         resized != null && resized.sizePx == LogicalSize(1024.0, 640.0).toPhysical(resized.scale),
         "${resized?.sizePx} at scale ${resized?.scale?.value}",
     )
-    verify("the surface host agrees with the last resize event", window?.surface?.sizePx == resized?.sizePx, "${window?.surface?.sizePx}")
-
-    // AppKit is asked directly, because the Kotlin side can be self-consistent while the window is
-    // not: the mask is what edge dragging and the green button read.
-    val nativeWindow = NSWindow(
-        NSArray(NSApplication(NSApplication.sharedApplication()).windows()).objectAtIndex(0L),
-    )
-    val chrome = window?.chrome
-    chrome?.decorations = false
-    chrome?.resizable = true
     verify(
-        "a borderless window keeps the resize bit",
-        nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable) &&
-            !nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled),
-        nativeWindow.styleMask().toString(),
+        "the surface host agrees with the last resize event",
+        window?.surface?.sizePx == resized?.sizePx,
+        "${window?.surface?.sizePx}",
     )
-    chrome?.decorations = true
     verify(
-        "turning decorations back on keeps resizing enabled",
-        chrome?.resizable == true &&
-            nativeWindow.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable),
-        nativeWindow.styleMask().toString(),
+        "the resize replaces a stale drawable size",
+        driver.drawableSizeMatchesSurface,
+        "drawable=${driver.drawableWidth}x${driver.drawableHeight} surface=${window?.surface?.sizePx}",
     )
-
     verify("onExit ran", driver.exitRan)
 
     val primary = driver.displays?.primary
@@ -163,26 +148,12 @@ fun main() {
         primary?.name ?: "null",
     )
 
-    // Exercises the ownership decision in close(): the +1 taken by alloc is balanced there, and
-    // `releasedWhenClosed` is off so AppKit does not spend it first. A wrong balance aborts the
-    // process right here instead of failing an assertion.
-    val windowsBeforeClose = NSArray(NSApplication(NSApplication.sharedApplication()).windows()).count()
+    // runBlocking has already closed the window. Two more close calls must remain harmless.
     window?.close()
     window?.close()
     AppKitRuntime.turnRunLoop()
-    val windowsAfterClose = NSArray(NSApplication(NSApplication.sharedApplication()).windows()).count()
-    // A wrong retain/release balance aborts the process here rather than failing an assertion, so
-    // reaching this line is the check. The window staying in AppKit's list is expected and proves
-    // nothing either way: NSApp holds its own reference, which is AppKit's business, not ours.
-    verify(
-        "AppKit lists exactly one window before the close",
-        windowsBeforeClose == 1L,
-        "listed before=$windowsBeforeClose, after close=$windowsAfterClose",
-    )
 
     // The contract: "Closing is idempotent. Using a closed window reports RequestError.Invalid."
-    // close() gives the window's retain back, so a request that reached AppKit would be a
-    // use-after-free rather than a wrong answer: every one of them has to be refused first.
     val closedChrome = window?.chrome
     val refusals = listOf(
         closedChrome?.setPosition(LogicalPosition(10.0, 10.0)),
@@ -211,40 +182,6 @@ fun main() {
         "${window?.surface?.current}",
     )
 
-    // `toggleFullScreen:` animates and refuses a window that cannot be resized, so the backend
-    // answers from the intent it tracks rather than from a style mask that lags by an animation.
-    val exclusive = driver.host?.createWindow(WindowAttributes(fullscreen = FullscreenMode.Exclusive()))
-    verify(
-        "creating a window with exclusive fullscreen reports Unsupported",
-        exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported,
-        exclusive?.toString() ?: "null",
-    )
-
-    val fixedSize = driver.host
-        ?.createWindow(
-            WindowAttributes(
-                title = "kadre fixed-size conformance",
-                size = LogicalSize(400.0, 300.0),
-                resizable = false,
-                decorations = false,
-            ),
-        )
-        ?.getOrNull()
-    verify("a fixed-size window is created", fixedSize != null)
-    val refusedFullscreen = fixedSize?.chrome?.setFullscreen(FullscreenMode.Borderless)
-    verify(
-        "a fixed-size window refuses borderless fullscreen",
-        refusedFullscreen is RequestResult.Failure && refusedFullscreen.error is RequestError.Invalid,
-        refusedFullscreen?.toString() ?: "null",
-    )
-    val leavingFullscreen = fixedSize?.chrome?.setFullscreen(null)
-    verify(
-        "leaving fullscreen when not fullscreen is a no-op success",
-        leavingFullscreen is RequestResult.Success,
-        leavingFullscreen?.toString() ?: "null",
-    )
-    fixedSize?.close()
-
     println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
     exitProcess(if (failures == 0) 0 else 1)
 }
@@ -265,17 +202,70 @@ private class Driver : Application {
     var displays: DisplayTopology? = null
         private set
 
-    var host: ApplicationHost? = null
+    var layerScale: Double? = null
         private set
 
+    var surfaceScale: Double? = null
+        private set
+
+    var layerScaleMatchesSurface: Boolean = false
+        private set
+
+    var layerStableAcrossResize: Boolean = false
+        private set
+
+    var initialDrawableSizeMatchesSurface: Boolean = false
+        private set
+
+    var drawableSizeMatchesSurface: Boolean = false
+        private set
+
+    var drawableWidth: Double? = null
+        private set
+
+    var drawableHeight: Double? = null
+        private set
+
+    private var metalLayer: CAMetalLayer? = null
     private var frames: Int = 0
     private var nativeWindow: NSWindow? = null
     private var boundsBeforeResize: WindowOuterBoundsSnapshot? = null
+    private var finishRequested: Boolean = false
 
     override fun onStart(host: ApplicationHost) {
-        this.host = host
         displays = host.displays()
         host.controlFlow = ControlFlow.Poll
+
+        val exclusive = host.createWindow(WindowAttributes(fullscreen = FullscreenMode.Exclusive()))
+        verify(
+            "creating a window with exclusive fullscreen reports Unsupported",
+            exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported,
+            exclusive.toString(),
+        )
+
+        val fixedSize = host.createWindow(
+            WindowAttributes(
+                title = "kadre fixed-size conformance",
+                size = LogicalSize(400.0, 300.0),
+                resizable = false,
+                decorations = false,
+            ),
+        ).getOrNull()
+        verify("a fixed-size window is created", fixedSize != null)
+        val refusedFullscreen = fixedSize?.chrome?.setFullscreen(FullscreenMode.Borderless)
+        verify(
+            "a fixed-size window refuses borderless fullscreen",
+            refusedFullscreen is RequestResult.Failure && refusedFullscreen.error is RequestError.Invalid,
+            refusedFullscreen.toString(),
+        )
+        val leavingFullscreen = fixedSize?.chrome?.setFullscreen(null)
+        verify(
+            "leaving fullscreen when not fullscreen is a no-op success",
+            leavingFullscreen is RequestResult.Success,
+            leavingFullscreen.toString(),
+        )
+        fixedSize?.close()
+
         val created = host.createWindow(
             WindowAttributes(
                 title = "kadre appkit conformance",
@@ -285,9 +275,11 @@ private class Driver : Application {
         )
         window = created.getOrNull()
         verify("createWindow returns Success", window != null)
+        if (window == null) host.exit()
     }
 
     override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if (window != this.window?.id) return
         when (val surfaceEvent = (event as? WindowEvent.Surface)?.event) {
             is SurfaceEvent.Created -> created = surfaceEvent
             is SurfaceEvent.Resized -> resized = surfaceEvent
@@ -300,6 +292,7 @@ private class Driver : Application {
      * no setter for it, so the driver asks AppKit directly, exactly as a user drag would.
      */
     override fun onAboutToWait(host: ApplicationHost) {
+        if (finishRequested) return
         frames++
         if (frames == 3) {
             val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
@@ -315,12 +308,95 @@ private class Driver : Application {
             boundsBeforeResize = (AppKitWindowGeometryServices.readOuterBounds(native)
                 as? AppKitWindowGeometryReadResult.Read)?.bounds
             verify("the Window Server exposes the outer bounds", boundsBeforeResize != null)
+
+            val layer = (created?.surface as? NativeSurface.MetalLayer)?.layer?.raw
+                ?.takeIf { it != 0L }
+                ?.let { CAMetalLayer(MemorySegment.ofAddress(it)) }
+            metalLayer = layer
+            verify("the MetalLayer is available for drawable checks", layer != null)
+            if (layer != null) {
+                val initial = layer.drawableSize()
+                val expected = window?.surface?.sizePx
+                initialDrawableSizeMatchesSurface = expected != null &&
+                    initial.width == expected.width.toDouble() && initial.height == expected.height.toDouble()
+                layer.setDrawableSize(CGSize(13.0, 13.0))
+            }
             native.setContentSize(NSSize(1024.0, 640.0))
         }
-        if (resized != null || frames > 200) {
-            if (resized != null) verifyWindowServerResize()
+        if (resized != null) {
+            finishRequested = true
+            finishContract(host)
+        } else if (frames > 200) {
+            verify("the Window Server commits the resize under Poll", false, "no resize after 200 frames")
             host.exit()
         }
+    }
+
+    private fun finishContract(host: ApplicationHost) {
+        verifyWindowServerResize()
+
+        val currentWindow = window
+        val createdSurface = created?.surface
+        val currentSurface = currentWindow?.surface?.current
+        layerStableAcrossResize =
+            currentSurface is NativeSurface.MetalLayer && createdSurface is NativeSurface.MetalLayer &&
+            currentSurface.layer.raw == createdSurface.layer.raw
+
+        surfaceScale = currentWindow?.surface?.scale?.value
+        layerScale = (createdSurface as? NativeSurface.MetalLayer)?.layer?.raw
+            ?.takeIf { it != 0L }
+            ?.let { CAMetalLayer(MemorySegment.ofAddress(it)).contentsScale() }
+        layerScaleMatchesSurface = layerScale != null && layerScale == surfaceScale
+
+        val drawable = metalLayer?.drawableSize()
+        drawableWidth = drawable?.width
+        drawableHeight = drawable?.height
+        val expectedDrawable = currentWindow?.surface?.sizePx
+        drawableSizeMatchesSurface = drawable != null && expectedDrawable != null &&
+            drawable.width == expectedDrawable.width.toDouble() &&
+            drawable.height == expectedDrawable.height.toDouble()
+
+        val native = nativeWindow
+        val chrome = currentWindow?.chrome
+        if (native == null || chrome == null) {
+            verify("the native window is available for chrome checks", false)
+        } else {
+            // AppKit is asked directly, because the Kotlin side can be self-consistent while the
+            // window is not: the mask is what edge dragging and the green button read.
+            chrome.decorations = false
+            chrome.resizable = true
+            verify(
+                "a borderless window keeps the resize bit",
+                native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable) &&
+                    !native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskTitled),
+                native.styleMask().toString(),
+            )
+            chrome.decorations = true
+            verify(
+                "turning decorations back on keeps resizing enabled",
+                chrome.resizable && native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable),
+                native.styleMask().toString(),
+            )
+
+            val invalidPosition = chrome.setPosition(LogicalPosition(Double.NaN, 0.0))
+            verify(
+                "a non-finite position reports Invalid",
+                invalidPosition is RequestResult.Failure && invalidPosition.error is RequestError.Invalid,
+                invalidPosition.toString(),
+            )
+            val target = LogicalPosition(100.0, 50.0)
+            val moved = chrome.setPosition(target)
+            AppKitRuntime.turnRunLoop()
+            val readback = AppKitWindowGeometryServices.readOuterBounds(native)
+            val bounds = (readback as? AppKitWindowGeometryReadResult.Read)?.bounds
+            verify(
+                "setPosition moves the live outer frame in global primary points",
+                moved is RequestResult.Success && bounds != null &&
+                    abs(bounds.x - target.x) < 1.0 && abs(bounds.y - target.y) < 1.0,
+                "result=$moved readback=$readback",
+            )
+        }
+        host.exit()
     }
 
     private fun verifyWindowServerResize() {
@@ -333,8 +409,8 @@ private class Driver : Application {
         val after = AppKitWindowGeometryServices.readOuterBounds(native)
         val scale = native.backingScaleFactor()
         val committed = before != null && after is AppKitWindowGeometryReadResult.Read &&
-            abs(after.bounds.width - before.width - 224.0 * scale) < 0.5 &&
-            abs(after.bounds.height - before.height - 140.0 * scale) < 0.5
+            abs(after.bounds.width - before.width - 224.0) < 0.5 &&
+            abs(after.bounds.height - before.height - 140.0) < 0.5
         verify(
             "the Window Server commits the resize under Poll",
             committed,

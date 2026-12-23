@@ -44,7 +44,12 @@ public data class LogicalSize(public val width: Double, public val height: Doubl
 /** Position in physical pixels, relative to the top-left of a surface or of a display. */
 public data class PhysicalPosition(public val x: Int, public val y: Int)
 
-/** Position in logical units, relative to the top-left of the screen on desktop platforms. */
+/**
+ * Position in logical units, relative to the top-left of the primary screen on desktop platforms.
+ *
+ * Other displays use the same global point space, with positive or negative coordinates. Backing
+ * scale factors do not rescale this position.
+ */
 public data class LogicalPosition(public val x: Double, public val y: Double)
 
 /**

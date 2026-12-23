@@ -89,25 +89,45 @@ public class AppKitEventLoop internal constructor() : EventLoop {
         pump = eventPump
         val host = AppKitHost(onWakeUp = ::wakeUp)
         var applicationDelegate: AppKitApplicationDelegate? = null
+        var startAttempted = false
+        var failure: Throwable? = null
+
+        fun cleanup(action: () -> Unit) {
+            try {
+                action()
+            } catch (error: Throwable) {
+                val previous = failure
+                failure = if (previous == null) {
+                    error
+                } else {
+                    previous.addSuppressed(error)
+                    previous
+                }
+            }
+        }
+
         try {
             applicationDelegate = AppKitApplicationDelegate(
                 NSApplication(NSApplication.sharedApplication()),
                 onTerminate = host::requestCloseFromApplication,
             )
+            startAttempted = true
             application.onStart(host)
             while (!host.exitRequested && !closed) {
                 step(host, application, eventPump)
             }
-            application.onExit(host)
+        } catch (error: Throwable) {
+            failure = error
         } finally {
+            host.finish()
+            if (startAttempted) cleanup { application.onExit(host) }
+            cleanup { host.closeAllWindows() }
             pump = null
-            try {
-                applicationDelegate?.close()
-            } finally {
-                eventPump.close()
-                wakeUpRequested.set(false)
-            }
+            cleanup { applicationDelegate?.close() }
+            cleanup { eventPump.close() }
+            wakeUpRequested.set(false)
         }
+        failure?.let { throw it }
     }
 
     override fun wakeUp() {
@@ -207,6 +227,7 @@ private class AppKitHost(
     override fun now(): Duration = (System.nanoTime() - originNanos).nanoseconds
 
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
+        if (exitRequestedFlag) return exiting()
         val id = WindowId(nextWindowId++)
         val created = AppKitWindow.create(id, attributes)
         if (created is RequestResult.Failure) return created
@@ -219,9 +240,12 @@ private class AppKitHost(
     override fun createWindow(
         target: ExternalSurface,
         attributes: WindowAttributes,
-    ): RequestResult<Window> = RequestResult.Failure(
-        RequestError.Unsupported("adopting a host NSView is not implemented by this backend yet"),
-    )
+    ): RequestResult<Window> {
+        if (exitRequestedFlag) return exiting()
+        return RequestResult.Failure(
+            RequestError.Unsupported("adopting a host NSView is not implemented by this backend yet"),
+        )
+    }
 
     override fun windows(): List<Window> = openWindows()
 
@@ -239,7 +263,36 @@ private class AppKitHost(
         exitRequestedFlag = true
     }
 
-    fun openWindows(): List<AppKitWindow> = windows.filterNot { it.isClosed }
+    fun finish() {
+        exitRequestedFlag = true
+    }
+
+    fun openWindows(): List<AppKitWindow> {
+        windows.removeAll { it.isClosed }
+        return windows.toList()
+    }
+
+    fun closeAllWindows() {
+        val remaining = windows.toList()
+        windows.clear()
+        pending.clear()
+        var failure: Throwable? = null
+        for (window in remaining) {
+            if (window.isClosed) continue
+            try {
+                window.close()
+            } catch (error: Throwable) {
+                val previous = failure
+                failure = if (previous == null) {
+                    error
+                } else {
+                    previous.addSuppressed(error)
+                    previous
+                }
+            }
+        }
+        failure?.let { throw it }
+    }
 
     fun requestCloseFromApplication() {
         openWindows().forEach { window -> window.requestClose() }
@@ -248,4 +301,7 @@ private class AppKitHost(
     fun hasPending(): Boolean = pending.isNotEmpty()
 
     fun removeFirstPending(): Pair<WindowId, WindowEvent> = pending.removeFirst()
+
+    private fun exiting(): RequestResult.Failure =
+        RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
 }
