@@ -19,6 +19,7 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DesktopToolkit
+import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
@@ -41,15 +42,22 @@ import org.graphiks.kadre.WindowId
  *
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * cursor icons and visibility are installed through each content view's cursor rects. Pointer
- * locking, cursor positioning and adopted host views remain absent, so their properties are `null`
- * or their requests report `Unsupported`.
+ * locking uses a listen-only CoreGraphics tap and reports unaccelerated motion as
+ * [DeviceEvent.RawPointerMotion]. Cursor positioning and adopted host views remain absent, so their
+ * requests report `Unsupported`.
  */
-public class AppKitToolkit : DesktopToolkit {
+public class AppKitToolkit() : DesktopToolkit {
+    private var pointerNative: AppKitPointerNative = CoreGraphicsPointerNative
+
+    internal constructor(pointerNative: AppKitPointerNative) : this() {
+        this.pointerNative = pointerNative
+    }
+
     override val platform: PlatformName get() = PlatformName.MACOS
 
     override fun supports(capability: Capability): Boolean = capability in SUPPORTED_CAPABILITIES
 
-    override fun createEventLoop(config: EventLoopConfig): EventLoop = AppKitEventLoop()
+    override fun createEventLoop(config: EventLoopConfig): EventLoop = AppKitEventLoop(pointerNative)
 
     private companion object {
         val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
@@ -60,6 +68,7 @@ public class AppKitToolkit : DesktopToolkit {
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,
+            Capability.POINTER_LOCK,
         )
     }
 }
@@ -72,7 +81,9 @@ public class AppKitToolkit : DesktopToolkit {
  * application-defined event and wakes the main CoreFoundation run loop, so it can interrupt either
  * waiting mode from a secondary thread. Every turn also commits pending AppKit window transactions.
  */
-public class AppKitEventLoop internal constructor() : EventLoop {
+public class AppKitEventLoop internal constructor(
+    private val pointerNative: AppKitPointerNative,
+) : EventLoop {
     @Volatile
     private var closed: Boolean = false
     private val wakeUpRequested: AtomicBoolean = AtomicBoolean(false)
@@ -89,7 +100,7 @@ public class AppKitEventLoop internal constructor() : EventLoop {
         AppKitApplication.ensureLaunched()
         val eventPump = AppKitEventPump()
         pump = eventPump
-        val host = AppKitHost(onWakeUp = ::wakeUp)
+        val host = AppKitHost(onWakeUp = ::wakeUp, pointerNative = pointerNative)
         var applicationDelegate: AppKitApplicationDelegate? = null
         var startAttempted = false
         var failure: Throwable? = null
@@ -162,6 +173,10 @@ public class AppKitEventLoop internal constructor() : EventLoop {
             }
         }
 
+        for (event in host.drainDeviceEvents()) {
+            application.onDeviceEvent(event)
+        }
+
         application.onAboutToWait(host)
     }
 
@@ -214,11 +229,16 @@ internal object AppKitApplication {
 
 private class AppKitHost(
     private val onWakeUp: () -> Unit,
+    pointerNative: AppKitPointerNative,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val windows: MutableList<AppKitWindow> = mutableListOf()
     private val topology: AppKitDisplays = AppKitDisplays()
+    private val pointerLocks = AppKitPointerLockManager(
+        native = pointerNative,
+        onQueue = onWakeUp,
+    )
     private val pending: ArrayDeque<Pair<WindowId, WindowEvent>> = ArrayDeque()
     private val originNanos: Long = System.nanoTime()
     private var nextWindowId: Long = 1L
@@ -231,7 +251,7 @@ private class AppKitHost(
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
         if (exitRequestedFlag) return exiting()
         val id = WindowId(nextWindowId++)
-        val created = AppKitWindow.create(id, attributes)
+        val created = AppKitWindow.create(id, attributes, pointerLocks)
         if (created is RequestResult.Failure) return created
         val window = (created as RequestResult.Success).value
         windows.add(window)
@@ -293,8 +313,21 @@ private class AppKitHost(
                 }
             }
         }
+        try {
+            pointerLocks.close()
+        } catch (error: Throwable) {
+            val previous = failure
+            failure = if (previous == null) {
+                error
+            } else {
+                previous.addSuppressed(error)
+                previous
+            }
+        }
         failure?.let { throw it }
     }
+
+    fun drainDeviceEvents(): List<DeviceEvent> = pointerLocks.drain()
 
     fun requestCloseFromApplication() {
         openWindows().forEach { window -> window.requestClose() }

@@ -53,6 +53,7 @@ internal class AppKitWindow(
     private val input: AppKitWindowInput,
     private val inputView: AppKitInputView,
     private val cursorControl: AppKitCursor,
+    private val pointerLockControl: AppKitWindowPointerLock,
     private val windowDelegate: AppKitWindowDelegate,
     private val pointerTracking: ObjCPointerTracking,
     private val surfaceHost: AppKitSurfaceHost,
@@ -60,8 +61,7 @@ internal class AppKitWindow(
 ) : Window {
     override val surface: SurfaceHost get() = surfaceHost
 
-    // Pointer locking remains unavailable; cursor control is installed per content view.
-    override val pointerLock: PointerLock? = null
+    override val pointerLock: PointerLock? = pointerLockControl
     override val cursor: CursorControl? = cursorControl
 
     private var redrawRequested: Boolean = false
@@ -144,6 +144,8 @@ internal class AppKitWindow(
                 }
             }
 
+            // Release process-wide pointer ownership before the window and its delegate disappear.
+            cleanup { pointerLockControl.markClosed() }
             // The tracking owner retains both view and window, and both delegates are assign. Tear
             // them down while their native peers are alive, then revoke the managed view before the
             // window's own retain is released.
@@ -161,7 +163,11 @@ internal class AppKitWindow(
     }
 
     internal companion object {
-        fun create(id: WindowId, attributes: WindowAttributes): RequestResult<AppKitWindow> =
+        fun create(
+            id: WindowId,
+            attributes: WindowAttributes,
+            pointerLocks: AppKitPointerLockManager,
+        ): RequestResult<AppKitWindow> =
             autoreleasePool {
                 // Fullscreen intents AppKit cannot honour are refused before a window exists, with
                 // the answers `chrome.setFullscreen` gives: opening a windowed window while the
@@ -211,6 +217,7 @@ internal class AppKitWindow(
                 var input: AppKitWindowInput? = null
                 var inputView: AppKitInputView? = null
                 var cursorControl: AppKitCursor? = null
+                var pointerLockControl: AppKitWindowPointerLock? = null
                 var windowDelegate: AppKitWindowDelegate? = null
                 var pointerTracking: ObjCPointerTracking? = null
                 var createdWindow: AppKitWindow? = null
@@ -234,6 +241,7 @@ internal class AppKitWindow(
                     val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
                     val newInput = AppKitWindowInput().also { input = it }
                     val cursor = AppKitCursor().also { cursorControl = it }
+                    val pointerLock = pointerLocks.forWindow(id).also { pointerLockControl = it }
                     val managedInput = AppKitInputView(nativeWindow, newInput, cursor).also { inputView = it }
                     val contentView = managedInput.view
                     val frame = NSView(nativeWindow.contentView()).frame()
@@ -247,7 +255,10 @@ internal class AppKitWindow(
                     val delegate = AppKitWindowDelegate(
                         nativeWindow,
                         onClose = newInput::requestClose,
-                        onFocus = newInput::onFocus,
+                        onFocus = { focused ->
+                            newInput.onFocus(focused)
+                            pointerLock.onFocus(focused)
+                        },
                     ).also { windowDelegate = it }
                     val tracking = contentView.installPointerTracking(nativeWindow).also {
                         pointerTracking = it
@@ -273,6 +284,7 @@ internal class AppKitWindow(
                         input = newInput,
                         inputView = managedInput,
                         cursorControl = cursor,
+                        pointerLockControl = pointerLock,
                         windowDelegate = delegate,
                         pointerTracking = tracking,
                         surfaceHost = surface,
@@ -299,6 +311,7 @@ internal class AppKitWindow(
                         cleanup(error) { created.close() }
                     } else {
                         cursorControl?.markClosed()
+                        cleanup(error) { pointerLockControl?.markClosed() }
                         cleanup(error) { pointerTracking?.close() }
                         cleanup(error) { windowDelegate?.close() }
                         cleanup(error) { inputView?.close() }
