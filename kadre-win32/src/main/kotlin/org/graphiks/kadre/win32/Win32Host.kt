@@ -17,11 +17,11 @@ import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 
 /**
- * Application host for the phase-1 Win32 loop.
+ * Application host for the Win32 message loop.
  *
  * Native producers only enqueue commands. [dispatchPending] is called by the owner thread after
- * the native pump returns, so application callbacks never run inside a WNDPROC upcall. Window and
- * device commands are provided for the following phases; the wake command is used by this loop.
+ * the native pump returns, so application callbacks never run inside a WNDPROC upcall. Window,
+ * device and wake commands share this queue.
  */
 internal class Win32Host(
     private val onWakeUp: () -> Unit,
@@ -41,7 +41,7 @@ internal class Win32Host(
     override fun now(): Duration = (System.nanoTime() - originNanos).nanoseconds
 
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> =
-        windowCreationFailure("Win32 window creation is implemented in phase 2")
+        windowCreationFailure("Win32 window creation is not implemented")
 
     override fun createWindow(
         target: ExternalSurface,

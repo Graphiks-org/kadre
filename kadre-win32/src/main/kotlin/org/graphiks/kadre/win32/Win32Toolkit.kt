@@ -9,9 +9,8 @@ import org.graphiks.kadre.PlatformName
 /**
  * Win32 desktop toolkit.
  *
- * This first runtime increment owns the native message loop only. Window creation, displays,
- * input and fullscreen are intentionally not advertised until their native behavior is implemented
- * and tested in the later MVP phases.
+ * The toolkit currently owns the native message loop. Window creation, displays, input and
+ * fullscreen are not implemented, so their capabilities are not advertised.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS

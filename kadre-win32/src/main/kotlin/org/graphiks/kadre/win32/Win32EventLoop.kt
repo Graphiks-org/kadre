@@ -7,7 +7,7 @@ import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.win32.managed.Win32ControlWindow
 
-/** Owner-thread event loop for the phase-1 Win32 runtime. */
+/** Owner-thread event loop for the Win32 runtime. */
 internal class Win32EventLoop(
     private val ownerThread: Thread,
 ) : EventLoop {
@@ -34,8 +34,8 @@ internal class Win32EventLoop(
             }
             val createdPump = Win32MessagePump.open(ownerThread) { message ->
                 if (message.message == Win32ControlWindow.COMMAND_MESSAGE) {
-                    // This is the only native-to-application command in phase 1. It is queued,
-                    // not dispatched to Application from inside the WNDPROC upcall.
+                    // Wake commands are queued instead of being dispatched to Application from
+                    // inside the WNDPROC upcall.
                     host.enqueue(Win32HostCommand.Wake)
                 }
             }

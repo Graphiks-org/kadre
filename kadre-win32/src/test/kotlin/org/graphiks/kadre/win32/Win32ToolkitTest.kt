@@ -41,7 +41,7 @@ class Win32ToolkitTest {
     }
 
     @Test
-    fun windowCreationIsExplicitlyUnsupportedInPhaseOne() {
+    fun windowCreationReturnsUnsupported() {
         val host = Win32Host {}
         val result = host.createWindow()
         assertTrue(result is RequestResult.Failure)
