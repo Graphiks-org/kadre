@@ -76,6 +76,7 @@ private class SpikeApplication : Application {
                 appId = "org.graphiks.kadre.demo",
                 size = LogicalSize(800.0, 480.0),
                 visible = true,
+                decorations = true,
             ),
         )
         when (created) {
