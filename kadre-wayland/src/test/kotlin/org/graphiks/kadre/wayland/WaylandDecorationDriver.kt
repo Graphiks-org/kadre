@@ -11,6 +11,7 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.LogicalSize
+import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
@@ -47,6 +48,10 @@ private fun verify(label: String, ok: Boolean, detail: String = "") {
 }
 
 private const val APP_ID = "org.graphiks.kadre.demo"
+
+/** The real client content size every mapping scenario must deliver and keep. */
+private val EXPECTED_CONTENT_SIZE = PhysicalSize(width = 800, height = 480)
+
 private val FRAME_BUDGET = 16.milliseconds
 private val SCENARIO_TIMEOUT = 5.seconds
 
@@ -127,7 +132,15 @@ private class SettleTracker {
     }
 }
 
-/** The shared mapping recipe for `ssd` and `opt-out`: one floating 800x480 demo window. */
+/**
+ * The shared mapping recipe for `ssd` and `opt-out`: one floating 800x480 demo window.
+ *
+ * The real content size is tracked from the `SurfaceEvent.Created`/`SurfaceEvent.Resized` sizes
+ * the backend actually delivers — never from the compositor IPC alone, which can keep reporting
+ * the requested geometry while a later configure shrinks the real content. Every delivered size
+ * is honoured with a freshly attached buffer, so a reducing configure cannot hide behind a stale
+ * surface.
+ */
 private class MappingApplication(
     private val expectedChrome: Boolean,
     private val beforePng: String?,
@@ -135,6 +148,8 @@ private class MappingApplication(
 ) : Application {
     private var window: Window? = null
     private var buffer: WaylandShmBuffer? = null
+    private var initialSize: PhysicalSize? = null
+    private var latestSize: PhysicalSize? = null
     private var deadline: Duration = Duration.ZERO
     private var finished: Boolean = false
 
@@ -167,13 +182,26 @@ private class MappingApplication(
     }
 
     override fun onWindowEvent(window: WindowId, event: WindowEvent) {
-        val created = (event as? WindowEvent.Surface)?.event as? SurfaceEvent.Created ?: return
-        if (buffer != null) return
+        val surface = (event as? WindowEvent.Surface)?.event ?: return
+        val sizePx = when (surface) {
+            is SurfaceEvent.Created -> {
+                if (initialSize == null) initialSize = surface.sizePx
+                surface.sizePx
+            }
+
+            is SurfaceEvent.Resized -> surface.sizePx
+            SurfaceEvent.Lost -> return
+        }
+        latestSize = sizePx
         val backend = this.window?.waylandBackend() ?: return
-        val attached = backend.client.createShmBuffer(created.sizePx.width, created.sizePx.height)
+        val previous = buffer
+        val attached = backend.client.createShmBuffer(sizePx.width, sizePx.height)
         buffer = attached
         backend.surface.attachAndCommit(attached)
         backend.client.flush()
+        // The replacement is attached and flushed first; the compositor keeps its own reference
+        // to the previous buffer until then, so closing it here cannot leak or crash.
+        previous?.close()
     }
 
     override fun onAboutToWait(host: ApplicationHost) {
@@ -287,6 +315,20 @@ private class MappingApplication(
             node.geometry.width == 800 && node.geometry.height == 480,
             "geometry=${node.geometry}",
         )
+        verifyRealContentSize("before the drag")
+    }
+
+    /**
+     * The real client content size, as delivered by `SurfaceEvent.Created`/`Resized`, must be
+     * exactly [EXPECTED_CONTENT_SIZE]. The observed sizes are printed so a failure is diagnosable
+     * against the wire configures.
+     */
+    private fun verifyRealContentSize(phase: String) {
+        verify(
+            "the real client content size is 800x480 $phase",
+            latestSize == EXPECTED_CONTENT_SIZE,
+            "latest=$latestSize initial=$initialSize expected=$EXPECTED_CONTENT_SIZE",
+        )
     }
 
     /**
@@ -309,12 +351,14 @@ private class MappingApplication(
             after.geometry.width == 800 && after.geometry.height == 480,
             "geometry=${after.geometry}",
         )
+        verifyRealContentSize("after the drag")
     }
 
     /** `opt-out`: the same mapping recipe with `decorations = false` must keep no title bar. */
     private fun runOptOutAssertions(node: SwayWindow) {
         verify("the opt-out keeps no title bar", node.decoRect.height == 0, "decoRect=${node.decoRect}")
         verify("the opt-out border is not normal", node.border != "normal", "border=${node.border}")
+        verifyRealContentSize("in the opt-out")
     }
 
     private fun capture(path: String?, label: String) {

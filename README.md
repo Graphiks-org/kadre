@@ -265,15 +265,24 @@ scenarios are:
 
 - `ssd <before.png> <after.png>`: with `decorations = true`, sway must show a
   native title bar, and a drag on that title bar must move the window by exactly
-  (100, 50) while the geometry stays 800×480. The drag is injected through a
-  virtual pointer on a **separate** client connection, with motion extents of
-  **1280×720** (the headless output size) and a start point at the absolute centre
-  of the node's `deco_rect`.
+  (100, 50). The real client content size — tracked from the `SurfaceEvent.Created`
+  and `SurfaceEvent.Resized` sizes the backend delivers, with a buffer attached for
+  each delivered size — must be exactly 800×480 before and after the drag, in
+  addition to the IPC `geometry` checks. The drag is injected through a virtual
+  pointer on a **separate** client connection, with motion extents of **1280×720**
+  (the headless output size) and a start point at the absolute centre of the node's
+  `deco_rect`.
 - `opt-out`: the same mapping recipe with `decorations = false` must keep no title
-  bar.
+  bar and the real content at 800×480.
 - `creation-failure`: a child probe refuses an exclusive-fullscreen creation and
   the parent reads its `WAYLAND_DEBUG=1` log to prove every proxy is destroyed,
   decoration first, in wire order.
+
+The preview sway config deliberately imposes no outer-frame `resize set` rule on the
+demo window: the content size comes from `WindowAttributes.size`, and the outer frame
+may be larger because it includes the SSD title bar and borders. Such a rule would
+size the frame including that chrome and shrink the real content through a reducing
+`xdg_toplevel.configure`, which the real-size assertions above exist to catch.
 
 Copy the runtime into the test container, then invoke each scenario through the
 preview helper, which sets `XDG_RUNTIME_DIR`, `WAYLAND_DISPLAY` and the
