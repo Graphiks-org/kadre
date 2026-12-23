@@ -1,6 +1,8 @@
 package org.graphiks.kadre.wayland
 
 import java.io.File
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.Executors
 
 /** One rectangle from sway's IPC tree, in the coordinate space sway reports for it. */
 internal data class SwayRect(val x: Int, val y: Int, val width: Int, val height: Int)
@@ -12,6 +14,12 @@ internal data class SwayWindow(
     val rect: SwayRect,
     val decoRect: SwayRect,
     val geometry: SwayRect,
+)
+
+internal data class ProcessOutput(
+    val stdout: String,
+    val stderr: String,
+    val exitCode: Int,
 )
 
 /**
@@ -36,17 +44,19 @@ internal object SwayIpc {
     /** The node mapped with [appId], or `null` when no node carries that app id yet. */
     fun window(appId: String): SwayWindow? {
         val socket = socket()
-        val tree = ProcessBuilder("swaymsg", "-s", socket.absolutePath, "-t", "get_tree").start()
-        val json = tree.inputStream.bufferedReader().use { it.readText() }
-        val treeErrors = tree.errorStream.bufferedReader().use { it.readText() }
-        check(tree.waitFor() == 0) { "swaymsg -t get_tree failed: $treeErrors" }
+        val tree = runProcess(
+            ProcessBuilder("swaymsg", "-s", socket.absolutePath, "-t", "get_tree").start(),
+        )
+        check(tree.exitCode == 0) { "swaymsg -t get_tree failed: ${tree.stderr}" }
+        val json = tree.stdout
 
         // -r: @tsv must emit real tabs, not a JSON-quoted string, for the field split below.
-        val jq = ProcessBuilder("jq", "--arg", "appid", appId, "-r", FILTER).start()
-        jq.outputStream.bufferedWriter().use { it.write(json) }
-        val rows = jq.inputStream.bufferedReader().use { it.readText() }
-        val jqErrors = jq.errorStream.bufferedReader().use { it.readText() }
-        check(jq.waitFor() == 0) { "jq failed: $jqErrors" }
+        val jq = runProcess(
+            ProcessBuilder("jq", "--arg", "appid", appId, "-r", FILTER).start(),
+            json,
+        )
+        check(jq.exitCode == 0) { "jq failed: ${jq.stderr}" }
+        val rows = jq.stdout
 
         val row = rows.lineSequence().firstOrNull { it.isNotBlank() } ?: return null
         val fields = row.split('\t')
@@ -62,15 +72,73 @@ internal object SwayIpc {
         )
     }
 
-    /** `SWAYSOCK` when set, otherwise the newest `sway-ipc*.sock` under `XDG_RUNTIME_DIR`. */
+    internal fun command(command: String) {
+        val socket = socket()
+        val result = runProcess(
+            ProcessBuilder("swaymsg", "-s", socket.absolutePath, "-t", "command", command).start(),
+        )
+        check(result.exitCode == 0) { "swaymsg command failed: ${result.stderr}" }
+    }
+
+    internal fun runProcess(process: Process, input: String? = null): ProcessOutput {
+        val executor = Executors.newFixedThreadPool(2) { runnable ->
+            Thread(runnable).apply { isDaemon = true }
+        }
+        try {
+            val stdout = CompletableFuture.supplyAsync(
+                { process.inputStream.bufferedReader().use { it.readText() } },
+                executor,
+            )
+            val stderr = CompletableFuture.supplyAsync(
+                { process.errorStream.bufferedReader().use { it.readText() } },
+                executor,
+            )
+            if (input != null) {
+                process.outputStream.bufferedWriter().use { it.write(input) }
+            }
+            CompletableFuture.allOf(stdout, stderr).get()
+            val exitCode = process.waitFor()
+            return ProcessOutput(stdout.get(), stderr.get(), exitCode)
+        } catch (throwable: Throwable) {
+            process.destroyForcibly()
+            throw throwable
+        } finally {
+            executor.shutdownNow()
+        }
+    }
+
+    private val SOCKET_NAME = Regex("sway-ipc\\.(\\d+)\\.(\\d+)\\.sock")
+
+    internal fun selectSocket(
+        runtimeDir: File,
+        swaySock: String?,
+        isLiveSway: (Long) -> Boolean,
+    ): File {
+        if (!swaySock.isNullOrBlank()) return File(swaySock)
+        val candidates = runtimeDir.listFiles().orEmpty().mapNotNull { file ->
+            val match = SOCKET_NAME.matchEntire(file.name) ?: return@mapNotNull null
+            val pid = match.groupValues[2].toLongOrNull() ?: return@mapNotNull null
+            if (isLiveSway(pid)) file else null
+        }
+        check(candidates.size == 1) {
+            "expected exactly one live sway IPC socket under $runtimeDir, found ${candidates.size}: $candidates"
+        }
+        return candidates.single()
+    }
+
+    private fun isLiveSwayProcess(pid: Long): Boolean {
+        val handle = ProcessHandle.of(pid).orElse(null) ?: return false
+        if (!handle.isAlive) return false
+        val command = handle.info().command().orElse("")
+        return File(command).name == "sway"
+    }
+
+    /** `SWAYSOCK` when set, otherwise the single live `sway-ipc.<uid>.<pid>.sock` under `XDG_RUNTIME_DIR`. */
     private fun socket(): File {
-        System.getenv("SWAYSOCK")?.let { return File(it) }
+        val swaySock = System.getenv("SWAYSOCK")
+        if (!swaySock.isNullOrBlank()) return File(swaySock)
         val runtimeDir = System.getenv("XDG_RUNTIME_DIR")
             ?: error("neither SWAYSOCK nor XDG_RUNTIME_DIR is set")
-        return File(runtimeDir)
-            .listFiles { file -> file.name.startsWith("sway-ipc") && file.name.endsWith(".sock") }
-            .orEmpty()
-            .maxByOrNull { it.lastModified() }
-            ?: error("no sway-ipc*.sock under $runtimeDir")
+        return selectSocket(File(runtimeDir), swaySock, ::isLiveSwayProcess)
     }
 }
