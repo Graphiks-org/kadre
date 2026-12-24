@@ -19,20 +19,20 @@ import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
 
 /**
- * Drives the permanent Wayland resize scenario inside the preview compositor, one process per run.
+ * Drives the permanent Wayland resize verification inside the preview compositor, one process per run.
  *
  * Run through `docker/wayland-preview/run-test-main.sh` against the `kadre-wayland-decoration-test`
  * container. This is deliberately not part of `jvmCheck`: a laptop without a compositor must still
  * be able to run the portable tests.
  *
- * Scenario `resize <after.png>`: one floating 800x480 demo window with `decorations = false`
- * receives two sway `resize set` commands. The size oracle is only what the backend delivers
+ * Command `resize <after.png>`: one floating 800x480 demo window with `decorations = false`
+ * receives two sway `resize set` commands. The accepted size is only what the backend delivers
  * through [SurfaceEvent.Created]/[SurfaceEvent.Resized] — never sway IPC geometry and never the
  * command dimensions, which can describe the outer frame. Every delivered event, including
  * duplicate sizes and events during the final observation window, is honoured with a freshly
  * allocated buffer whose width/height must equal the event size exactly; the replacement is
  * attached and flushed before the previous buffer is retired with [WaylandShmBuffer.retire]. IPC
- * reads serve only as the mapping-readiness gate. The scenario requires exactly two distinct
+ * reads serve only as the mapping-readiness gate. The run requires exactly two distinct
  * nonzero command-driven resized sizes, one bounded `grim` capture, and a 100 ms final observation
  * during which any late change fails the run.
  */
@@ -53,7 +53,7 @@ private val RESIZE_EXPECTED_INITIAL = PhysicalSize(width = 800, height = 480)
 private const val RESIZE_CAPTURE_TIMEOUT_SECONDS = 5L
 private const val RESIZE_CAPTURE_DESTROY_GRACE_SECONDS = 2L
 
-/** Explicit scenario phases; commands, capture and final assertions only ever run from onAboutToWait. */
+/** Explicit resize steps; commands, capture and final assertions only ever run from onAboutToWait. */
 private enum class ResizePhase {
     ReadyFirst,
     AwaitingFirst,
@@ -75,7 +75,7 @@ public fun main(args: Array<String>): Unit {
         }
 
         else -> {
-            System.err.println("unknown scenario: $scenario (expected resize)")
+            System.err.println("unknown command: $scenario (expected resize)")
             System.err.println("usage: WaylandResizeDriverKt resize <after.png>")
             exitProcess(2)
         }
@@ -99,7 +99,7 @@ private fun runResizeScenario(afterPng: String) {
             } catch (throwable: Throwable) {
                 // An aborting loop must still produce the honest FAIL/RESULT contract.
                 resizeVerify(
-                    "the event loop runs the scenario without aborting",
+                    "the event loop runs the resize without aborting",
                     false,
                     throwable.message ?: "$throwable",
                 )
@@ -122,8 +122,8 @@ private fun runResizeScenario(afterPng: String) {
 /**
  * Bounded mapping-readiness polling over [SwayIpc] reads: the window counts as mapped once two
  * reads at least [RESIZE_READINESS_INTERVAL] apart returned the identical non-null node; a null or
- * different read restarts the window. IPC is used only for this readiness gate, never as the size
- * oracle.
+ * different read restarts the window. IPC is used only for this readiness gate, never as the
+ * accepted size.
  */
 private class ResizeReadinessTracker {
     private var candidate: SwayWindow? = null
@@ -145,7 +145,7 @@ private class ResizeReadinessTracker {
 }
 
 /**
- * The resize scenario: one window, two sway resize commands, and a size oracle built only from
+ * The resize run: one window, two sway resize commands, and a size check built only from
  * delivered [SurfaceEvent] sizes plus the exact dimensions of the buffer attached for each event.
  */
 private class ResizeApplication(private val afterPng: String) : Application {
@@ -198,7 +198,7 @@ private class ResizeApplication(private val afterPng: String) : Application {
                 // Recorded here; the finish (final assertions + exit) runs from onAboutToWait.
                 surfaceLost = true
                 resizeVerify(
-                    "the surface is not lost during the resize scenario",
+                    "the surface is not lost during the resize",
                     false,
                     "phase=$phase latest=$latestSize",
                 )
@@ -207,10 +207,10 @@ private class ResizeApplication(private val afterPng: String) : Application {
     }
 
     /**
-     * The size oracle for one delivered [SurfaceEvent.Created]/[SurfaceEvent.Resized], including
+     * The size check for one delivered [SurfaceEvent.Created]/[SurfaceEvent.Resized], including
      * duplicate sizes and events during the final observation: the delivered size — never an IPC
      * geometry or a sway command dimension — drives an exactly matching buffer replacement, then
-     * the phase machine counts only actual changes.
+     * the resize state machine counts only actual changes.
      */
     private fun resizeOnSizeEvent(sizePx: PhysicalSize, isCreated: Boolean) {
         val firstCreated = isCreated && initialSize == null
@@ -340,7 +340,7 @@ private class ResizeApplication(private val afterPng: String) : Application {
         val now = host.now()
         if (now >= deadline) {
             resizeVerify(
-                "the resize scenario completes before the ten-second deadline",
+                "the resize completes before the ten-second deadline",
                 false,
                 "phase=$phase elapsed=$now lastIpcError=$lastIpcError",
             )
@@ -425,7 +425,7 @@ private class ResizeApplication(private val afterPng: String) : Application {
 
     /**
      * One bounded `grim` capture with captured diagnostic output; any failure is recorded and the
-     * scenario still moves to the final observation instead of hanging.
+     * run still moves to the final observation instead of hanging.
      */
     private fun resizeCapture(host: ApplicationHost) {
         try {
@@ -499,7 +499,7 @@ private class ResizeApplication(private val afterPng: String) : Application {
         resizeVerify(
             "every delivered event, including duplicates, had an exactly matching attached buffer",
             resizeEventCount > 0 && bufferOracleFailures == 0,
-            "events=$resizeEventCount oracleFailures=$bufferOracleFailures",
+            "events=$resizeEventCount bufferMismatches=$bufferOracleFailures",
         )
         resizeVerify(
             "no late resize arrived after the capture",

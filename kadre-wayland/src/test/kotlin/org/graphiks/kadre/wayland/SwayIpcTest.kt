@@ -14,10 +14,12 @@ import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 /**
- * Behavioral tests for the sway IPC hardening plan. The stale-socket, zero-live, ambiguous-live
- * and pipe-deadlock tests pin bugs that the Task 2 characterization of [SwayIpc] still has, so
- * they must fail until Task 4 changes the production code. The explicit-priority and
- * blank-fallback tests pin behavior that is already correct and must keep passing.
+ * Behavioral tests for [SwayIpc] socket selection and child-process reads. The stale-socket,
+ * zero-live, ambiguous-live and pipe-deadlock tests pin the selection and draining contract: a
+ * live older socket wins over a stale newer one, zero or multiple live candidates are rejected,
+ * and a child that writes large stderr before stdout cannot deadlock the parent. The
+ * explicit-priority and blank-fallback tests pin behavior that is already correct and must keep
+ * passing.
  */
 class SwayIpcTest {
 

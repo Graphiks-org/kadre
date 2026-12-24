@@ -21,13 +21,13 @@ import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
 
 /**
- * Drives the Wayland decoration contract inside the preview compositor, one process per scenario.
+ * Drives the Wayland decoration contract inside the preview compositor, one process per invocation.
  *
  * Run through `docker/wayland-preview/run-test-main.sh` against the `kadre-wayland-decoration-test`
  * container. This is deliberately not part of `jvmCheck`: a laptop without a compositor must still
  * be able to run the portable tests.
  *
- * Scenarios:
+ * Commands:
  * - `ssd <before.png> <after.png>`: with `decorations = true`, sway must show a native title bar
  *   and a virtual-pointer drag on that title bar must move the window by exactly (100, 50).
  * - `opt-out`: with `decorations = false`, the same mapping recipe must keep no title bar.
@@ -35,7 +35,7 @@ import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
  *   reads the child's `WAYLAND_DEBUG=1` log to prove every proxy is destroyed, in order.
  *
  * IPC assertions run on the settled compositor state: [SettleTracker] requires two reads at least
- * [SETTLE_INTERVAL] apart with identical nodes, inside the five-second scenario deadline, and
+ * [SETTLE_INTERVAL] apart with identical nodes, inside the five-second deadline, and
  * `border=none` (sway's pre-commit transient) never counts as settled.
  */
 private var failures = 0
@@ -49,7 +49,7 @@ private fun verify(label: String, ok: Boolean, detail: String = "") {
 
 private const val APP_ID = "org.graphiks.kadre.demo"
 
-/** The real client content size every mapping scenario must deliver and keep. */
+/** The real client content size every mapping run must deliver and keep. */
 private val EXPECTED_CONTENT_SIZE = PhysicalSize(width = 800, height = 480)
 
 private val FRAME_BUDGET = 16.milliseconds
@@ -78,7 +78,7 @@ public fun main(args: Array<String>): Unit {
         "opt-out" -> runMappingScenario(expectedChrome = false, beforePng = null, afterPng = null)
         "creation-failure" -> runCreationFailureScenario()
         else -> {
-            System.err.println("unknown scenario: $scenario (expected ssd, opt-out or creation-failure)")
+            System.err.println("unknown command: $scenario (expected ssd, opt-out or creation-failure)")
             exitProcess(2)
         }
     }
@@ -263,7 +263,7 @@ private class MappingApplication(
 
     /**
      * Deadline path: the settle window never closed inside [SCENARIO_TIMEOUT]. Records the settle
-     * failure and then the scenario's existing assertions evaluated against the last observed
+     * failure and then the existing assertions evaluated against the last observed
      * state, so the output shows exactly what the compositor last reported.
      */
     private fun onDeadline(host: ApplicationHost) {
@@ -378,7 +378,7 @@ private class MappingApplication(
  * closes a valid window — proving the refused creation's cleanup did not kill the connection. The
  * log must show every proxy of the refused window destroyed, decoration first, then the manager
  * when the toolkit closes. The child is bounded by [CHILD_TIMEOUT_SECONDS] seconds and destroyed
- * forcibly on timeout, so a hung probe fails the scenario instead of hanging it.
+ * forcibly on timeout, so a hung probe fails the run instead of hanging it.
  */
 private fun runCreationFailureScenario() {
     val log = Files.createTempFile("kadre-creation-failure", ".log").toFile()
