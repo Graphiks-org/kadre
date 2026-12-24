@@ -199,9 +199,10 @@ private class MappingApplication(
         buffer = attached
         backend.surface.attachAndCommit(attached)
         backend.client.flush()
-        // The replacement is attached and flushed first; the compositor keeps its own reference
-        // to the previous buffer until then, so closing it here cannot leak or crash.
-        previous?.close()
+        // The replacement is attached and flushed first; the compositor may retain the previous
+        // buffer until it releases it, so retiring here defers its destruction to that release
+        // rather than claiming immediate destruction.
+        previous?.retire()
     }
 
     override fun onAboutToWait(host: ApplicationHost) {
@@ -291,7 +292,7 @@ private class MappingApplication(
     }
 
     fun cleanup() {
-        buffer?.close()
+        buffer?.retire()
         buffer = null
         window?.close()
         window = null

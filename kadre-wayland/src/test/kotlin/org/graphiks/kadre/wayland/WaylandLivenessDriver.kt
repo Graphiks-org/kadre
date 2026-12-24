@@ -154,7 +154,7 @@ private fun runAppIdScenario(toolkit: WaylandToolkit, expectedAppId: String) {
     try {
         loop.runBlocking(application)
     } finally {
-        buffer?.close()
+        buffer?.retire()
         createdWindow?.close()
         loop.close()
     }

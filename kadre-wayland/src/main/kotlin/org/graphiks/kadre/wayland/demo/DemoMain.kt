@@ -102,7 +102,7 @@ private class SpikeApplication : Application {
                 this.window = null
                 backend = null
                 size = null
-                releaseBuffers()
+                retireBuffers()
                 closing?.close()
                 applicationHost?.exit()
             }
@@ -168,7 +168,7 @@ private class SpikeApplication : Application {
 
             SurfaceEvent.Lost -> {
                 println("kadre: surface lost")
-                releaseBuffers()
+                retireBuffers()
                 size = null
             }
         }
@@ -176,7 +176,14 @@ private class SpikeApplication : Application {
 
     private fun allocate(size: PhysicalSize) {
         val backend = backend ?: return
-        releaseBuffers()
+        // Generation ordering is explicit: the old generation is retired before the new one is
+        // installed below. At retire(), kffi revokes the old generation's not-yet-engaged release
+        // callbacks; an already-engaged callback may still complete concurrently in general
+        // (kffi's documented quiescence limit). This demo's event loop is single-threaded, so
+        // release dispatch and allocate() are serialized and a late release cannot mutate the new
+        // generation's `available` array here; no kadre-native release queue or attach-state
+        // tracking is added.
+        retireBuffers()
         for (index in 0 until BUFFER_COUNT) {
             val buffer = backend.client.createShmBuffer(size.width, size.height)
             val slot = index
@@ -191,8 +198,9 @@ private class SpikeApplication : Application {
         println("kadre: allocated $BUFFER_COUNT shm buffers of ${size.width}×${size.height}")
     }
 
-    private fun releaseBuffers() {
-        buffers.forEach { buffer -> buffer?.close() }
+    /** Retires the current buffer generation, then clears the array and resets `available`. */
+    private fun retireBuffers() {
+        buffers.forEach { buffer -> buffer?.retire() }
         buffers.fill(null)
         available.fill(true)
     }
