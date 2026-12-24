@@ -470,6 +470,12 @@ private const val EXCLUSIVE_NOT_VISIBLE: String =
 private const val EXCLUSIVE_ACTIVE: String =
     "exclusive fullscreen is active; call setFullscreen(null) before requesting borderless fullscreen"
 
+private const val EXCLUSIVE_BORDERLESS_ACTIVE: String =
+    "borderless fullscreen is active; call setFullscreen(null) before requesting exclusive fullscreen"
+
+private const val EXCLUSIVE_GEOMETRY_ACTIVE: String =
+    "exclusive fullscreen is active or recovering; call setFullscreen(null) before changing window geometry"
+
 private const val NOT_RESIZABLE_FULLSCREEN: String =
     "AppKit enters fullscreen only from a resizable window"
 
@@ -531,7 +537,7 @@ internal class AppKitChrome(
     initialResizable: Boolean,
     initialVisible: Boolean,
     initialFullscreen: Boolean,
-    exclusiveServices: AppKitExclusiveServices,
+    private val exclusiveServices: AppKitExclusiveServices,
     private val isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
 ) : WindowChrome {
     private var titleText: String = initialTitle
@@ -561,6 +567,24 @@ internal class AppKitChrome(
     ): RequestResult<Unit> {
         if (!isMainThread()) {
             return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+        }
+        if (exclusiveController.isRecovery) {
+            // Controller.enter checks these guards before retrying Recovery cleanup. Keep that order
+            // while splitting cleanup from presentation so deferred intent can be flushed between them.
+            if (closed) return closedWindow()
+            if (!exclusiveServices.isMacOs26OrLater()) {
+                return RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
+            }
+            if (!visible) {
+                return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_NOT_VISIBLE))
+            }
+            if (fullscreen.isRequested) {
+                return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_BORDERLESS_ACTIVE))
+            }
+            val restored = restoreExclusive()
+            if (restored is RequestResult.Failure) return restored
+            // A visibility flush may have hidden the window; the controller must recheck live state.
+            return exclusiveController.enter(request, native.isVisible())
         }
         return exclusiveController.enter(request, visible)
     }
@@ -592,16 +616,11 @@ internal class AppKitChrome(
         }
 
     override var visible: Boolean
-        get() = if (closed) visibleNow else native.isVisible()
+        get() = if (closed || exclusiveControlled) visibleNow else native.isVisible()
         set(value) {
             if (closed) return
             visibleNow = value
-            if (value) {
-                native.makeKeyAndOrderFront(MemorySegment.NULL)
-                native.orderFrontRegardless()
-            } else {
-                native.orderOut(MemorySegment.NULL)
-            }
+            if (!exclusiveControlled) setNativeVisible(value)
         }
 
     override var resizable: Boolean
@@ -621,15 +640,18 @@ internal class AppKitChrome(
         }
 
     override var level: WindowLevel
-        get() = if (closed) levelNow else nativeLevel()
+        get() = if (closed || exclusiveControlled) levelNow else nativeLevel()
         set(value) {
             if (closed) return
             levelNow = value
-            native.setLevel(nativeLevelOf(value))
+            if (!exclusiveControlled) native.setLevel(nativeLevelOf(value))
         }
 
     override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (exclusiveControlled) {
+            return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
+        }
         val point = appKitTopLeft(position, readMainDisplayHeight())
             ?: return RequestResult.Failure(
                 RequestError.Invalid("position must be finite and the main display height must be positive"),
@@ -640,12 +662,18 @@ internal class AppKitChrome(
 
     override fun setMinSize(size: LogicalSize?): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (exclusiveControlled) {
+            return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
+        }
         native.setContentMinSize(NSSize(size?.width ?: 0.0, size?.height ?: 0.0))
         return RequestResult.Success(Unit)
     }
 
     override fun setMaxSize(size: LogicalSize?): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (exclusiveControlled) {
+            return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
+        }
         // AppKit has no "unset": the documented way to remove a maximum is to set an effectively
         // unreachable one.
         native.setContentMaxSize(NSSize(size?.width ?: UNBOUNDED, size?.height ?: UNBOUNDED))
@@ -661,7 +689,7 @@ internal class AppKitChrome(
             mode is FullscreenMode.Exclusive -> enterExclusive(mode, native.isVisible())
             mode == FullscreenMode.Borderless && exclusiveControlled ->
                 RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_ACTIVE))
-            mode == null && exclusiveControlled -> exclusiveController.exit()
+            mode == null && exclusiveControlled -> restoreExclusive()
             mode != null && !resizeable ->
                 RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
             mode != null && !native.isVisible() ->
@@ -687,13 +715,49 @@ internal class AppKitChrome(
         else -> WindowLevel.NORMAL
     }
 
-    /** AppKit aborts if the fullscreen bit is rewritten outside a transition; defer until it clears. */
+    /** Defer style writes during exclusive control and until any borderless FullScreen bit clears. */
     private fun applyStyleMask() {
-        if (fullscreen.isRequested || native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)) {
+        if (exclusiveControlled || fullscreen.isRequested ||
+            native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        ) {
             return
         }
         native.setStyleMask(styleMaskFor(decorated, resizeable))
         native.setCollectionBehavior(collectionBehaviorFor(native.collectionBehavior(), resizeable))
+    }
+
+    private fun restoreExclusive(): RequestResult<Unit> {
+        val result = exclusiveController.exit()
+        if (result is RequestResult.Success) flushExclusiveChrome()
+        return result
+    }
+
+    /** Reconcile latent intent once with the certified restored window, never a live presentation. */
+    private fun flushExclusiveChrome() {
+        val currentStyle = native.styleMask()
+        val desiredStyle = styleMaskFor(decorated, resizeable)
+        val currentCollection = native.collectionBehavior()
+        val desiredCollection = collectionBehaviorFor(currentCollection, resizeable)
+        val restoredFrame = if (currentStyle != desiredStyle) native.frame() else null
+        if (currentStyle != desiredStyle || currentCollection != desiredCollection) {
+            applyStyleMask()
+            // Decoration changes can resize the outer frame; preserve the certified restored frame.
+            if (restoredFrame != null && native.styleMask() != currentStyle) {
+                native.setFrame_display_animate(restoredFrame, true, false)
+            }
+        }
+        val desiredLevel = nativeLevelOf(levelNow)
+        if (native.level() != desiredLevel) native.setLevel(desiredLevel)
+        if (native.isVisible() != visibleNow) setNativeVisible(visibleNow)
+    }
+
+    private fun setNativeVisible(value: Boolean) {
+        if (value) {
+            native.makeKeyAndOrderFront(MemorySegment.NULL)
+            native.orderFrontRegardless()
+        } else {
+            native.orderOut(MemorySegment.NULL)
+        }
     }
 
     private fun nativeLevelOf(level: WindowLevel): Long = when (level) {

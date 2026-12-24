@@ -11,9 +11,11 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalSize
+import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.ScaleFactor
 import org.graphiks.kadre.SurfaceEvent
@@ -38,16 +40,25 @@ import org.graphiks.kffi.objc.CGDisplayModeIsUsableForDesktopGUI
 import org.graphiks.kffi.objc.CGDisplayModeRelease
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
+import org.graphiks.kffi.objc.NSNotificationCenter
 import org.graphiks.kffi.objc.NSScreen
+import org.graphiks.kffi.objc.NSSize
 import org.graphiks.kffi.objc.NSWindow
+import org.graphiks.kffi.objc.NSWindowCollectionBehavior
+import org.graphiks.kffi.objc.NSWindowDidEnterFullScreenNotification
+import org.graphiks.kffi.objc.NSWindowDidExitFullScreenNotification
+import org.graphiks.kffi.objc.NSWindowDidResizeNotification
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.objc.kCGFloatingWindowLevel
+import org.graphiks.kffi.objc.kCGNormalWindowLevel
 import org.graphiks.kffi.objc.appkit.AppKitDisplayServices
+import org.graphiks.kffi.objc.managed.observe
 
-internal const val APPKIT_EXCLUSIVE_RUN_DEADLINE_SECONDS: Long = 20L
+internal const val APPKIT_EXCLUSIVE_RUN_DEADLINE_SECONDS: Long = 60L
 internal const val APPKIT_EXCLUSIVE_CLEANUP_DEADLINE_SECONDS: Long = 10L
 
-private const val PHASE_DEADLINE_NANOS: Long = 5_000_000_000L
+private const val PHASE_DEADLINE_NANOS: Long = 15_000_000_000L
 private const val SETTLE_FRAMES: Int = 4
 private const val FRAME_SLEEP_MILLIS: Long = 16L
 private const val FRAME_TOLERANCE: Double = 0.001
@@ -110,6 +121,15 @@ private enum class ExclusivePhase {
     CREATE_SECOND,
     SECOND_ACTIVE,
     SECOND_CLOSED,
+    CREATE_CHROME,
+    ENTER_CHROME_ACTIVE,
+    CHROME_ACTIVE,
+    CHROME_ACTIVE_EXIT,
+    BORDERLESS_ACTIVE,
+    BORDERLESS_EXIT,
+    CHROME_RECOVERY_ENTRY,
+    CHROME_RECOVERY,
+    CHROME_RECOVERY_EXIT,
     CLEANING_UP,
     DONE,
 }
@@ -178,6 +198,86 @@ private data class NativeWindowSnapshot(
     }
 }
 
+private data class ScenarioSize(
+    val width: Double,
+    val height: Double,
+) {
+    fun isCloseTo(other: ScenarioSize): Boolean =
+        abs(width - other.width) <= FRAME_TOLERANCE &&
+            abs(height - other.height) <= FRAME_TOLERANCE
+
+
+    companion object {
+        fun capture(size: NSSize): ScenarioSize = ScenarioSize(size.width, size.height)
+    }
+}
+
+private data class ChromeNativeSnapshot(
+    val styleMask: Long,
+    val collectionBehavior: Long,
+    val frame: ScenarioFrame,
+    val level: Long,
+    val visible: Boolean,
+    val minSize: ScenarioSize,
+    val maxSize: ScenarioSize,
+) {
+    fun mutationCheck(actual: ChromeNativeSnapshot): CheckResult {
+        val ok = styleMask == actual.styleMask &&
+            collectionBehavior == actual.collectionBehavior &&
+            frame.isCloseTo(actual.frame) &&
+            level == actual.level &&
+            visible == actual.visible &&
+            minSize.isCloseTo(actual.minSize) &&
+            maxSize.isCloseTo(actual.maxSize)
+        return CheckResult(ok, "expected=$this actual=$actual")
+    }
+
+    companion object {
+        fun capture(window: NSWindow): ChromeNativeSnapshot {
+            val nativeFrame = window.frame()
+            val origin = nativeFrame.origin
+            val size = nativeFrame.size
+            return ChromeNativeSnapshot(
+                styleMask = window.styleMask().rawValue,
+                collectionBehavior = window.collectionBehavior().rawValue,
+                frame = ScenarioFrame(origin.x, origin.y, size.width, size.height),
+                level = window.level(),
+                visible = window.isVisible(),
+                minSize = ScenarioSize.capture(window.contentMinSize()),
+                maxSize = ScenarioSize.capture(window.contentMaxSize()),
+            )
+        }
+    }
+}
+
+private data class ChromeIntent(
+    val resizable: Boolean,
+    val decorations: Boolean,
+    val level: WindowLevel,
+    val visible: Boolean,
+)
+
+private val ACTIVE_CHROME_INTENT = ChromeIntent(
+    resizable = true,
+    decorations = false,
+    level = WindowLevel.ALWAYS_ON_BOTTOM,
+    visible = true,
+)
+
+private val BORDERLESS_CHROME_INTENT = ChromeIntent(
+    resizable = true,
+    decorations = true,
+    level = WindowLevel.NORMAL,
+    visible = true,
+)
+
+private val RECOVERY_CHROME_INTENT = ChromeIntent(
+    resizable = false,
+    decorations = true,
+    level = WindowLevel.ALWAYS_ON_TOP,
+    visible = false,
+)
+
 private data class SurfaceGeometry(
     val sizePx: PhysicalSize,
     val sizeLogical: LogicalSize,
@@ -215,9 +315,22 @@ private class ExclusiveScenarioApplication(
     private var initialCreatedReceived: Boolean = false
     private var initialCreatedLayerAddress: Long? = null
     private val transitionEvents = mutableListOf<WindowEvent>()
+    private val borderlessObservations = mutableListOf<AutoCloseable>()
+    private var borderlessEnterNotifications: Int = 0
+    private var borderlessExitNotifications: Int = 0
 
     private var secondWindow: Window? = null
     private var secondNative: NSWindow? = null
+    private var chromeWindow: Window? = null
+    private var chromeNative: NSWindow? = null
+    private var chromeLayerAddress: Long? = null
+    private var chromeOpeningSnapshot: NativeWindowSnapshot? = null
+    private var chromeOpeningMinSize: ScenarioSize? = null
+    private var chromeOpeningMaxSize: ScenarioSize? = null
+    private var recoveryResizeObservation: AutoCloseable? = null
+    private var recoveryMutationPending: Boolean = false
+    private var recoveryStyleMutationObserved: Boolean = false
+    private var recoveryInjectionFailure: String? = null
     private var lastCloseRestorationDetail: String = "no readback attempted"
     private val ownedWindows = mutableListOf<Window>()
 
@@ -245,6 +358,10 @@ private class ExclusiveScenarioApplication(
         }
     }
 
+    override fun onExit(host: ApplicationHost) {
+        closeBorderlessObservations()
+    }
+
     override fun onAboutToWait(host: ApplicationHost) {
         pace(host)
         if (phase == ExclusivePhase.DONE) return
@@ -260,6 +377,15 @@ private class ExclusiveScenarioApplication(
                 ExclusivePhase.CREATE_SECOND -> createSecondWindow(host)
                 ExclusivePhase.SECOND_ACTIVE -> settleSecondEntry(host)
                 ExclusivePhase.SECOND_CLOSED -> awaitSecondClose(host)
+                ExclusivePhase.CREATE_CHROME -> createChromeWindow(host)
+                ExclusivePhase.ENTER_CHROME_ACTIVE -> enterChromeActive(host)
+                ExclusivePhase.CHROME_ACTIVE -> settleChromeActive(host)
+                ExclusivePhase.CHROME_ACTIVE_EXIT -> settleChromeActiveExit(host)
+                ExclusivePhase.BORDERLESS_ACTIVE -> settleBorderlessActive(host)
+                ExclusivePhase.BORDERLESS_EXIT -> settleBorderlessExit(host)
+                ExclusivePhase.CHROME_RECOVERY_ENTRY -> settleChromeRecoveryEntry(host)
+                ExclusivePhase.CHROME_RECOVERY -> settleChromeRecovery(host)
+                ExclusivePhase.CHROME_RECOVERY_EXIT -> settleChromeRecoveryExit(host)
                 ExclusivePhase.CLEANING_UP -> awaitCleanup(host)
                 ExclusivePhase.DONE -> Unit
             }
@@ -275,6 +401,11 @@ private class ExclusiveScenarioApplication(
             System.nanoTime() + APPKIT_EXCLUSIVE_CLEANUP_DEADLINE_SECONDS * NANOS_PER_SECOND
         } else {
             cleanupDeadlineNanos
+        }
+        try {
+            closeBorderlessObservations()
+        } catch (error: Throwable) {
+            log.verify("borderless notification observers close", false, error.toString())
         }
         try {
             closeOwnedWindows()
@@ -509,9 +640,565 @@ private class ExclusiveScenarioApplication(
         lastCloseRestorationDetail = mode.detail
         if (!mode.ok) return
         log.verify("close-driven display restoration", true, mode.detail)
-        phase = ExclusivePhase.DONE
+        beginPhase(ExclusivePhase.CREATE_CHROME)
+    }
+
+    private fun closeBorderlessObservations() {
+        borderlessObservations.forEach { observation -> observation.close() }
+        borderlessObservations.clear()
+    }
+
+    private fun createChromeWindow(host: ApplicationHost) {
+        val existingWindows = nativeWindowNumbers()
+        val created = host.createWindow(scenarioAttributes("kadre exclusive chrome", null))
+        val window = created.getOrNull()
+        if (window == null) {
+            log.verify("chrome window created", false, created.toString())
+            finishWithFailure(host)
+            return
+        }
+        ownedWindows += window
+        chromeWindow = window
+        val native = findNewNativeWindow(existingWindows)
+        chromeNative = native
+        chromeLayerAddress = layerAddress(window)
+        val visibleFixed = native.isVisible() &&
+            !native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskResizable)
+        val ok = created is RequestResult.Success && visibleFixed
+        log.verify("chrome window created", ok, "result=$created visibleFixed=$visibleFixed")
+        if (!ok) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.ENTER_CHROME_ACTIVE)
+    }
+
+    private fun enterChromeActive(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val native = requireNotNull(chromeNative)
+        chromeOpeningSnapshot = NativeWindowSnapshot.capture(native)
+        chromeOpeningMinSize = ScenarioSize.capture(native.contentMinSize())
+        chromeOpeningMaxSize = ScenarioSize.capture(native.contentMaxSize())
+        val freshRequest = freshExclusiveRequest(host)
+        request = freshRequest
+        val result = requireNotNull(window.chrome).setFullscreen(freshRequest)
+        val mode = currentModeCheck(requireNotNull(alternate).identity, expectedCFEqualInitial = false)
+        val currentLayer = layerAddress(window)
+        val layer = currentLayer == chromeLayerAddress
+        val ok = result is RequestResult.Success && mode.ok && layer
+        log.verify(
+            "chrome active exclusive entry certified",
+            ok,
+            "result=$result layer=${layer} ${mode.detail}",
+        )
+        if (!ok) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.CHROME_ACTIVE)
+    }
+
+    private fun settleChromeActive(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+
+        val beforeDirect = ChromeNativeSnapshot.capture(native)
+        val directResult = chrome.setFullscreen(FullscreenMode.Borderless)
+        val directReadback = beforeDirect.mutationCheck(ChromeNativeSnapshot.capture(native))
+        val directMode = currentModeCheck(
+            requireNotNull(alternate).identity,
+            expectedCFEqualInitial = false,
+        )
+        val directInvalid = directResult is RequestResult.Failure &&
+            directResult.error is RequestError.Invalid
+        val directLayer = layerAddress(window) == chromeLayerAddress
+        val directOk = directInvalid && directReadback.ok && directMode.ok && directLayer
+        log.verify(
+            "direct Exclusive to Borderless returns Invalid and preserves exclusive mode",
+            directOk,
+            "result=$directResult layer=$directLayer ${directReadback.detail} ${directMode.detail}",
+        )
+        if (!directOk) {
+            chrome.setFullscreen(null)
+            finishWithFailure(host)
+            return
+        }
+
+        verifyImmediateTitle("Active title changes immediately", "kadre exclusive chrome active")
+        verifyDeferredChromeMutation("Active resizable records intent without native mutation") {
+            chrome.resizable = true
+            chrome.resizable
+        }
+        verifyDeferredChromeMutation("Active decorations records intent without native mutation") {
+            chrome.decorations = false
+            !chrome.decorations
+        }
+        verifyDeferredChromeMutation("Active level records intent without native mutation") {
+            chrome.level = WindowLevel.ALWAYS_ON_BOTTOM
+            chrome.level == WindowLevel.ALWAYS_ON_BOTTOM
+        }
+        verifyDeferredChromeMutation("Active visible records intent without native mutation") {
+            chrome.visible = false
+            !chrome.visible
+        }
+        verifyDeferredChromeMutation("Active visible latest intent records without native mutation") {
+            chrome.visible = true
+            chrome.visible
+        }
+        verifyInvalidChromeRequest("Active setPosition returns Invalid without native mutation") {
+            chrome.setPosition(LogicalPosition(17.0, 19.0))
+        }
+        verifyInvalidChromeRequest("Active setMinSize returns Invalid without native mutation") {
+            chrome.setMinSize(LogicalSize(11.0, 13.0))
+        }
+        verifyInvalidChromeRequest("Active setMaxSize returns Invalid without native mutation") {
+            chrome.setMaxSize(LogicalSize(37_000.0, 39_000.0))
+        }
+        val activeMode = currentModeCheck(
+            requireNotNull(alternate).identity,
+            expectedCFEqualInitial = false,
+        )
+        log.verify("exclusive mode remains certified after Active chrome requests", activeMode.ok, activeMode.detail)
+
+        val result = chrome.setFullscreen(null)
+        val accepted = result is RequestResult.Success
+        log.verify("Active setFullscreen(null) succeeds after chrome intent", accepted, result.toString())
+        if (!accepted) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.CHROME_ACTIVE_EXIT)
+    }
+
+    private fun settleChromeActiveExit(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+        val initial = requireNotNull(initialMode)
+        val mode = currentModeCheck(initial.identity, expectedCFEqualInitial = true)
+        log.verify("Active chrome exit restores initial display mode", mode.ok, mode.detail)
+
+        val snapshot = ChromeNativeSnapshot.capture(native)
+        val opening = requireNotNull(chromeOpeningSnapshot)
+        val frameRestored = opening.frame.isCloseTo(snapshot.frame)
+        log.verify(
+            "Active chrome exit restores opening frame",
+            frameRestored,
+            "expected=${opening.frame} actual=${snapshot.frame}",
+        )
+        val intent = chromeIntentCheck(native, ACTIVE_CHROME_INTENT)
+        log.verify(
+            "Active chrome exit flushes latest style collection level and visibility",
+            intent.ok,
+            intent.detail,
+        )
+        val currentLayer = layerAddress(window)
+        val layer = currentLayer == chromeLayerAddress
+        log.verify(
+            "layer address unchanged during Active chrome exit",
+            layer,
+            "expected=${chromeLayerAddress} actual=$currentLayer",
+        )
+        if (!mode.ok || !frameRestored || !layer) {
+            finishWithFailure(host)
+            return
+        }
+
+        // Match the working borderless fixture: decorated entry with the opening size limits.
+        val openingMinSize = requireNotNull(chromeOpeningMinSize)
+        val openingMaxSize = requireNotNull(chromeOpeningMaxSize)
+        val minSizeResult = chrome.setMinSize(
+            LogicalSize(openingMinSize.width, openingMinSize.height),
+        )
+        val maxSizeResult = chrome.setMaxSize(
+            LogicalSize(openingMaxSize.width, openingMaxSize.height),
+        )
+        val actualMinSize = ScenarioSize.capture(native.contentMinSize())
+        val actualMaxSize = ScenarioSize.capture(native.contentMaxSize())
+        val sizesRestored = minSizeResult is RequestResult.Success &&
+            maxSizeResult is RequestResult.Success &&
+            openingMinSize.isCloseTo(actualMinSize) && openingMaxSize.isCloseTo(actualMaxSize)
+        log.verify(
+            "valid main-thread size writes restore opening limits after exclusive exit",
+            sizesRestored,
+            "minResult=$minSizeResult maxResult=$maxSizeResult " +
+                "expectedMin=$openingMinSize actualMin=$actualMinSize " +
+                "expectedMax=$openingMaxSize actualMax=$actualMaxSize",
+        )
+        if (!sizesRestored) {
+            finishWithFailure(host)
+            return
+        }
+        chrome.visible = true
+        chrome.resizable = false
+        chrome.resizable = true
+        chrome.decorations = true
+        chrome.level = WindowLevel.NORMAL
+        val normalized = chromeIntentCheck(native, BORDERLESS_CHROME_INTENT)
+        log.verify(
+            "valid main-thread chrome writes remain immediate after exclusive exit",
+            normalized.ok,
+            normalized.detail,
+        )
+        if (!normalized.ok) {
+            finishWithFailure(host)
+            return
+        }
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        borderlessObservations += center.observe(name = NSWindowDidEnterFullScreenNotification) {
+            borderlessEnterNotifications++
+        }
+        borderlessObservations += center.observe(name = NSWindowDidExitFullScreenNotification) {
+            borderlessExitNotifications++
+        }
+        val borderlessResult = chrome.setFullscreen(FullscreenMode.Borderless)
+        val borderlessAccepted = borderlessResult is RequestResult.Success
+        log.verify(
+            "valid borderless entry after exclusive succeeds",
+            borderlessAccepted,
+            borderlessResult.toString(),
+        )
+        if (!borderlessAccepted) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.BORDERLESS_ACTIVE)
+    }
+
+    private fun settleBorderlessActive(host: ApplicationHost) {
+        frames++
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+        val maskEntered = native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val enterNotified = borderlessEnterNotifications > 0
+        if (!maskEntered || !enterNotified || frames < SETTLE_FRAMES) return
+
+        val freshRequest = freshExclusiveRequest(host)
+        request = freshRequest
+        val beforeDirect = ChromeNativeSnapshot.capture(native)
+        val directResult = chrome.setFullscreen(freshRequest)
+        val directReadback = beforeDirect.mutationCheck(ChromeNativeSnapshot.capture(native))
+        val directMode = currentModeCheck(
+            requireNotNull(initialMode).identity,
+            expectedCFEqualInitial = true,
+        )
+        val directInvalid = directResult is RequestResult.Failure &&
+            directResult.error is RequestError.Invalid
+        val stillBorderless = native.styleMask().contains(
+            NSWindowStyleMask.NSWindowStyleMaskFullScreen,
+        )
+        val directOk = directInvalid && directReadback.ok && directMode.ok && stillBorderless
+        log.verify(
+            "direct Borderless to Exclusive returns Invalid and preserves borderless mode",
+            directOk,
+            "result=$directResult stillBorderless=$stillBorderless " +
+                "${directReadback.detail} ${directMode.detail}",
+        )
+        val exitResult = chrome.setFullscreen(null)
+        val exitAccepted = exitResult is RequestResult.Success
+        log.verify(
+            "borderless setFullscreen(null) after refused exclusive succeeds",
+            exitAccepted,
+            exitResult.toString(),
+        )
+        if (!directOk || !exitAccepted) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.BORDERLESS_EXIT)
+    }
+
+    private fun settleBorderlessExit(host: ApplicationHost) {
+        frames++
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+        val maskCleared = !native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val exitNotified = borderlessExitNotifications > 0
+        if (!maskCleared || !exitNotified || frames < SETTLE_FRAMES) return
+        val mode = currentModeCheck(
+            requireNotNull(initialMode).identity,
+            expectedCFEqualInitial = true,
+        )
+        log.verify("borderless exit restores initial display mode", mode.ok, mode.detail)
+        val intent = chromeIntentCheck(native, BORDERLESS_CHROME_INTENT)
+        log.verify("borderless exit preserves valid chrome behavior", intent.ok, intent.detail)
+        if (!mode.ok || !intent.ok) {
+            finishWithFailure(host)
+            return
+        }
+        chrome.decorations = false
+        chrome.level = WindowLevel.ALWAYS_ON_BOTTOM
+        val normalized = chromeIntentCheck(native, ACTIVE_CHROME_INTENT)
+        log.verify(
+            "valid chrome writes after borderless exit remain immediate",
+            normalized.ok,
+            normalized.detail,
+        )
+        if (!normalized.ok) {
+            finishWithFailure(host)
+            return
+        }
+
+        chromeOpeningSnapshot = NativeWindowSnapshot.capture(native)
+        val freshRequest = freshExclusiveRequest(host)
+        request = freshRequest
+        val result = requireNotNull(window.chrome).setFullscreen(freshRequest)
+        val entryMode = currentModeCheck(
+            requireNotNull(alternate).identity,
+            expectedCFEqualInitial = false,
+        )
+        val currentLayer = layerAddress(window)
+        val layer = currentLayer == chromeLayerAddress
+        val ok = result is RequestResult.Success && entryMode.ok && layer
+        log.verify(
+            "chrome recovery exclusive entry certified",
+            ok,
+            "result=$result layer=$layer ${entryMode.detail}",
+        )
+        if (!ok) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.CHROME_RECOVERY_ENTRY)
+    }
+
+    private fun settleChromeRecoveryEntry(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+        val mode = currentModeCheck(
+            requireNotNull(alternate).identity,
+            expectedCFEqualInitial = false,
+        )
+        val layer = layerAddress(window) == chromeLayerAddress
+        log.verify("chrome recovery presentation remains certified", mode.ok && layer, mode.detail)
+        if (!mode.ok || !layer) {
+            finishWithFailure(host)
+            return
+        }
+
+        // DidResize follows restoreStyle during restoreFrame. The opening intent is undecorated,
+        // so toggling only resizable changes verification style without title-bar geometry.
+        val opening = requireNotNull(chromeOpeningSnapshot)
+        val temporaryStyleMask = opening.styleMask xor
+            NSWindowStyleMask.NSWindowStyleMaskResizable.rawValue
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        recoveryMutationPending = true
+        recoveryStyleMutationObserved = false
+        recoveryInjectionFailure = null
+        recoveryResizeObservation = center.observe(
+            name = NSWindowDidResizeNotification,
+            objectFilter = native.ptr,
+        ) {
+            if (recoveryMutationPending) {
+                recoveryMutationPending = false
+                try {
+                    native.setStyleMask(NSWindowStyleMask(temporaryStyleMask))
+                    recoveryStyleMutationObserved = true
+                } catch (error: Throwable) {
+                    recoveryInjectionFailure = error.toString()
+                }
+            }
+        }
+        val result = try {
+            chrome.setFullscreen(null)
+        } finally {
+            clearRecoveryResizeInjection()
+        }
+        val expectedFailure = result is RequestResult.Failure &&
+            result.error is RequestError.Platform
+        val restoredMode = currentModeCheck(
+            requireNotNull(initialMode).identity,
+            expectedCFEqualInitial = true,
+        )
+        val ok = expectedFailure && restoredMode.ok && recoveryStyleMutationObserved &&
+            recoveryInjectionFailure == null
+        log.verify(
+            "partial style restoration enters Recovery with display restored",
+            ok,
+            "result=$result mutationObserved=$recoveryStyleMutationObserved " +
+                "injectionFailure=$recoveryInjectionFailure ${restoredMode.detail}",
+        )
+        if (!ok) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.CHROME_RECOVERY)
+    }
+
+    private fun settleChromeRecovery(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+
+        verifyImmediateTitle("Recovery title changes immediately", "kadre exclusive chrome recovery")
+        verifyDeferredChromeMutation("Recovery resizable records intent without native mutation") {
+            chrome.resizable = false
+            !chrome.resizable
+        }
+        verifyDeferredChromeMutation("Recovery decorations records intent without native mutation") {
+            chrome.decorations = true
+            chrome.decorations
+        }
+        verifyDeferredChromeMutation("Recovery level records intent without native mutation") {
+            chrome.level = WindowLevel.ALWAYS_ON_TOP
+            chrome.level == WindowLevel.ALWAYS_ON_TOP
+        }
+        verifyDeferredChromeMutation("Recovery visible records intent without native mutation") {
+            chrome.visible = false
+            !chrome.visible
+        }
+        verifyInvalidChromeRequest("Recovery setPosition returns Invalid without native mutation") {
+            chrome.setPosition(LogicalPosition(23.0, 29.0))
+        }
+        verifyInvalidChromeRequest("Recovery setMinSize returns Invalid without native mutation") {
+            chrome.setMinSize(LogicalSize(17.0, 19.0))
+        }
+        verifyInvalidChromeRequest("Recovery setMaxSize returns Invalid without native mutation") {
+            chrome.setMaxSize(LogicalSize(41_000.0, 43_000.0))
+        }
+        val mode = currentModeCheck(
+            requireNotNull(initialMode).identity,
+            expectedCFEqualInitial = true,
+        )
+        log.verify("Recovery chrome requests leave initial display mode restored", mode.ok, mode.detail)
+        if (!mode.ok) {
+            finishWithFailure(host)
+            return
+        }
+
+        try {
+            clearRecoveryResizeInjection()
+        } catch (error: Throwable) {
+            log.verify("recovery resize injection clears before retry", false, error.toString())
+            finishWithFailure(host)
+            return
+        }
+        val result = chrome.setFullscreen(null)
+        val accepted = result is RequestResult.Success
+        log.verify(
+            "certified Recovery retry succeeds after injection removal",
+            accepted,
+            result.toString(),
+        )
+        if (!accepted) {
+            finishWithFailure(host)
+            return
+        }
+        beginPhase(ExclusivePhase.CHROME_RECOVERY_EXIT)
+    }
+
+    private fun settleChromeRecoveryExit(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val native = requireNotNull(chromeNative)
+        val mode = currentModeCheck(
+            requireNotNull(initialMode).identity,
+            expectedCFEqualInitial = true,
+        )
+        log.verify("Recovery retry restores initial display mode", mode.ok, mode.detail)
+        val snapshot = ChromeNativeSnapshot.capture(native)
+        val opening = requireNotNull(chromeOpeningSnapshot)
+        val frameRestored = opening.frame.isCloseTo(snapshot.frame)
+        log.verify(
+            "Recovery retry restores opening frame",
+            frameRestored,
+            "expected=${opening.frame} actual=${snapshot.frame}",
+        )
+        val intent = chromeIntentCheck(native, RECOVERY_CHROME_INTENT)
+        log.verify(
+            "Recovery retry flushes latest style collection level and visibility",
+            intent.ok,
+            intent.detail,
+        )
+        val currentLayer = layerAddress(window)
+        val layer = currentLayer == chromeLayerAddress
+        log.verify(
+            "layer address unchanged during Recovery chrome exit",
+            layer,
+            "expected=${chromeLayerAddress} actual=$currentLayer",
+        )
+        if (!mode.ok || !frameRestored || !layer) {
+            finishWithFailure(host)
+            return
+        }
+
+        window.close()
+        ownedWindows.remove(window)
         log.verify("scenario completes within internal run deadline", true)
+        phase = ExclusivePhase.DONE
         host.exit()
+    }
+
+    private fun freshExclusiveRequest(host: ApplicationHost): FullscreenMode.Exclusive {
+        val currentPrimary = host.displays()?.primary ?: error("AppKit reported no primary monitor")
+        val expectedDisplayId = requireNotNull(displayId)
+        check((currentPrimary as? AppKitMonitor)?.displayId == expectedDisplayId) {
+            "refreshed primary monitor does not match display $expectedDisplayId"
+        }
+        return FullscreenMode.Exclusive(
+            monitor = currentPrimary,
+            mode = requireNotNull(alternate).publicMode,
+        )
+    }
+
+    private fun verifyImmediateTitle(label: String, value: String) {
+        val chrome = requireNotNull(requireNotNull(chromeWindow).chrome)
+        val native = requireNotNull(chromeNative)
+        val before = ChromeNativeSnapshot.capture(native)
+        chrome.title = value
+        val actualTitle = native.titleAsString()
+        val readback = before.mutationCheck(ChromeNativeSnapshot.capture(native))
+        val ok = chrome.title == value && actualTitle == value && readback.ok
+        log.verify(
+            label,
+            ok,
+            "getter=${chrome.title} native=$actualTitle ${readback.detail}",
+        )
+    }
+
+    private fun verifyDeferredChromeMutation(label: String, mutation: () -> Boolean) {
+        val native = requireNotNull(chromeNative)
+        val before = ChromeNativeSnapshot.capture(native)
+        val intentOk = mutation()
+        val readback = before.mutationCheck(ChromeNativeSnapshot.capture(native))
+        log.verify(label, intentOk && readback.ok, "intentOk=$intentOk ${readback.detail}")
+    }
+
+    private fun verifyInvalidChromeRequest(
+        label: String,
+        request: () -> RequestResult<Unit>,
+    ) {
+        val native = requireNotNull(chromeNative)
+        val before = ChromeNativeSnapshot.capture(native)
+        val result = request()
+        val invalid = result is RequestResult.Failure && result.error is RequestError.Invalid
+        val readback = before.mutationCheck(ChromeNativeSnapshot.capture(native))
+        log.verify(
+            label,
+            invalid && readback.ok,
+            "result=$result ${readback.detail}",
+        )
+    }
+
+    private fun clearRecoveryResizeInjection() {
+        val observation = recoveryResizeObservation
+        recoveryResizeObservation = null
+        recoveryMutationPending = false
+        observation?.close()
     }
 
     private fun awaitCleanup(host: ApplicationHost) {
@@ -628,6 +1315,12 @@ private class ExclusiveScenarioApplication(
 
     private fun closeOwnedWindows(report: Boolean = true) {
         var failures = 0
+        try {
+            clearRecoveryResizeInjection()
+        } catch (error: Throwable) {
+            failures++
+            log.verify("recovery resize injection clears during cleanup", false, error.toString())
+        }
         for (window in ownedWindows) {
             try {
                 window.close()
@@ -677,6 +1370,44 @@ private class ExclusiveScenarioApplication(
             log.verify("all copied display-mode references released", false, error.toString())
         }
     }
+}
+
+private fun nativeLevelForIntent(level: WindowLevel): Long = when (level) {
+    WindowLevel.NORMAL -> kCGNormalWindowLevel().toLong()
+    WindowLevel.ALWAYS_ON_TOP -> kCGFloatingWindowLevel().toLong()
+    WindowLevel.ALWAYS_ON_BOTTOM -> kCGNormalWindowLevel().toLong() - 1L
+}
+
+private fun chromeIntentCheck(window: NSWindow, expected: ChromeIntent): CheckResult {
+    val style = window.styleMask()
+    val titled = style.contains(NSWindowStyleMask.NSWindowStyleMaskTitled)
+    val closable = style.contains(NSWindowStyleMask.NSWindowStyleMaskClosable)
+    val miniaturizable = style.contains(NSWindowStyleMask.NSWindowStyleMaskMiniaturizable)
+    val decorationsOk = if (expected.decorations) {
+        titled && closable && miniaturizable
+    } else {
+        !titled && !closable && !miniaturizable
+    }
+    val resizableOk = style.contains(
+        NSWindowStyleMask.NSWindowStyleMaskResizable,
+    ) == expected.resizable
+    val fullScreenCleared = !style.contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+    val fullScreenPrimary =
+        NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+    val collection = window.collectionBehavior().rawValue
+    val collectionOk = ((collection and fullScreenPrimary) != 0L) == expected.resizable
+    val expectedLevel = nativeLevelForIntent(expected.level)
+    val actualLevel = window.level()
+    val actualVisible = window.isVisible()
+    val ok = decorationsOk && resizableOk && fullScreenCleared && collectionOk &&
+        actualLevel == expectedLevel && actualVisible == expected.visible
+    return CheckResult(
+        ok,
+        "expected=$expected expectedLevel=$expectedLevel actualStyle=${style.rawValue} " +
+            "actualCollection=$collection actualLevel=$actualLevel actualVisible=$actualVisible " +
+            "decorationsOk=$decorationsOk resizableOk=$resizableOk " +
+            "fullScreenCleared=$fullScreenCleared collectionOk=$collectionOk",
+    )
 }
 
 private fun scenarioAttributes(
