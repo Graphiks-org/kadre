@@ -51,6 +51,17 @@ public sealed interface FullscreenMode {
     /**
      * Exclusive or dedicated fullscreen on [monitor] (the current one when `null`), using [mode]
      * when the platform can be asked for one, or the current resolution when `null`.
+     *
+     * The request resolves to exactly one native display and one native mode identity before any
+     * capture, and resolution only reads: it opens no lease and leaves the current mode untouched.
+     * A [monitor] that is not one of the current displays is refused, and a [mode] is refused when
+     * no native mode matches it or when several distinct native identities share its public value.
+     * [VideoMode] deliberately omits the native identity, so choosing among identities that share a
+     * size and refresh rate would set a mode the caller did not ask for; ambiguity is rejected
+     * rather than resolved arbitrarily.
+     *
+     * AppKit honours this on macOS 26 and later only, where it reports
+     * [Capability.EXCLUSIVE_FULLSCREEN]; earlier systems answer [RequestError.Unsupported].
      */
     public data class Exclusive(
         public val monitor: Monitor? = null,

@@ -28,6 +28,11 @@ public data class WindowAttributes(
     public val resizable: Boolean = true,
     public val decorations: Boolean = true,
     public val level: WindowLevel = WindowLevel.NORMAL,
+    /**
+     * Fullscreen mode to enter at creation. An AppKit [FullscreenMode.Exclusive] request requires a
+     * visible window, is honoured on macOS 26 and later only, and fails creation rather than
+     * returning a windowed window as a silent downgrade when entry does not succeed.
+     */
     public val fullscreen: FullscreenMode? = null,
     /**
      * Requirements the consumer's rendering API imposes on the native handle.
@@ -50,6 +55,13 @@ public data class WindowAttributes(
  * `null` on [Window.chrome] means the platform has no chrome to control, not that it is
  * unimplemented: the web canvas and the mobile views are hosted by the application, so there is no
  * window to title, decorate or move.
+ *
+ * While an AppKit exclusive-fullscreen session is active or recovering, [resizable],
+ * [decorations], [level] and [visible] record intent but defer the native write, and their getters
+ * report that intent; the latest values are applied once the window is restored. [setPosition],
+ * [setMinSize] and [setMaxSize] report [RequestError.Invalid] in that state. The transition keeps
+ * the same `CAMetalLayer` and native surface address, so no synthetic surface `Created`/`Lost` is
+ * emitted for a mode change.
  */
 public interface WindowChrome {
     public var title: String
@@ -76,7 +88,24 @@ public interface WindowChrome {
      *
      * [FullscreenMode.Borderless] is available wherever a window is; [FullscreenMode.Exclusive] is
      * only honoured where [Capability.EXCLUSIVE_FULLSCREEN] is reported, and is a no-op request
-     * elsewhere (reported as [RequestError.Unsupported], never silently downgraded).
+     * elsewhere (reported as [RequestError.Unsupported], never silently downgraded). On AppKit that
+     * capability requires macOS 26 or later.
+     *
+     * Exclusive fullscreen requires a visible window and accepts fixed-size windows, because it
+     * does not use the system fullscreen animation; the visible + resizable guards that
+     * [FullscreenMode.Borderless] keeps are unchanged. A direct switch between [Borderless] and
+     * [Exclusive] is refused with [RequestError.Invalid]: call `setFullscreen(null)` first and wait
+     * for the exit, so an in-flight borderless animation is never composed with an exclusive
+     * capture.
+     *
+     * When an exclusive entry or exit only partly succeeds, the window keeps every lease that still
+     * needs restoration and reports [RequestError.Platform]; the next fullscreen request retries
+     * that cleanup before any new work, and no new presentation starts until it succeeds. Requesting
+     * the mode that is already active is a no-op only after a readback certifies it.
+     *
+     * Automatic reconciliation after an external display is unplugged or reconfigured is out of
+     * scope: the next explicit request reads the native state back and reports
+     * [RequestError.Platform] on divergence instead of returning a false no-op success.
      */
     public fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit>
 }

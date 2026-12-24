@@ -87,6 +87,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kadre-appkit` completes real borderless fullscreen transitions in an
   unbundled JVM. Native scenarios verify the enter/exit notifications and the
   style mask, including a window that becomes resizable after its creation.
+- `kadre-appkit` supports exclusive fullscreen on macOS 26 and later through
+  creation attributes and `WindowChrome.setFullscreen`, reported as
+  `Capability.EXCLUSIVE_FULLSCREEN`. A request resolves a public monitor and
+  video mode to exactly one CoreGraphics display ID and native mode identity
+  before any capture, refusing a foreign or stale monitor and rejecting a mode
+  that is unavailable or ambiguous rather than choosing arbitrarily. Exclusive
+  mode requires a visible window but accepts fixed-size windows, and a direct
+  Borderless ↔ Exclusive switch is refused: call `setFullscreen(null)` first.
+  Conflicting chrome writes are deferred during exclusive control and applied
+  after restoration, the existing `CAMetalLayer` and surface address are
+  preserved across the transition, and display mode, window style, frame and
+  level are restored on exit or close. A partly failed entry or exit keeps the
+  leases that still need restoration and retries them on the next request.
+  Known limitation: automatic reconciliation after an external display is
+  unplugged or reconfigured is out of scope; the next explicit request reads
+  the native state back and reports `RequestError.Platform` on divergence
+  instead of a false no-op success.
 - `org.graphiks.kadre.wayland`: the Wayland windowing backend, built on
   `kffi-wayland`. It creates `xdg_toplevel` windows, publishes
   `NativeSurface.Wayland` from the compositor's first `configure` and honours
