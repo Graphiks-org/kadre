@@ -300,6 +300,36 @@ docker/wayland-preview/run-test-main.sh kadre-wayland-decoration-test \
   org.graphiks.kadre.wayland.WaylandDecorationDriverKt creation-failure
 ```
 
+`WaylandResizeDriverKt` runs the permanent resize scenario against the same
+`kadre-wayland-decoration-test` container (port **5901**), also deliberately
+not part of `jvmCheck`. Its single scenario is `resize <after.png>`: one
+floating demo window with `decorations = false` must deliver an initial
+`SurfaceEvent.Created` at exactly **800×480** real content, then receives two
+sway commands, `[app_id="org.graphiks.kadre.demo"] resize set 640 400` then
+`[app_id="org.graphiks.kadre.demo"] resize set 720 440`, and must deliver
+**two distinct nonzero command-driven `SurfaceEvent.Resized` sizes**. The size
+oracle is only what the backend delivers through `SurfaceEvent.Created` and
+`SurfaceEvent.Resized`, plus the exact dimensions of the buffer attached for
+each delivered event: every event, including duplicates, gets a freshly
+allocated buffer whose width/height must equal the event size exactly, and the
+replacement is attached and flushed before the previous buffer is retired with
+`WaylandShmBuffer.retire()`. Sway command dimensions are **not** assumed to
+equal client content dimensions — they can describe the outer frame — and IPC
+`geometry` is **not** the oracle; IPC reads serve only as the mapping-readiness
+gate. One bounded `grim` capture is written to `<after.png>`, then a **100 ms**
+post-capture observation window follows during which any late size change fails
+the run. The process prints `RESULT ok` and exits 0 on success, or
+`RESULT <n> failure(s)` and exits 1 otherwise. Build, copy and run it through
+the same preview helper:
+
+```bash
+./gradlew :kadre-wayland:waylandConformanceDist
+docker exec kadre-wayland-decoration-test rm -rf /opt/kadre-conformance
+docker cp kadre-wayland/build/wayland-conformance kadre-wayland-decoration-test:/opt/kadre-conformance
+docker/wayland-preview/run-test-main.sh kadre-wayland-decoration-test \
+  org.graphiks.kadre.wayland.WaylandResizeDriverKt resize /tmp/resize-after.png
+```
+
 For the demo input smoke, noble's `wtype 0.4` package emits a minimal keymap and
 maps every attempted `a` form to code 1. Use the deterministic Escape stimulus and
 let the initial delay establish focus first:
