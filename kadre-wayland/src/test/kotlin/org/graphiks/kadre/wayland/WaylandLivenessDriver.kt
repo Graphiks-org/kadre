@@ -13,7 +13,7 @@ import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
 
-/** Native scenarios for event-loop liveness and topology, run one process per scenario. */
+/** Native checks for event-loop liveness and topology, run one process per invocation. */
 private var failures = 0
 
 private fun verify(label: String, ok: Boolean, detail: String = "") {
@@ -40,7 +40,7 @@ public fun main(args: Array<String>): Unit {
                 "disconnect" -> runDisconnectScenario(toolkit)
                 "appid" -> runAppIdScenario(toolkit, args.getOrNull(1) ?: "org.graphiks.kadre.liveness")
                 else -> {
-                    System.err.println("unknown scenario: $scenario")
+                    System.err.println("unknown command: $scenario")
                     exitProcess(2)
                 }
             }
@@ -154,7 +154,7 @@ private fun runAppIdScenario(toolkit: WaylandToolkit, expectedAppId: String) {
     try {
         loop.runBlocking(application)
     } finally {
-        buffer?.close()
+        buffer?.retire()
         createdWindow?.close()
         loop.close()
     }
