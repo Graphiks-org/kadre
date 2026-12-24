@@ -19,3 +19,22 @@ mavenPublishing {
 tasks.withType<Test>().configureEach {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
 }
+
+val win32LifecycleScenario = providers.gradleProperty("win32Scenario").orElse("managed-close").get()
+
+tasks.register<JavaExec>("win32WindowLifecycle") {
+    group = "verification"
+    description = "Drives one Win32 window lifecycle scenario in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32WindowLifecycleDriverKt")
+    args(win32LifecycleScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 lifecycle scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
