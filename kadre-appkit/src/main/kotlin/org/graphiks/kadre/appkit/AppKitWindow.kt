@@ -23,6 +23,7 @@ import org.graphiks.kffi.objc.managed.ObjCPointerTracking
 import org.graphiks.kffi.objc.managed.allocate
 import org.graphiks.kffi.objc.managed.installPointerTracking
 import org.graphiks.kffi.objc.managed.release
+import org.graphiks.kffi.posix.DarwinProcess
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.Insets
@@ -127,6 +128,7 @@ internal class AppKitWindow(
 
     override fun close() {
         if (isClosed) return
+        check(DarwinProcess.isMainThread()) { "AppKit windows must be closed on the main thread" }
         isClosed = true
         redrawRequested = false
         input.close()
@@ -144,8 +146,18 @@ internal class AppKitWindow(
                 }
             }
 
-            // Release process-wide pointer ownership before the window and its delegate disappear.
+            // Release process-wide pointer ownership before exclusive restoration and native teardown.
             cleanup { pointerLockControl.markClosed() }
+            // The controller is the sole path that transfers an unreleased display lease to recovery.
+            // isClosed and controller idempotence keep that transfer single-add on the AppKit main thread.
+            cleanup {
+                val failures = chrome.closeExclusive()
+                if (failures.isNotEmpty()) {
+                    throw IllegalStateException(
+                        "exclusive fullscreen cleanup failed: ${failures.joinToString("; ")}",
+                    )
+                }
+            }
             // The tracking owner retains both view and window, and both delegates are assign. Tear
             // them down while their native peers are alive, then revoke the managed view before the
             // window's own retain is released.
@@ -167,18 +179,22 @@ internal class AppKitWindow(
             id: WindowId,
             attributes: WindowAttributes,
             pointerLocks: AppKitPointerLockManager,
+            exclusiveServices: AppKitExclusiveServices,
         ): RequestResult<AppKitWindow> =
             autoreleasePool {
-                // Fullscreen intents AppKit cannot honour are refused before a window exists, with
-                // the answers `chrome.setFullscreen` gives: opening a windowed window while the
-                // caller believes it is fullscreen is the silent downgrade the contract forbids.
-                if (attributes.fullscreen is FullscreenMode.Exclusive) {
+                val requestedFullscreen = attributes.fullscreen
+                val exclusiveRequest = requestedFullscreen as? FullscreenMode.Exclusive
+                // Refuse unsupported or invisible intents before allocating a window or capturing a display.
+                if (exclusiveRequest != null && !exclusiveServices.isMacOs26OrLater()) {
                     return RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
                 }
-                if (attributes.fullscreen != null && !attributes.resizable) {
+                if (requestedFullscreen is FullscreenMode.Borderless && !attributes.resizable) {
                     return RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
                 }
-                if (attributes.fullscreen != null && !attributes.visible) {
+                if (exclusiveRequest != null && !attributes.visible) {
+                    return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_NOT_VISIBLE))
+                }
+                if (requestedFullscreen != null && !attributes.visible) {
                     return RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
                 }
 
@@ -269,7 +285,8 @@ internal class AppKitWindow(
                         initialDecorations = attributes.decorations,
                         initialResizable = attributes.resizable,
                         initialVisible = attributes.visible,
-                        initialFullscreen = attributes.fullscreen is FullscreenMode.Borderless,
+                        initialFullscreen = requestedFullscreen is FullscreenMode.Borderless,
+                        exclusiveServices = exclusiveServices,
                     )
                     val surface = AppKitSurfaceHost(
                         layer = NativeAddress(layer.address()),
@@ -292,6 +309,10 @@ internal class AppKitWindow(
                     )
                     createdWindow = created
 
+                    // The opening exclusive snapshot must contain the requested level, not the AppKit default.
+                    if (exclusiveRequest != null) {
+                        chrome.level = attributes.level
+                    }
                     if (attributes.visible) {
                         nativeWindow.makeKeyAndOrderFront(MemorySegment.NULL)
                         nativeWindow.orderFrontRegardless()
@@ -299,11 +320,37 @@ internal class AppKitWindow(
                             "AppKit refused the managed content view as first responder"
                         }
                     }
-                    when (attributes.fullscreen) {
+                    when (requestedFullscreen) {
                         FullscreenMode.Borderless -> nativeWindow.toggleFullScreen(MemorySegment.NULL)
-                        else -> Unit
+                        is FullscreenMode.Exclusive -> {
+                            val entered = chrome.enterExclusive(
+                                requireNotNull(exclusiveRequest),
+                                visible = nativeWindow.isVisible(),
+                            )
+                            if (entered is RequestResult.Failure) {
+                                val closeFailure = try {
+                                    created.close()
+                                    null
+                                } catch (error: Throwable) {
+                                    error
+                                }
+                                if (closeFailure != null) {
+                                    return RequestResult.Failure(
+                                        RequestError.Platform(
+                                            0L,
+                                            "${entered.error.message}; exclusive creation cleanup: " +
+                                                (closeFailure.message ?: closeFailure.toString()),
+                                        ),
+                                    )
+                                }
+                                return entered
+                            }
+                        }
+                        null -> Unit
                     }
-                    chrome.level = attributes.level
+                    if (exclusiveRequest == null) {
+                        chrome.level = attributes.level
+                    }
                     return RequestResult.Success(created)
                 } catch (error: Throwable) {
                     val created = createdWindow
@@ -405,7 +452,13 @@ internal fun windowGeometryEvents(
 }
 
 private const val EXCLUSIVE_FULLSCREEN: String =
-    "AppKit has no exclusive fullscreen; only borderless is available"
+    "AppKit exclusive fullscreen requires macOS 26 or later"
+
+private const val EXCLUSIVE_NOT_VISIBLE: String =
+    "exclusive fullscreen requires a visible window"
+
+private const val EXCLUSIVE_ACTIVE: String =
+    "exclusive fullscreen is active; call setFullscreen(null) before requesting borderless fullscreen"
 
 private const val NOT_RESIZABLE_FULLSCREEN: String =
     "AppKit enters fullscreen only from a resizable window"
@@ -468,18 +521,41 @@ internal class AppKitChrome(
     initialResizable: Boolean,
     initialVisible: Boolean,
     initialFullscreen: Boolean,
+    exclusiveServices: AppKitExclusiveServices,
 ) : WindowChrome {
     private var titleText: String = initialTitle
     private var decorated: Boolean = initialDecorations
     private var resizeable: Boolean = initialResizable
     private var visibleNow: Boolean = initialVisible
     private val fullscreen: FullscreenIntent = FullscreenIntent(initialFullscreen)
+    private val exclusiveController = AppKitExclusiveController(
+        window = native,
+        services = exclusiveServices,
+        borderlessActive = { fullscreen.isRequested },
+    )
+    private val exclusiveControlled: Boolean
+        get() = exclusiveController.isActive || exclusiveController.isRecovery
     private var levelNow: WindowLevel = WindowLevel.NORMAL
     private var closed: Boolean = false
 
     /** Called by [AppKitWindow.close] before the `NSWindow` is released. */
     fun markClosed() {
         closed = true
+    }
+
+    /** Enters creation-time exclusive mode only after the native window is visible. */
+    fun enterExclusive(
+        request: FullscreenMode.Exclusive,
+        visible: Boolean,
+    ): RequestResult<Unit> {
+        check(DarwinProcess.isMainThread()) { "exclusive fullscreen requires the AppKit main thread" }
+        return exclusiveController.enter(request, visible)
+    }
+
+    /** Called on the AppKit main thread after pointer-lock cleanup and before native teardown. */
+    fun closeExclusive(): List<String> {
+        check(DarwinProcess.isMainThread()) { "exclusive fullscreen requires the AppKit main thread" }
+        return exclusiveController.close()
     }
 
     /**
@@ -563,19 +639,27 @@ internal class AppKitChrome(
         return RequestResult.Success(Unit)
     }
 
-    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> = when {
-        closed -> closedWindow()
-        mode is FullscreenMode.Exclusive -> RequestResult.Failure(RequestError.Unsupported(EXCLUSIVE_FULLSCREEN))
-        mode != null && !resizeable -> RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
-        mode != null && !native.isVisible() -> RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
-        // `toggleFullScreen:` animates and only adds `NSWindowStyleMaskFullScreen` when the
-        // animation ends, so reading the mask back would make a second call made in the same frame
-        // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
-        // state already requested is a no-op that keeps its word.
-        !fullscreen.request(mode != null) -> RequestResult.Success(Unit)
-        else -> {
-            native.toggleFullScreen(MemorySegment.NULL)
-            RequestResult.Success(Unit)
+    override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> {
+        if (closed) return closedWindow()
+        check(DarwinProcess.isMainThread()) { "AppKit chrome requests must run on the main thread" }
+        return when {
+            mode is FullscreenMode.Exclusive -> enterExclusive(mode, native.isVisible())
+            mode == FullscreenMode.Borderless && exclusiveControlled ->
+                RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_ACTIVE))
+            mode == null && exclusiveControlled -> exclusiveController.exit()
+            mode != null && !resizeable ->
+                RequestResult.Failure(RequestError.Invalid(NOT_RESIZABLE_FULLSCREEN))
+            mode != null && !native.isVisible() ->
+                RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
+            // `toggleFullScreen:` animates and only adds `NSWindowStyleMaskFullScreen` when the
+            // animation ends, so reading the mask back would make a second call made in the same frame
+            // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
+            // state already requested is a no-op that keeps its word.
+            !fullscreen.request(mode != null) -> RequestResult.Success(Unit)
+            else -> {
+                native.toggleFullScreen(MemorySegment.NULL)
+                RequestResult.Success(Unit)
+            }
         }
     }
 
