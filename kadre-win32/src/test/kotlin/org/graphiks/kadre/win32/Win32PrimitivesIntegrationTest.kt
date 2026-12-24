@@ -12,10 +12,11 @@ import org.graphiks.kffi.win32.managed.Win32DisplaySettings
 import org.graphiks.kffi.win32.managed.Win32Displays
 import org.graphiks.kffi.win32.managed.Win32DpiAwareness
 import org.graphiks.kffi.win32.managed.Win32ManagedWindow
+import org.graphiks.kffi.win32.managed.Win32WindowPlacement
 import org.graphiks.kffi.win32.managed.Win32WindowProperties
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-class Win32WindowNativeTest {
+class Win32PrimitivesIntegrationTest {
     @BeforeTest
     fun nativeGate() {
         assumeTrue(System.getProperty("os.name").startsWith("Windows"))
@@ -23,38 +24,38 @@ class Win32WindowNativeTest {
     }
 
     @Test
-    fun placementAndDpiContextRoundTripThroughTargetModule() {
+    fun placementAndDpiContextRoundTrip() {
         Win32ManagedWindow.open("kadre-target") { hwnd, message, wParam, lParam ->
             DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
         }.use { window ->
-            val initial = Win32WindowNative.readPlacement(window.hwnd)
+            val initial = Win32WindowPlacement.read(window.hwnd)
             val hidden = initial.copy(showCmd = 0)
-            val readback = Win32WindowNative.writePlacement(window.hwnd, hidden)
+            val readback = Win32WindowPlacement.write(window.hwnd, hidden)
             // showCmd is the last shown state, not current visibility; SW_HIDE is not read back.
             assertEquals(hidden.copy(showCmd = readback.showCmd), readback)
             assertFalse(Win32WindowProperties.read(window.hwnd).visible)
         }
 
-        val original = Win32WindowNative.currentDpiContext()
+        val original = Win32DpiAwareness.currentThreadContext()
         try {
-            val previous = Win32WindowNative.setDpiContext(Win32DpiAwareness.PER_MONITOR_AWARE_V2)
-            assertTrue(Win32WindowNative.dpiContextsEqual(original, previous))
+            val previous = Win32DpiAwareness.setThreadContext(Win32DpiAwareness.PER_MONITOR_AWARE_V2)
+            assertTrue(Win32DpiAwareness.areEqual(original, previous))
             assertTrue(
-                Win32WindowNative.dpiContextsEqual(
+                Win32DpiAwareness.areEqual(
                     Win32DpiAwareness.PER_MONITOR_AWARE_V2,
-                    Win32WindowNative.currentDpiContext(),
+                    Win32DpiAwareness.currentThreadContext(),
                 ),
             )
         } finally {
-            Win32WindowNative.setDpiContext(original)
+            Win32DpiAwareness.setThreadContext(original)
         }
-        assertTrue(Win32WindowNative.dpiContextsEqual(original, Win32WindowNative.currentDpiContext()))
+        assertTrue(Win32DpiAwareness.areEqual(original, Win32DpiAwareness.currentThreadContext()))
     }
 
     @Test
-    fun displayModeProbeRunsThroughTargetModule() {
+    fun currentDisplayModeProbeSucceeds() {
         val display = Win32Displays.snapshot().first()
-        val result = Win32WindowNative.probeDisplayMode(
+        val result = Win32DisplaySettings.probe(
             display,
             Win32DisplayFlags.ENUM_CURRENT_SETTINGS,
         )
