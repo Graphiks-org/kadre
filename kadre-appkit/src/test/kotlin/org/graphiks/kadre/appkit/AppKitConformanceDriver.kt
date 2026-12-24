@@ -67,9 +67,15 @@ fun main() {
     verify("toolkit claims CURSOR_ICON", toolkit.supports(Capability.CURSOR_ICON))
     verify("toolkit refuses CURSOR_POSITION", !toolkit.supports(Capability.CURSOR_POSITION))
     verify("toolkit claims POINTER_LOCK", toolkit.supports(Capability.POINTER_LOCK))
-    verify("toolkit refuses EXCLUSIVE_FULLSCREEN", !toolkit.supports(Capability.EXCLUSIVE_FULLSCREEN))
+    val macOs26OrLater = appKitIsMacOs26OrLater()
+    val exclusiveCapability = toolkit.supports(Capability.EXCLUSIVE_FULLSCREEN)
+    verify(
+        "toolkit exclusive fullscreen capability matches the macOS 26 gate",
+        exclusiveCapability == macOs26OrLater,
+        "capability=$exclusiveCapability macOs26OrLater=$macOs26OrLater",
+    )
 
-    val driver = Driver()
+    val driver = Driver(macOs26OrLater)
     val loop = toolkit.createEventLoop(EventLoopConfig())
     try {
         loop.runBlocking(driver)
@@ -197,7 +203,9 @@ fun main() {
     exitProcess(if (failures == 0) 0 else 1)
 }
 
-private class Driver : Application {
+private class Driver(
+    private val macOs26OrLater: Boolean,
+) : Application {
     var window: Window? = null
         private set
 
@@ -248,11 +256,19 @@ private class Driver : Application {
         host.controlFlow = ControlFlow.Poll
 
         val exclusive = host.createWindow(WindowAttributes(fullscreen = FullscreenMode.Exclusive()))
-        verify(
-            "creating a window with exclusive fullscreen reports Unsupported",
-            exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported,
-            exclusive.toString(),
-        )
+        if (macOs26OrLater) {
+            verify(
+                "invisible exclusive creation reports Invalid before capture",
+                exclusive is RequestResult.Failure && exclusive.error is RequestError.Invalid,
+                exclusive.toString(),
+            )
+        } else {
+            verify(
+                "pre-26 exclusive creation reports Unsupported",
+                exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported,
+                exclusive.toString(),
+            )
+        }
 
         val fixedSize = host.createWindow(
             WindowAttributes(
@@ -275,6 +291,20 @@ private class Driver : Application {
             leavingFullscreen is RequestResult.Success,
             leavingFullscreen.toString(),
         )
+        val exclusiveSetter = fixedSize?.chrome?.setFullscreen(FullscreenMode.Exclusive())
+        if (macOs26OrLater) {
+            verify(
+                "invisible exclusive setter reports Invalid before capture",
+                exclusiveSetter is RequestResult.Failure && exclusiveSetter.error is RequestError.Invalid,
+                exclusiveSetter.toString(),
+            )
+        } else {
+            verify(
+                "pre-26 exclusive setter reports Unsupported",
+                exclusiveSetter is RequestResult.Failure && exclusiveSetter.error is RequestError.Unsupported,
+                exclusiveSetter.toString(),
+            )
+        }
         fixedSize?.close()
 
         val created = host.createWindow(

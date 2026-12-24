@@ -44,18 +44,28 @@ import org.graphiks.kadre.WindowId
  * cursor icons and visibility are installed through each content view's cursor rects. Pointer
  * locking uses a listen-only CoreGraphics tap and reports unaccelerated motion as
  * [DeviceEvent.RawPointerMotion]. Cursor positioning and adopted host views remain absent, so their
- * requests report `Unsupported`.
+ * requests report `Unsupported`. Exclusive fullscreen is reported only on macOS 26 and later.
  */
 public class AppKitToolkit() : DesktopToolkit {
     private var pointerNative: AppKitPointerNative = CoreGraphicsPointerNative
+    private var isMacOs26OrLater: () -> Boolean = ::appKitIsMacOs26OrLater
 
     internal constructor(pointerNative: AppKitPointerNative) : this() {
         this.pointerNative = pointerNative
     }
 
+    internal constructor(isMacOs26OrLater: () -> Boolean) : this() {
+        this.isMacOs26OrLater = isMacOs26OrLater
+    }
+
     override val platform: PlatformName get() = PlatformName.MACOS
 
-    override fun supports(capability: Capability): Boolean = capability in SUPPORTED_CAPABILITIES
+    override fun supports(capability: Capability): Boolean =
+        if (capability == Capability.EXCLUSIVE_FULLSCREEN) {
+            isMacOs26OrLater()
+        } else {
+            capability in SUPPORTED_CAPABILITIES
+        }
 
     override fun createEventLoop(config: EventLoopConfig): EventLoop = AppKitEventLoop(pointerNative)
 
@@ -135,6 +145,7 @@ public class AppKitEventLoop internal constructor(
             host.finish()
             if (startAttempted) cleanup { application.onExit(host) }
             cleanup { host.closeAllWindows() }
+            cleanup { host.closeExclusiveRecoveries() }
             pump = null
             cleanup { applicationDelegate?.close() }
             cleanup { eventPump.close() }
@@ -154,6 +165,7 @@ public class AppKitEventLoop internal constructor(
     }
 
     private fun step(host: AppKitHost, application: Application, eventPump: AppKitEventPump) {
+        host.retryExclusiveRecoveries()
         eventPump.pump(waitSeconds(host))
         // A wake that races this reset still has its event queued, so the next pump cannot sleep
         // through it even when the flag was consumed here.
@@ -234,7 +246,22 @@ private class AppKitHost(
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val windows: MutableList<AppKitWindow> = mutableListOf()
-    private val topology: AppKitDisplays = AppKitDisplays()
+    private val readScreens: () -> List<ScreenReading> = AppKitScreens::read
+    private val modeSource: AppKitDisplayModeSource = AppKitCoreGraphicsDisplayModeSource
+    private val topology: AppKitDisplays = AppKitDisplays(
+        modeSource = modeSource,
+        read = readScreens,
+    )
+    private val exclusiveServices: AppKitExclusiveServices = AppKitExclusiveServices(
+        targets = AppKitExclusiveDisplayResolver(
+            displays = topology,
+            modeSource = modeSource,
+            readScreens = readScreens,
+        ),
+        windowLeases = AppKitKffiExclusiveLeaseFactory,
+        displayLeases = AppKitKffiExclusiveLeaseFactory,
+        recoveries = AppKitExclusiveRecoveryRegistry { System.nanoTime() },
+    )
     private val pointerLocks = AppKitPointerLockManager(
         native = pointerNative,
         onQueue = onWakeUp,
@@ -251,7 +278,7 @@ private class AppKitHost(
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
         if (exitRequestedFlag) return exiting()
         val id = WindowId(nextWindowId++)
-        val created = AppKitWindow.create(id, attributes, pointerLocks)
+        val created = AppKitWindow.create(id, attributes, pointerLocks, exclusiveServices)
         if (created is RequestResult.Failure) return created
         val window = (created as RequestResult.Success).value
         windows.add(window)
@@ -287,6 +314,28 @@ private class AppKitHost(
 
     fun finish() {
         exitRequestedFlag = true
+    }
+
+    /** Retries due leases on the AppKit main thread; the registry alone paces retry attempts. */
+    fun retryExclusiveRecoveries() {
+        check(DarwinProcess.isMainThread()) { "exclusive recovery requires the AppKit main thread" }
+        // Retryable outcomes stay owned by the registry. Explicit requests and terminal close
+        // surface unresolved failures rather than turning a transient retry into a loop failure.
+        exclusiveServices.recoveries.retry()
+    }
+
+    /**
+     * Performs terminal event-loop cleanup on the AppKit main thread. Each controller transfers an
+     * orphaned display lease to the registry once, in `AppKitWindow.close`; this pass never adds a
+     * lease again. Expected kffi `release()` failures arrive in the report rather than as exceptions.
+     */
+    fun closeExclusiveRecoveries() {
+        check(DarwinProcess.isMainThread()) { "exclusive recovery requires the AppKit main thread" }
+        val report = exclusiveServices.recoveries.close()
+        if (report.failures.isEmpty() && report.pendingCount == 0) return
+        val detail = (listOf("pendingCount=${report.pendingCount}") + report.failures)
+            .joinToString("; ")
+        throw IllegalStateException("exclusive display recovery close failed: $detail")
     }
 
     fun openWindows(): List<AppKitWindow> {
