@@ -61,8 +61,13 @@ internal class Win32EventLoop(
         } finally {
             try {
                 if (started) {
-                    host.finish()
-                    application.onExit(host)
+                    try {
+                        host.finish(application)
+                    } finally {
+                        application.onExit(host)
+                    }
+                } else {
+                    host.finish(null)
                 }
             } finally {
                 host.clearQueue()

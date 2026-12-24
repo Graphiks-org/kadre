@@ -21,15 +21,20 @@ import org.graphiks.kadre.WindowId
  *
  * Native producers only enqueue commands. [dispatchPending] is called by the owner thread after
  * the native pump returns, so application callbacks never run inside a WNDPROC upcall. Window,
- * device and wake commands share this queue.
+ * device and wake commands share this queue. A final surface loss remains deliverable after the
+ * window is closed; every other event for that window is discarded.
  */
 internal class Win32Host(
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
+    private val ownerThread: Thread = Thread.currentThread()
     private val originNanos: Long = System.nanoTime()
     private val pending: ArrayDeque<Win32HostCommand> = ArrayDeque()
+    private val windowRegistry: MutableList<Win32Window> = mutableListOf()
+    private var nextWindowId: Long = 1L
+    private var finished: Boolean = false
 
     @Volatile
     var exitRequested: Boolean = false
@@ -40,8 +45,35 @@ internal class Win32Host(
 
     override fun now(): Duration = (System.nanoTime() - originNanos).nanoseconds
 
-    override fun createWindow(attributes: WindowAttributes): RequestResult<Window> =
-        windowCreationFailure("Win32 window creation is not implemented")
+    override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 windows must be created on the event loop thread"
+        }
+        if (exitRequested || finished || !acceptingRequests) {
+            return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
+        }
+        val created = Win32Window.create(
+            id = WindowId(nextWindowId++),
+            attributes = attributes,
+            deliver = ::enqueueWindow,
+            wakeUp = onWakeUp,
+        )
+        when (created) {
+            is RequestResult.Failure -> return created
+            is RequestResult.Success -> {
+                val window = created.value
+                windowRegistry += window
+                try {
+                    window.start()
+                } catch (failure: Throwable) {
+                    windowRegistry -= window
+                    window.close()
+                    throw failure
+                }
+                return created
+            }
+        }
+    }
 
     override fun createWindow(
         target: ExternalSurface,
@@ -49,9 +81,10 @@ internal class Win32Host(
     ): RequestResult<Window> =
         windowCreationFailure("adopting an existing Win32 surface is not implemented")
 
-    override fun windows(): List<Window> = emptyList()
+    override fun windows(): List<Window> = windowRegistry.filterNot(Win32Window::isClosed)
 
-    override fun window(id: WindowId): Window? = null
+    override fun window(id: WindowId): Window? =
+        windowRegistry.firstOrNull { window -> window.id == id && !window.isClosed }
 
     override fun displays(): DisplayTopology? = null
 
@@ -71,19 +104,60 @@ internal class Win32Host(
         if (acceptingRequests) pending.addLast(command)
     }
 
+    private fun enqueueWindow(window: Win32Window, event: WindowEvent) {
+        enqueue(Win32HostCommand.Window(window, event))
+    }
+
     /** Drain commands on the loop thread, never from the native callback that produced them. */
-    internal fun dispatchPending(application: Application) {
-        while (pending.isNotEmpty() && !exitRequested) {
+    internal fun dispatchPending(application: Application, includeExiting: Boolean = false) {
+        while (pending.isNotEmpty() && (includeExiting || !exitRequested)) {
             when (val command = pending.removeFirst()) {
                 Win32HostCommand.Wake -> Unit
-                is Win32HostCommand.Window -> application.onWindowEvent(command.id, command.event)
+                is Win32HostCommand.Window -> {
+                    val window = command.window
+                    if (window.shouldDeliver(command.event)) {
+                        window.markDelivered(command.event)
+                        application.onWindowEvent(window.id, command.event)
+                    }
+                }
                 is Win32HostCommand.Device -> application.onDeviceEvent(command.event)
             }
         }
     }
 
-    internal fun finish() {
+    /** Close every native window, then deliver final losses before Application.onExit. */
+    internal fun finish(application: Application?) {
+        if (finished) return
+        finished = true
+        var failure: Throwable? = null
+
+        fun capture(error: Throwable) {
+            val previous = failure
+            failure = if (previous == null) {
+                error
+            } else {
+                previous.addSuppressed(error)
+                previous
+            }
+        }
+
+        for (window in windowRegistry.toList()) {
+            try {
+                window.close()
+            } catch (error: Throwable) {
+                capture(error)
+            }
+        }
         acceptingRequests = false
+        if (application != null) {
+            try {
+                dispatchPending(application, includeExiting = true)
+            } catch (error: Throwable) {
+                capture(error)
+            }
+        }
+        windowRegistry.clear()
+        failure?.let { throw it }
     }
 
     internal fun clearQueue() {
@@ -91,7 +165,7 @@ internal class Win32Host(
     }
 
     private fun windowCreationFailure(message: String): RequestResult<Window> {
-        if (exitRequested || !acceptingRequests) {
+        if (exitRequested || finished || !acceptingRequests) {
             return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
         }
         return RequestResult.Failure(RequestError.Unsupported(message))
@@ -100,6 +174,6 @@ internal class Win32Host(
 
 internal sealed interface Win32HostCommand {
     data object Wake : Win32HostCommand
-    data class Window(val id: WindowId, val event: WindowEvent) : Win32HostCommand
+    data class Window(val window: Win32Window, val event: WindowEvent) : Win32HostCommand
     data class Device(val event: DeviceEvent) : Win32HostCommand
 }
