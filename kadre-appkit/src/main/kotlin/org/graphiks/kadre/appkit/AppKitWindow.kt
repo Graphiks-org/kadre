@@ -180,8 +180,13 @@ internal class AppKitWindow(
             attributes: WindowAttributes,
             pointerLocks: AppKitPointerLockManager,
             exclusiveServices: AppKitExclusiveServices,
-        ): RequestResult<AppKitWindow> =
-            autoreleasePool {
+            isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
+            allocateWindow: () -> MemorySegment = { ObjCRuntime.allocate("NSWindow") },
+        ): RequestResult<AppKitWindow> {
+            if (attributes.fullscreen is FullscreenMode.Exclusive && !isMainThread()) {
+                return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+            }
+            return autoreleasePool {
                 val requestedFullscreen = attributes.fullscreen
                 val exclusiveRequest = requestedFullscreen as? FullscreenMode.Exclusive
                 // Refuse unsupported or invisible intents before allocating a window or capturing a display.
@@ -198,7 +203,7 @@ internal class AppKitWindow(
                     return RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
                 }
 
-                val allocated = ObjCRuntime.allocate("NSWindow")
+                val allocated = allocateWindow()
 
                 fun cleanup(error: Throwable, action: () -> Unit) {
                     try {
@@ -287,6 +292,7 @@ internal class AppKitWindow(
                         initialVisible = attributes.visible,
                         initialFullscreen = requestedFullscreen is FullscreenMode.Borderless,
                         exclusiveServices = exclusiveServices,
+                        isMainThread = isMainThread,
                     )
                     val surface = AppKitSurfaceHost(
                         layer = NativeAddress(layer.address()),
@@ -375,6 +381,7 @@ internal class AppKitWindow(
                     )
                 }
             }
+        }
     }
 }
 
@@ -454,6 +461,9 @@ internal fun windowGeometryEvents(
 private const val EXCLUSIVE_FULLSCREEN: String =
     "AppKit exclusive fullscreen requires macOS 26 or later"
 
+private const val WINDOW_REQUEST_WRONG_THREAD: String =
+    "AppKit window requests must run on the process main thread"
+
 private const val EXCLUSIVE_NOT_VISIBLE: String =
     "exclusive fullscreen requires a visible window"
 
@@ -522,6 +532,7 @@ internal class AppKitChrome(
     initialVisible: Boolean,
     initialFullscreen: Boolean,
     exclusiveServices: AppKitExclusiveServices,
+    private val isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
 ) : WindowChrome {
     private var titleText: String = initialTitle
     private var decorated: Boolean = initialDecorations
@@ -548,7 +559,9 @@ internal class AppKitChrome(
         request: FullscreenMode.Exclusive,
         visible: Boolean,
     ): RequestResult<Unit> {
-        check(DarwinProcess.isMainThread()) { "exclusive fullscreen requires the AppKit main thread" }
+        if (!isMainThread()) {
+            return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+        }
         return exclusiveController.enter(request, visible)
     }
 
@@ -641,7 +654,9 @@ internal class AppKitChrome(
 
     override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> {
         if (closed) return closedWindow()
-        check(DarwinProcess.isMainThread()) { "AppKit chrome requests must run on the main thread" }
+        if (!isMainThread()) {
+            return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+        }
         return when {
             mode is FullscreenMode.Exclusive -> enterExclusive(mode, native.isVisible())
             mode == FullscreenMode.Borderless && exclusiveControlled ->

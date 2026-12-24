@@ -6,12 +6,15 @@ import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.VideoMode
+import org.graphiks.kadre.WindowAttributes
+import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.appkit.CGDisplayBoundsSnapshot
 import org.graphiks.kffi.objc.appkit.ExclusiveDisplayLease
@@ -75,6 +78,158 @@ class AppKitExclusiveControllerTest {
         assertInvalid(result)
         assertEquals(emptyList(), harness.events)
         assertEquals(emptyList(), harness.resolver.requests)
+    }
+
+    @Test
+    fun chromeExclusiveEntryOnWrongThreadIsInvalidBeforeNativeOrControllerWork() {
+        val harness = ControllerHarness(
+            resolverResults = listOf(
+                RequestResult.Failure(RequestError.Platform(0L, "resolver must not run")),
+            ),
+        )
+        val window = FakeChromeWindow()
+        val chrome = harness.chrome(window, isMainThread = { false })
+
+        val outcome = runCatching { chrome.setFullscreen(FullscreenMode.Exclusive()) }
+
+        assertNull(
+            outcome.exceptionOrNull(),
+            "wrong-thread entry threw; window=${window.calls} resolver=${harness.resolver.requests} " +
+                "events=${harness.events}",
+        )
+        assertInvalid(outcome.getOrThrow())
+        assertEquals(emptyList(), window.calls)
+        assertEquals(emptyList(), harness.resolver.requests)
+        assertEquals(emptyList(), harness.events)
+    }
+
+    @Test
+    fun chromeExclusiveExitOnWrongThreadIsInvalidBeforeCleanup() {
+        val harness = ControllerHarness(resolverResults = listOf(successTarget()))
+        val windowLease = harness.windowLease(
+            presentResults = listOf(presented()),
+            restoreResults = listOf(restored()),
+        )
+        val displayLease = harness.displayLease(
+            releaseResults = listOf(released()),
+            readbackResults = listOf(displayCaptured()),
+        )
+        val window = FakeChromeWindow()
+        var mainThread = true
+        val chrome = harness.chrome(window, isMainThread = { mainThread })
+        assertTrue(chrome.setFullscreen(FullscreenMode.Exclusive()) is RequestResult.Success<*>)
+        val eventsAfterEntry = harness.events.toList()
+        val callsAfterEntry = window.calls.toList()
+        mainThread = false
+
+        val outcome = runCatching { chrome.setFullscreen(null) }
+
+        assertNull(
+            outcome.exceptionOrNull(),
+            "wrong-thread exit threw; window=${window.calls} events=${harness.events}",
+        )
+        assertInvalid(outcome.getOrThrow())
+        assertEquals(callsAfterEntry, window.calls)
+        assertEquals(eventsAfterEntry, harness.events)
+        assertEquals(0, windowLease.restoreCount)
+        assertEquals(0, windowLease.closeCount)
+        assertEquals(0, displayLease.releaseCount)
+    }
+
+    @Test
+    fun chromeBorderlessOnMainThreadKeepsToggleBehavior() {
+        val harness = ControllerHarness()
+        val window = FakeChromeWindow()
+        val chrome = harness.chrome(window, isMainThread = { true })
+
+        assertTrue(chrome.setFullscreen(FullscreenMode.Borderless) is RequestResult.Success<*>)
+        assertTrue(chrome.setFullscreen(null) is RequestResult.Success<*>)
+
+        assertEquals(listOf("visible", "toggle", "toggle"), window.calls)
+        assertEquals(emptyList(), harness.events)
+        assertEquals(emptyList(), harness.resolver.requests)
+    }
+
+    @Test
+    fun exclusiveCreationOnWrongThreadIsInvalidBeforeAllocationOrCapture() {
+        val harness = ControllerHarness(resolverResults = listOf(successTarget()))
+        var allocations = 0
+
+        val outcome = runCatching {
+            createWindowForThreadTest(
+                harness = harness,
+                attributes = WindowAttributes(
+                    visible = true,
+                    fullscreen = FullscreenMode.Exclusive(),
+                ),
+                isMainThread = { false },
+                allocateWindow = {
+                    allocations++
+                    throw IllegalStateException("unexpected native allocation")
+                },
+            )
+        }
+
+        assertNull(
+            outcome.exceptionOrNull(),
+            "wrong-thread creation threw; allocations=$allocations resolver=${harness.resolver.requests} " +
+                "events=${harness.events}",
+        )
+        assertInvalid(outcome.getOrThrow())
+        assertEquals(0, allocations)
+        assertEquals(emptyList(), harness.resolver.requests)
+        assertEquals(emptyList(), harness.events)
+    }
+
+    @Test
+    fun exclusiveCreationOnMainThreadKeepsPlatformBeforeVisibility() {
+        val harness = ControllerHarness(macOs26OrLater = false)
+        var allocations = 0
+
+        val result = createWindowForThreadTest(
+            harness = harness,
+            attributes = WindowAttributes(
+                visible = false,
+                fullscreen = FullscreenMode.Exclusive(),
+            ),
+            isMainThread = { true },
+            allocateWindow = {
+                allocations++
+                throw IllegalStateException("unexpected native allocation")
+            },
+        )
+
+        assertTrue(
+            result is RequestResult.Failure && result.error is RequestError.Unsupported,
+            result.toString(),
+        )
+        assertEquals(0, allocations)
+        assertEquals(emptyList(), harness.resolver.requests)
+        assertEquals(emptyList(), harness.events)
+    }
+
+    @Test
+    fun exclusiveCreationOnMacOs26KeepsInvisibleInvalidBeforeAllocation() {
+        val harness = ControllerHarness(macOs26OrLater = true)
+        var allocations = 0
+
+        val result = createWindowForThreadTest(
+            harness = harness,
+            attributes = WindowAttributes(
+                visible = false,
+                fullscreen = FullscreenMode.Exclusive(),
+            ),
+            isMainThread = { true },
+            allocateWindow = {
+                allocations++
+                throw IllegalStateException("unexpected native allocation")
+            },
+        )
+
+        assertInvalid(result)
+        assertEquals(0, allocations)
+        assertEquals(emptyList(), harness.resolver.requests)
+        assertEquals(emptyList(), harness.events)
     }
 
     @Test
@@ -1032,9 +1187,44 @@ private class ControllerHarness(
         displayFactory.queue(ExclusiveDisplayLeaseOpenResult.Opened(lease))
         return lease
     }
+
+    fun chrome(
+        window: FakeChromeWindow,
+        isMainThread: () -> Boolean,
+    ): AppKitChrome = AppKitChrome(
+        native = window,
+        initialTitle = "thread test",
+        initialDecorations = true,
+        initialResizable = true,
+        initialVisible = true,
+        initialFullscreen = false,
+        exclusiveServices = services,
+        isMainThread = isMainThread,
+    )
 }
 
-private fun assertInvalid(result: RequestResult<Unit>): RequestError.Invalid {
+private fun createWindowForThreadTest(
+    harness: ControllerHarness,
+    attributes: WindowAttributes,
+    isMainThread: () -> Boolean,
+    allocateWindow: () -> MemorySegment,
+): RequestResult<AppKitWindow> {
+    val pointerLocks = AppKitPointerLockManager()
+    try {
+        return AppKitWindow.create(
+            id = WindowId(0x7777L),
+            attributes = attributes,
+            pointerLocks = pointerLocks,
+            exclusiveServices = harness.services,
+            isMainThread = isMainThread,
+            allocateWindow = allocateWindow,
+        )
+    } finally {
+        pointerLocks.close()
+    }
+}
+
+private fun assertInvalid(result: RequestResult<*>): RequestError.Invalid {
     assertTrue(result is RequestResult.Failure, result.toString())
     val error = result.error
     assertTrue(error is RequestError.Invalid, result.toString())
@@ -1269,4 +1459,23 @@ private class FakeDisplayLease(
 /** A pointer-free window whose only native answer is the screen address the resolver receives. */
 private class FakeWindow : NSWindow(MemorySegment.ofAddress(WINDOW_ADDRESS)) {
     override fun screen(): MemorySegment = MemorySegment.ofAddress(SCREEN_ADDRESS)
+}
+
+/** A pointer-free chrome window that records every native entry point used by these tests. */
+private class FakeChromeWindow : NSWindow(MemorySegment.ofAddress(WINDOW_ADDRESS)) {
+    val calls = mutableListOf<String>()
+
+    override fun isVisible(): Boolean {
+        calls += "visible"
+        return true
+    }
+
+    override fun screen(): MemorySegment {
+        calls += "screen"
+        return MemorySegment.ofAddress(SCREEN_ADDRESS)
+    }
+
+    override fun toggleFullScreen(sender: MemorySegment) {
+        calls += "toggle"
+    }
 }
