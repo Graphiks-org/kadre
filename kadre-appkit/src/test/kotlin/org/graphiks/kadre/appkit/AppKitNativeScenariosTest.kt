@@ -30,7 +30,12 @@ class AppKitNativeScenariosTest {
         runScenario("fullscreen", FULLSCREEN_TIMEOUT_SECONDS)
     }
 
-    private fun runScenario(scenario: String, timeoutSeconds: Long) {
+    @Test
+    fun displayModesScenario() {
+        runScenario("display-modes", DISPLAY_MODES_TIMEOUT_SECONDS, "display modes")
+    }
+
+    private fun runScenario(scenario: String, timeoutSeconds: Long, expectedLabel: String? = null) {
         assumeTrue(
             System.getProperty("os.name")?.startsWith("Mac OS") == true,
             "the AppKit backend is macOS-only",
@@ -81,6 +86,12 @@ class AppKitNativeScenariosTest {
         assertTrue(finished, "the $scenario scenario exceeded ${timeoutSeconds}s:\n$text")
         assertEquals(0, process.exitValue(), "the $scenario scenario failed:\n$text")
         assertTrue(output.hasResultOk(), "the $scenario scenario never reported RESULT ok:\n$text")
+        if (expectedLabel != null) {
+            assertTrue(
+                text.contains(expectedLabel),
+                "the $scenario scenario never reported '$expectedLabel':\n$text",
+            )
+        }
     }
 
     private class SynchronizedOutput {
@@ -104,6 +115,7 @@ class AppKitNativeScenariosTest {
         const val WAKE_TIMEOUT_SECONDS: Long = 15L
         const val INPUT_TIMEOUT_SECONDS: Long = 40L
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
+        const val DISPLAY_MODES_TIMEOUT_SECONDS: Long = 15L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }
 }
