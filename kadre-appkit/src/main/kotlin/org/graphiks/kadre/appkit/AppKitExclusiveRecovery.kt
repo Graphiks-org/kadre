@@ -27,6 +27,9 @@ internal data class AppKitExclusiveRecoveryReport(
  * attempt becomes due again after exactly [RETRY_DELAY_NANOS]. [retry] attempts only the leases
  * that are due; [close] attempts every pending lease once, regardless of its deadline, and reports
  * the failures together with the leases that are still pending.
+ *
+ * Not thread-safe: every call must be made on the AppKit main thread, matching the event loop that
+ * owns the registry.
  */
 internal class AppKitExclusiveRecoveryRegistry(
     private val nowNanos: () -> Long,
