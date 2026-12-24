@@ -156,6 +156,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- **Breaking ABI:** `WindowEvent.Key.logical` now accepts the intended
+  `org.graphiks.kadre.Key` values (`Key.Character`, `Key.Named`, and others)
+  instead of recursively referencing `WindowEvent.Key`. The constructor,
+  component and getter signatures change accordingly; existing binaries are
+  incompatible and must be recompiled against the corrected ABI.
 - `kadre-appkit` closes every window still owned by the host when
   `runBlocking` returns, including exceptional exits. `onExit` runs exactly
   once before that cleanup, creation after exit reports `RequestError.Invalid`,

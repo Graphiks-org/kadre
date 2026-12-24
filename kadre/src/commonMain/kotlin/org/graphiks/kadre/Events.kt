@@ -42,7 +42,7 @@ public sealed interface WindowEvent {
      */
     public data class Key(
         public val physical: PhysicalKey,
-        public val logical: Key?,
+        public val logical: org.graphiks.kadre.Key?,
         public val state: ButtonState,
         public val repeat: Boolean,
         public val modifiers: Modifiers,
