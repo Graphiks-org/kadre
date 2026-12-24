@@ -91,6 +91,9 @@ public interface WindowChrome {
      * elsewhere (reported as [RequestError.Unsupported], never silently downgraded). On AppKit that
      * capability requires macOS 26 or later.
      *
+     * On AppKit every request, whatever the mode including `null`, must run on the process main
+     * thread: an off-main-thread call reports [RequestError.Invalid] before any native work.
+     *
      * Exclusive fullscreen requires a visible window and accepts fixed-size windows, because it
      * does not use the system fullscreen animation; the visible + resizable guards that
      * [FullscreenMode.Borderless] keeps are unchanged. A direct switch between [Borderless] and
@@ -139,5 +142,11 @@ public interface Window : AutoCloseable {
     /** Ask the platform to close the window, delivering [WindowEvent.CloseRequested]. */
     public fun requestClose()
 
+    /**
+     * Close the window and release its native resources. Idempotent: later calls do nothing.
+     *
+     * Unlike the chrome requests, close has no [RequestResult] channel: on AppKit it must run on
+     * the process main thread, and an off-main-thread call throws instead of reporting an error.
+     */
     override fun close()
 }

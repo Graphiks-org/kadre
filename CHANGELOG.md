@@ -98,8 +98,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Conflicting chrome writes are deferred during exclusive control and applied
   after restoration, the existing `CAMetalLayer` and surface address are
   preserved across the transition, and display mode, window style, frame and
-  level are restored on exit or close. A partly failed entry or exit keeps the
-  leases that still need restoration and retries them on the next request.
+  level are restored on exit; on close the restoration is best-effort, with
+  every cleanup failure aggregated and thrown once cleanup has run. A partly
+  failed entry or exit keeps the leases that still need restoration and
+  retries them on the next request.
   Known limitation: automatic reconciliation after an external display is
   unplugged or reconfigured is out of scope; the next explicit request reads
   the native state back and reports `RequestError.Platform` on divergence
