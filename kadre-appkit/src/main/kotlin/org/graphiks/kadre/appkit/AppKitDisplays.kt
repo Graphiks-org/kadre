@@ -57,6 +57,17 @@ internal class AppKitDisplays(
     override val primary: Monitor? get() = refreshed().firstOrNull()
 
     /**
+     * The handle of the current topology that is [monitor], or null when the monitor is stale
+     * (its display left the topology) or foreign (another topology produced it).
+     *
+     * Comparison is by object identity against a fresh sample, never by value: two topologies can
+     * report equal readings for the same display, and only the handle this topology handed out
+     * resolves.
+     */
+    internal fun currentMonitor(monitor: Monitor): AppKitMonitor? =
+        refreshed().firstOrNull { it === monitor }
+
+    /**
      * The monitors of the current topology.
      *
      * A screen that is still reported at the same address keeps its handle, even when its mode or its
@@ -119,7 +130,7 @@ internal object AppKitScreens {
     }
 }
 
-private class AppKitMonitor(
+internal class AppKitMonitor(
     reading: ScreenReading,
     private val modeSource: AppKitDisplayModeSource,
 ) : Monitor {
@@ -134,13 +145,17 @@ private class AppKitMonitor(
     override var sizePx: PhysicalSize = reading.sizePx
         private set
 
-    private var displayId: Int? = reading.displayId
+    private var sampledDisplayId: Int? = reading.displayId
+
+    /** The CoreGraphics display ID of this screen, null when the system did not report one. */
+    internal val displayId: Int?
+        get() = sampledDisplayId
 
     fun update(reading: ScreenReading) {
         name = reading.name
         scale = reading.scale
         sizePx = reading.sizePx
-        displayId = reading.displayId
+        sampledDisplayId = reading.displayId
     }
 
     override fun videoModes(): List<VideoMode> {
