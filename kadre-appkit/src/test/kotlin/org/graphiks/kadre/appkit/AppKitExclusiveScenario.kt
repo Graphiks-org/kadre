@@ -59,6 +59,7 @@ internal const val APPKIT_EXCLUSIVE_RUN_DEADLINE_SECONDS: Long = 60L
 internal const val APPKIT_EXCLUSIVE_CLEANUP_DEADLINE_SECONDS: Long = 10L
 
 private const val PHASE_DEADLINE_NANOS: Long = 15_000_000_000L
+private const val REENTRY_NOTIFICATION_BOUND: Int = 32
 private const val SETTLE_FRAMES: Int = 4
 private const val FRAME_SLEEP_MILLIS: Long = 16L
 private const val FRAME_TOLERANCE: Double = 0.001
@@ -128,6 +129,7 @@ private enum class ExclusivePhase {
     BORDERLESS_ACTIVE,
     BORDERLESS_EXIT,
     CHROME_RECOVERY_ENTRY,
+    CHROME_RECOVERY_REENTRY,
     CHROME_RECOVERY,
     CHROME_RECOVERY_EXIT,
     CLEANING_UP,
@@ -278,6 +280,16 @@ private val RECOVERY_CHROME_INTENT = ChromeIntent(
     visible = false,
 )
 
+/** Native state captured from one accepted DidResize during the Recovery reentry presentation. */
+private data class ReentryPresentationCapture(
+    val identity: Long,
+    val styleMask: Long,
+    val collectionBehavior: Long,
+    val level: Long,
+    val visible: Boolean,
+    val frame: ScenarioFrame,
+)
+
 private data class SurfaceGeometry(
     val sizePx: PhysicalSize,
     val sizeLogical: LogicalSize,
@@ -331,6 +343,10 @@ private class ExclusiveScenarioApplication(
     private var recoveryMutationPending: Boolean = false
     private var recoveryStyleMutationObserved: Boolean = false
     private var recoveryInjectionFailure: String? = null
+    private var recoveryReentryDone: Boolean = false
+    private var reentryCapture: ReentryPresentationCapture? = null
+    private var reentryNotificationCount: Int = 0
+    private var reentryObservationFailure: String? = null
     private var lastCloseRestorationDetail: String = "no readback attempted"
     private val ownedWindows = mutableListOf<Window>()
 
@@ -384,6 +400,7 @@ private class ExclusiveScenarioApplication(
                 ExclusivePhase.BORDERLESS_ACTIVE -> settleBorderlessActive(host)
                 ExclusivePhase.BORDERLESS_EXIT -> settleBorderlessExit(host)
                 ExclusivePhase.CHROME_RECOVERY_ENTRY -> settleChromeRecoveryEntry(host)
+                ExclusivePhase.CHROME_RECOVERY_REENTRY -> settleChromeRecoveryReentry(host)
                 ExclusivePhase.CHROME_RECOVERY -> settleChromeRecovery(host)
                 ExclusivePhase.CHROME_RECOVERY_EXIT -> settleChromeRecoveryExit(host)
                 ExclusivePhase.CLEANING_UP -> awaitCleanup(host)
@@ -1034,7 +1051,163 @@ private class ExclusiveScenarioApplication(
             finishWithFailure(host)
             return
         }
-        beginPhase(ExclusivePhase.CHROME_RECOVERY)
+        beginPhase(
+            if (recoveryReentryDone) ExclusivePhase.CHROME_RECOVERY
+            else ExclusivePhase.CHROME_RECOVERY_REENTRY,
+        )
+    }
+
+    private fun settleChromeRecoveryReentry(host: ApplicationHost) {
+        frames++
+        if (frames < SETTLE_FRAMES) return
+        val window = requireNotNull(chromeWindow)
+        val chrome = requireNotNull(window.chrome)
+        val native = requireNotNull(chromeNative)
+        val initial = requireNotNull(initialMode)
+        val alternateMode = requireNotNull(alternate)
+
+        val restoredMode = currentModeCheck(initial.identity, expectedCFEqualInitial = true)
+        log.verify(
+            "Recovery reentry starts with initial display mode restored",
+            restoredMode.ok,
+            restoredMode.detail,
+        )
+        if (!restoredMode.ok) {
+            finishWithFailure(host)
+            return
+        }
+
+        verifyDeferredChromeMutation("Recovery reentry resizable records intent without native mutation") {
+            chrome.resizable = false
+            !chrome.resizable
+        }
+        verifyDeferredChromeMutation("Recovery reentry decorations records intent without native mutation") {
+            chrome.decorations = true
+            chrome.decorations
+        }
+        verifyDeferredChromeMutation("Recovery reentry level records intent without native mutation") {
+            chrome.level = WindowLevel.ALWAYS_ON_TOP
+            chrome.level == WindowLevel.ALWAYS_ON_TOP
+        }
+        verifyDeferredChromeMutation("Recovery reentry visible records intent without native mutation") {
+            chrome.visible = true
+            chrome.visible
+        }
+
+        // kffi present() order is presentBorderless, presentFrame, then presentShieldingLevel, and
+        // presentFrame posts DidResize synchronously. Neither level nor collection behavior is
+        // written before presentShieldingLevel, so a window-filtered DidResize that reads the
+        // alternate display identity with the borderless presentation style captures the flushed
+        // pre-presentation state. Initial-identity notifications from the restore flush are rejected.
+        reentryCapture = null
+        reentryNotificationCount = 0
+        reentryObservationFailure = null
+        recoveryMutationPending = true
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        recoveryResizeObservation = center.observe(
+            name = NSWindowDidResizeNotification,
+            objectFilter = native.ptr,
+        ) {
+            if (!recoveryMutationPending) return@observe
+            reentryNotificationCount++
+            if (reentryNotificationCount > REENTRY_NOTIFICATION_BOUND) {
+                recoveryMutationPending = false
+                reentryObservationFailure = "notification bound $REENTRY_NOTIFICATION_BOUND exceeded"
+                return@observe
+            }
+            try {
+                val identity = copyDisplayMode(requireNotNull(displayId)).use { current ->
+                    current.identity
+                }
+                val style = native.styleMask().rawValue
+                if (identity == alternateMode.identity &&
+                    style == NSWindowStyleMask.NSWindowStyleMaskBorderless.rawValue
+                ) {
+                    recoveryMutationPending = false
+                    val frame = native.frame()
+                    reentryCapture = ReentryPresentationCapture(
+                        identity = identity,
+                        styleMask = style,
+                        collectionBehavior = native.collectionBehavior().rawValue,
+                        level = native.level(),
+                        visible = native.isVisible(),
+                        frame = ScenarioFrame(
+                            frame.origin.x,
+                            frame.origin.y,
+                            frame.size.width,
+                            frame.size.height,
+                        ),
+                    )
+                }
+            } catch (error: Throwable) {
+                recoveryMutationPending = false
+                reentryObservationFailure = error.toString()
+            }
+        }
+
+        val freshRequest = freshExclusiveRequest(host)
+        request = freshRequest
+        val result = try {
+            chrome.setFullscreen(freshRequest)
+        } finally {
+            clearRecoveryResizeInjection()
+        }
+        val accepted = result is RequestResult.Success
+        log.verify("Recovery reentry exclusive request succeeds", accepted, result.toString())
+        if (!accepted) {
+            finishWithFailure(host)
+            return
+        }
+        val entryMode = currentModeCheck(alternateMode.identity, expectedCFEqualInitial = false)
+        log.verify(
+            "Recovery reentry certifies alternate display mode",
+            entryMode.ok,
+            entryMode.detail,
+        )
+        val currentLayer = layerAddress(window)
+        val layer = currentLayer == chromeLayerAddress
+        log.verify(
+            "Recovery reentry keeps the CAMetalLayer address",
+            layer,
+            "expected=$chromeLayerAddress actual=$currentLayer",
+        )
+        val capture = reentryCapture
+        val fullScreenPrimary =
+            NSWindowCollectionBehavior.NSWindowCollectionBehaviorFullScreenPrimary.rawValue
+        val floatingLevel = kCGFloatingWindowLevel().toLong()
+        val captureOk = capture != null &&
+            reentryObservationFailure == null &&
+            capture.identity == alternateMode.identity &&
+            capture.styleMask == NSWindowStyleMask.NSWindowStyleMaskBorderless.rawValue &&
+            capture.level == floatingLevel &&
+            (capture.collectionBehavior and fullScreenPrimary) == 0L &&
+            capture.visible
+        log.verify(
+            "Recovery reentry observes flushed level collection and visibility before shielding level",
+            captureOk,
+            "capture=$capture observationFailure=$reentryObservationFailure " +
+                "notifications=$reentryNotificationCount expectedIdentity=${alternateMode.identity} " +
+                "expectedLevel=$floatingLevel ${entryMode.detail}",
+        )
+        if (!entryMode.ok || !layer || !captureOk) {
+            finishWithFailure(host)
+            return
+        }
+
+        // The reentry consumed the first Recovery. Reuse the Recovery-entry injection on this
+        // session's exit: the flushed opening is the decorated/fixed style 7 at the floating level
+        // on the unchanged opening frame, so toggling only the resizable bit avoids title-bar frame
+        // changes. The existing Recovery retry and exit phases then run unchanged.
+        val previousOpening = requireNotNull(chromeOpeningSnapshot)
+        chromeOpeningSnapshot = NativeWindowSnapshot(
+            styleMask = NSWindowStyleMask.NSWindowStyleMaskTitled.rawValue or
+                NSWindowStyleMask.NSWindowStyleMaskClosable.rawValue or
+                NSWindowStyleMask.NSWindowStyleMaskMiniaturizable.rawValue,
+            frame = previousOpening.frame,
+            level = floatingLevel,
+        )
+        recoveryReentryDone = true
+        beginPhase(ExclusivePhase.CHROME_RECOVERY_ENTRY)
     }
 
     private fun settleChromeRecovery(host: ApplicationHost) {
