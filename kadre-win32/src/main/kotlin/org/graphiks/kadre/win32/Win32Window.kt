@@ -44,6 +44,7 @@ internal class Win32Window private constructor(
     private val fullscreenController = Win32FullscreenController(this, windowChrome)
     private val keyboardInput = Win32KeyboardInput()
     private var pointerInput: Win32PointerInput? = null
+    private var cursorControl: Win32CursorControl? = null
 
     override val surface: SurfaceHost
         get() = checkNotNull(surfaceHost) { "the Win32 surface is not initialized" }
@@ -52,7 +53,8 @@ internal class Win32Window private constructor(
 
     override val pointerLock: PointerLock? = null
 
-    override val cursor: CursorControl? = null
+    override val cursor: CursorControl?
+        get() = cursorControl
 
     internal val hwnd: Long get() = native.hwnd
 
@@ -112,11 +114,20 @@ internal class Win32Window private constructor(
         fullscreenController.close()
         enqueueLoss()
         keyboardInput.clear()
-        try {
-            pointerInput?.close()
-        } finally {
-            native.close()
+        cursorControl?.markClosed()
+        var failure: Throwable? = null
+        fun cleanup(action: () -> Unit) {
+            try {
+                action()
+            } catch (error: Throwable) {
+                val previous = failure
+                if (previous == null) failure = error else previous.addSuppressed(error)
+            }
         }
+        cleanup { pointerInput?.close() }
+        cleanup { native.close() }
+        cleanup { cursorControl?.close() }
+        failure?.let { throw it }
     }
 
     internal fun checkOwnerThread() {
@@ -234,6 +245,7 @@ internal class Win32Window private constructor(
     private fun attach(created: Win32ManagedWindow) {
         native = created
         pointerInput = Win32PointerInput(created.hwnd)
+        cursorControl = Win32CursorControl(created.hwnd, ownerThread) { isClosed }
         val initial = Win32WindowProperties.read(created.hwnd)
         currentDpi = initial.dpi
         val initialScale = currentScale
@@ -335,6 +347,14 @@ internal class Win32Window private constructor(
                     if (!isBorderlessFullscreen) applySuggestedBounds(hwnd, lParam)
                     reconcileGeometry()
                     0L
+                } else {
+                    DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                }
+            }
+            WIN32_WM_SETCURSOR -> {
+                val client = (lParam and 0xFFFFL).toInt() == WIN32_HTCLIENT
+                if (client && !isClosed && cursorControl?.onSetCursor() == true) {
+                    1L
                 } else {
                     DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
                 }

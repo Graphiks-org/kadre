@@ -28,6 +28,7 @@ val win32FullscreenScenario = providers.gradleProperty("win32FullscreenScenario"
 val win32DisplaysScenario = providers.gradleProperty("win32DisplaysScenario").orElse("inventory").get()
 val win32KeyboardScenario = providers.gradleProperty("win32KeyboardScenario").orElse("posted-input").get()
 val win32PointerScenario = providers.gradleProperty("win32PointerScenario").orElse("posted-pointer").get()
+val win32CursorScenario = providers.gradleProperty("win32CursorScenario").orElse("cursor-state").get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -126,6 +127,23 @@ tasks.register<JavaExec>("win32Pointer") {
     outputs.upToDateWhen { false }
 
     onlyIf("Win32 pointer scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32Cursor") {
+    group = "verification"
+    description = "Drives Win32 cursor icons and visibility in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32CursorDriverKt")
+    args(win32CursorScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 cursor scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }
