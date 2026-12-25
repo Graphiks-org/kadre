@@ -12,8 +12,8 @@ import org.graphiks.kadre.PlatformName
  * The toolkit owns the native message loop and the lifecycle of owned HWND surfaces. Window
  * chrome, positioning and runtime decorations are advertised. Manual borderless fullscreen uses
  * the current monitor bounds, preserves the HWND and surface, and restores placement, frame
- * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display, input and
- * exclusive fullscreen capabilities remain unimplemented.
+ * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
+ * and video modes are read-only; input and exclusive fullscreen remain unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -32,6 +32,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.WINDOW_CHROME,
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
+            Capability.DISPLAY_TOPOLOGY,
         )
     }
 }

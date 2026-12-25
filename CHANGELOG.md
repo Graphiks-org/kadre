@@ -53,9 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   preserves the HWND and surface, certifies native readback and restores
   placement, frame styles, visibility and stacking. Chrome intents are deferred
   while borderless is active and applied on restoration; hidden and fixed-size
-  windows are accepted. Displays, input and exclusive fullscreen remain
-  unimplemented; only window chrome, positioning and decorations capabilities
-  are advertised.
+  windows are accepted. Display topology exposes stable monitor handles, the
+  native primary monitor and device names, and read-only video modes with their
+  current mode. Input and exclusive fullscreen remain unimplemented; window
+  chrome, positioning, decorations and display topology capabilities are
+  advertised.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.
