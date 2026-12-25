@@ -6,6 +6,8 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.win32.managed.Win32ControlWindow
+import org.graphiks.kffi.win32.managed.Win32DpiAwareness
+import org.graphiks.kffi.win32.managed.Win32DpiContext
 
 /** Owner-thread event loop for the Win32 runtime. */
 internal class Win32EventLoop(
@@ -28,9 +30,25 @@ internal class Win32EventLoop(
         val host = Win32Host(onWakeUp = ::wakeUp)
         var messagePump: Win32MessagePump? = null
         var started = false
+        var dpiContextToRestore: Win32DpiContext? = null
         try {
             check(Win32ControlWindow.isSupported()) {
                 "Win32 event loops require Windows; this platform is unsupported"
+            }
+            val originalDpiContext = Win32DpiAwareness.currentThreadContext()
+            if (!Win32DpiAwareness.areEqual(
+                    originalDpiContext,
+                    Win32DpiAwareness.PER_MONITOR_AWARE_V2,
+                )
+            ) {
+                dpiContextToRestore = originalDpiContext
+                Win32DpiAwareness.setThreadContext(Win32DpiAwareness.PER_MONITOR_AWARE_V2)
+                check(
+                    Win32DpiAwareness.areEqual(
+                        Win32DpiAwareness.PER_MONITOR_AWARE_V2,
+                        Win32DpiAwareness.currentThreadContext(),
+                    ),
+                ) { "the Win32 per-monitor DPI context could not be established" }
             }
             val createdPump = Win32MessagePump.open(ownerThread) { message ->
                 if (message.message == Win32ControlWindow.COMMAND_MESSAGE) {
@@ -77,6 +95,16 @@ internal class Win32EventLoop(
                     pump = null
                     running.set(false)
                     wakeUpRequested.set(false)
+                    val originalDpiContext = dpiContextToRestore
+                    if (originalDpiContext != null) {
+                        Win32DpiAwareness.setThreadContext(originalDpiContext)
+                        check(
+                            Win32DpiAwareness.areEqual(
+                                originalDpiContext,
+                                Win32DpiAwareness.currentThreadContext(),
+                            ),
+                        ) { "the caller DPI context could not be restored" }
+                    }
                 }
             }
         }

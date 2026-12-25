@@ -3,7 +3,6 @@ package org.graphiks.kadre.win32
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.Capability
@@ -16,12 +15,15 @@ import org.graphiks.kadre.WindowAttributes
 
 class Win32ToolkitTest {
     @Test
-    fun platformIsWindowsAndNoOptionalCapabilityIsClaimed() {
+    fun platformIsWindowsAndClaimsOnlyImplementedCapabilities() {
         val toolkit = Win32Toolkit()
         assertEquals(PlatformName.WINDOWS, toolkit.platform)
-        Capability.entries.forEach { capability ->
-            assertFalse(toolkit.supports(capability), "unexpected capability: $capability")
-        }
+        val expected = setOf(
+            Capability.WINDOW_CHROME,
+            Capability.WINDOW_POSITION,
+            Capability.DECORATIONS,
+        )
+        assertEquals(expected, Capability.entries.filter { toolkit.supports(it) }.toSet())
     }
 
     @Test
@@ -55,7 +57,7 @@ class Win32ToolkitTest {
     fun unsupportedCreationAttributesAreRejectedBeforeNativeCreation() {
         val host = Win32Host {}
         val result = host.createWindow(
-            WindowAttributes(minSize = LogicalSize(320.0, 240.0)),
+            WindowAttributes(appId = "kadre.win32.unsupported"),
         )
         assertTrue(result is RequestResult.Failure)
         assertTrue(result.error is RequestError.Unsupported)

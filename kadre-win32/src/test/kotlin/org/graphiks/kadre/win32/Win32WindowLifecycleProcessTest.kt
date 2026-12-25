@@ -72,6 +72,7 @@ class Win32WindowLifecycleProcessTest {
         assertTrue(drain.isAlive.not(), "the $scenario output drain did not finish:\n$output")
         assertTrue(finished, "the $scenario scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
         assertEquals(0, process.exitValue(), "the $scenario scenario failed:\n$output")
+        assertTrue("Exception in thread" !in output, "the $scenario scenario reported an uncaught exception:\n$output")
         assertTrue("RESULT ok" in output, "the $scenario scenario never reported RESULT ok:\n$output")
     }
 
