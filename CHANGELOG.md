@@ -10,6 +10,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- `WindowAttributes` gains an `activateOnShow` property, so its constructor,
+  `copy` and component (`component11`) signatures change; existing binaries are
+  incompatible and must be recompiled against the new ABI.
 - Surface lifecycle documentation now distinguishes drawable geometry changes
   from native handle replacement. AppKit keeps the same `CAMetalLayer` across
   fullscreen and monitor changes, and GPU device loss belongs to the rendering
@@ -41,6 +44,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--refresh-dependencies`.
 
 ### Added
+- `WindowAttributes.activateOnShow` lets an AppKit window be shown without being
+  made key. The default `true` preserves the existing behavior; `false` shows the
+  window with `orderFrontRegardless()` only, both at creation and through
+  `WindowChrome.visible`, while a later native click can still focus an interactive
+  window. Other backends currently ignore this AppKit-specific policy and keep
+  their existing behavior.
 - `org.graphiks.kadre.win32` adds an owner-thread `Win32Toolkit`, a
   hidden-control-window message pump using `MsgWaitForMultipleObjectsEx`, and
   `Poll`, `Wait`, `WaitUntil`, cross-thread wake/exit and owner-thread callback

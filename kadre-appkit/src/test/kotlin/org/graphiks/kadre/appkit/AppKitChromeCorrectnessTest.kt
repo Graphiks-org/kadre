@@ -222,6 +222,34 @@ class AppKitChromeCorrectnessTest {
         assertEquals(1, window.styleMaskWriteCount)
         assertEquals(2, window.toggleCount)
     }
+
+    @Test
+    fun showingAWindowActivatesItByDefault() {
+        val window = RecordingWindow()
+        val chrome = ChromeHarness().chrome(window, isMainThread = { true })
+        chrome.visible = false
+        window.calls.clear()
+
+        chrome.visible = true
+
+        assertEquals(listOf("makeKeyAndOrderFront", "orderFrontRegardless"), window.calls)
+    }
+
+    @Test
+    fun showingAWindowCanSkipActivation() {
+        val window = RecordingWindow()
+        val chrome = ChromeHarness().chrome(
+            window,
+            isMainThread = { true },
+            initialActivateOnShow = false,
+        )
+        chrome.visible = false
+        window.calls.clear()
+
+        chrome.visible = true
+
+        assertEquals(listOf("orderFrontRegardless"), window.calls)
+    }
 }
 
 private class ChromeHarness {
@@ -236,6 +264,7 @@ private class ChromeHarness {
     fun chrome(
         window: NSWindow,
         isMainThread: () -> Boolean,
+        initialActivateOnShow: Boolean = true,
     ): AppKitChrome = AppKitChrome(
         native = window,
         initialTitle = "initial",
@@ -243,6 +272,7 @@ private class ChromeHarness {
         initialResizable = true,
         initialVisible = true,
         initialFullscreen = false,
+        initialActivateOnShow = initialActivateOnShow,
         exclusiveServices = services,
         isMainThread = isMainThread,
     )
