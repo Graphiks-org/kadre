@@ -31,6 +31,21 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun inputBurstScenario() {
+        runScenario("input-burst", INPUT_BURST_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun fullscreenRapidScenario() {
+        runScenario("fullscreen-rapid", FULLSCREEN_RAPID_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun threadTitleScenario() {
+        runScenario("thread-title", THREAD_TITLE_TIMEOUT_SECONDS)
+    }
+
+    @Test
     fun displayModesScenario() {
         runScenario("display-modes", DISPLAY_MODES_TIMEOUT_SECONDS, "display modes")
     }
@@ -115,6 +130,9 @@ class AppKitNativeScenariosTest {
         const val WAKE_TIMEOUT_SECONDS: Long = 15L
         const val INPUT_TIMEOUT_SECONDS: Long = 40L
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
+        const val INPUT_BURST_TIMEOUT_SECONDS: Long = 20L
+        const val FULLSCREEN_RAPID_TIMEOUT_SECONDS: Long = 30L
+        const val THREAD_TITLE_TIMEOUT_SECONDS: Long = 20L
         const val DISPLAY_MODES_TIMEOUT_SECONDS: Long = 15L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }

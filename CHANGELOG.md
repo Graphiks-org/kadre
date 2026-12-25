@@ -176,6 +176,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of recursively referencing `WindowEvent.Key`. The constructor,
   component and getter signatures change accordingly; existing binaries are
   incompatible and must be recompiled against the corrected ABI.
+- `kadre-appkit` serializes borderless fullscreen toggles and preserves the
+  latest intent while the current native transition finishes. Contradictory
+  requests are reconciled one at a time, and style writes wait until that
+  intent reaches the native state instead of being written between transitions.
+- `kadre-appkit` coalesces consecutive pointer move and drag samples instead
+  of queueing every callback. Buttons, keys, focus and scroll deltas keep their
+  order and are never dropped, including during nested native modal loops.
+- `kadre-appkit` enforces main-thread confinement for owned window creation
+  and every `WindowChrome` member. Request functions report `RequestError.Invalid`
+  before native work; property access throws `IllegalStateException`.
+- `kadre-appkit` creates title strings in a confined arena and drains the
+  temporary `NSString` in an autorelease pool, both at creation and in the
+  chrome setter, instead of leaking UTF-8 bytes in `Arena.global()`.
 - `kadre-appkit` closes every window still owned by the host when
   `runBlocking` returns, including exceptional exits. `onExit` runs exactly
   once before that cleanup, creation after exit reports `RequestError.Invalid`,

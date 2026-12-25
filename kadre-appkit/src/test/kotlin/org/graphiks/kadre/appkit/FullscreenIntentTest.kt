@@ -6,8 +6,7 @@ import kotlin.test.assertTrue
 
 /**
  * The fullscreen state machine, without AppKit: what is pinned here is when a request may reach the
- * platform and when it must not, which is the difference between a truthful answer and a silent
- * downgrade.
+ * platform and when it must wait for the single native toggle already in flight.
  */
 class FullscreenIntentTest {
     @Test
@@ -20,12 +19,16 @@ class FullscreenIntentTest {
     }
 
     @Test
-    fun aContradictoryRequestInTheSameFrameStillReachesAppKit() {
+    fun aContradictoryRequestIsDeferredWhileAToggleIsInFlight() {
         val intent = FullscreenIntent(requestedAtCreation = false)
-
         assertTrue(intent.request(wantsFullscreen = true))
-        // The first toggle is still animating; dropping this one would answer Success for nothing.
-        assertTrue(intent.request(wantsFullscreen = false))
+
+        assertFalse(intent.request(wantsFullscreen = false))
+        assertTrue(intent.isTransitionPending)
+        assertFalse(intent.isRequested)
+        assertTrue(intent.observe(reportedFullscreen = true))
+        assertTrue(intent.consumeReconciliation())
+        assertTrue(intent.isTransitionPending)
     }
 
     @Test
@@ -33,10 +36,11 @@ class FullscreenIntentTest {
         val intent = FullscreenIntent(requestedAtCreation = false)
 
         assertTrue(intent.request(wantsFullscreen = true))
-        intent.observe(reportedFullscreen = false)
+        assertFalse(intent.observe(reportedFullscreen = false))
 
         assertTrue(intent.isRequested)
         assertFalse(intent.request(wantsFullscreen = true))
+        assertFalse(intent.consumeReconciliation())
     }
 
     @Test
@@ -44,9 +48,11 @@ class FullscreenIntentTest {
         val intent = FullscreenIntent(requestedAtCreation = false)
 
         intent.request(wantsFullscreen = true)
-        intent.observe(reportedFullscreen = true)
+        assertTrue(intent.observe(reportedFullscreen = true))
 
         assertTrue(intent.isRequested)
+        assertFalse(intent.isTransitionPending)
+        assertFalse(intent.consumeReconciliation())
         assertFalse(intent.request(wantsFullscreen = true))
     }
 
@@ -60,16 +66,54 @@ class FullscreenIntentTest {
 
         assertFalse(intent.isRequested)
         assertFalse(intent.request(wantsFullscreen = false))
-        // Without the reconciliation this request would have been answered Success and dropped.
         assertTrue(intent.request(wantsFullscreen = true))
     }
 
     @Test
-    fun aWindowCreatedFullscreenStartsWithTheIntentSet() {
+    fun aWindowCreatedFullscreenReconcilesItsInitialToggle() {
         val intent = FullscreenIntent(requestedAtCreation = true)
 
         assertTrue(intent.isRequested)
+        assertTrue(intent.isTransitionPending)
         assertFalse(intent.request(wantsFullscreen = true))
+        assertFalse(intent.request(wantsFullscreen = false))
+        assertTrue(intent.observe(reportedFullscreen = true))
+        assertTrue(intent.consumeReconciliation())
+        assertFalse(intent.isRequested)
+    }
+
+    @Test
+    fun theLatestIntentNeedsOnlyOneNativeToggleAtATime() {
+        val intent = FullscreenIntent(requestedAtCreation = false)
+        assertTrue(intent.request(wantsFullscreen = true))
+        assertFalse(intent.request(wantsFullscreen = false))
+        assertFalse(intent.request(wantsFullscreen = true))
+
+        assertTrue(intent.observe(reportedFullscreen = true))
+        assertFalse(intent.consumeReconciliation())
+        assertFalse(intent.isTransitionPending)
+        assertTrue(intent.isRequested)
+
         assertTrue(intent.request(wantsFullscreen = false))
+        assertTrue(intent.observe(reportedFullscreen = false))
+        assertFalse(intent.consumeReconciliation())
+        assertFalse(intent.isTransitionPending)
+        assertFalse(intent.isRequested)
+    }
+
+    @Test
+    fun aReassertedEnterWaitsForTheExitToggleThenReconciles() {
+        val intent = FullscreenIntent(requestedAtCreation = false)
+        assertTrue(intent.request(wantsFullscreen = true))
+        assertFalse(intent.request(wantsFullscreen = false))
+        assertTrue(intent.observe(reportedFullscreen = true))
+        assertTrue(intent.consumeReconciliation())
+
+        assertFalse(intent.request(wantsFullscreen = true))
+        assertTrue(intent.isRequested)
+        assertTrue(intent.observe(reportedFullscreen = false))
+        assertTrue(intent.consumeReconciliation())
+        assertTrue(intent.isRequested)
+        assertTrue(intent.isTransitionPending)
     }
 }

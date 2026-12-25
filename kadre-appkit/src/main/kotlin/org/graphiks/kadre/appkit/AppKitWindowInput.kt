@@ -67,7 +67,7 @@ internal class AppKitWindowInput {
             NSEventType.NSEventTypeLeftMouseDragged,
             NSEventType.NSEventTypeRightMouseDragged,
             NSEventType.NSEventTypeOtherMouseDragged,
-            -> enqueue(WindowEvent.PointerMoved(updatePosition(event, view, scale)))
+            -> enqueueMove(updatePosition(event, view, scale))
 
             NSEventType.NSEventTypeMouseEntered -> enqueue(WindowEvent.PointerEntered(true))
 
@@ -143,6 +143,13 @@ internal class AppKitWindowInput {
             boundsHeight = bounds.size.height,
             scale = scale,
         )
+    }
+
+    /** A consecutive position sample supersedes the previous one without reordering other events. */
+    private fun enqueueMove(position: PhysicalPosition) {
+        if (closed) return
+        if (pending.lastOrNull() is WindowEvent.PointerMoved) pending.removeLast()
+        pending.addLast(WindowEvent.PointerMoved(position))
     }
 
     private fun enqueue(event: WindowEvent) {

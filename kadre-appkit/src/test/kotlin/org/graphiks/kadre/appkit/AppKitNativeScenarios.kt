@@ -6,6 +6,8 @@ import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
 import org.graphiks.kadre.Application
@@ -13,10 +15,13 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MouseButton
+import org.graphiks.kadre.NativeAddress
 import org.graphiks.kadre.PhysicalKey
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
@@ -78,7 +83,10 @@ fun main(args: Array<String>) {
             "activation" -> runActivation(log)
             "wake" -> runWake(log)
             "input" -> runInput(log)
+            "input-burst" -> runInputBurst(log)
             "fullscreen" -> runFullscreen(log)
+            "fullscreen-rapid" -> runFullscreenRapid(log)
+            "thread-title" -> runThreadTitle(log)
             "display-modes" -> runDisplayModes(log)
         }
     } catch (error: Throwable) {
@@ -99,7 +107,10 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "activation" to 10L,
     "wake" to 10L,
     "input" to 30L,
+    "input-burst" to 15L,
     "fullscreen" to 35L,
+    "fullscreen-rapid" to 25L,
+    "thread-title" to 15L,
     "display-modes" to 10L,
 )
 
@@ -762,11 +773,12 @@ private fun postMouseEvent(
     windowNumber: Long,
     clickCount: Long,
     pressure: Float,
+    location: NSPoint = NSPoint(EVENT_X, EVENT_Y),
 ) {
     autoreleasePool {
         val event = NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
             type = type,
-            location = NSPoint(EVENT_X, EVENT_Y),
+            location = location,
             flags = NO_MODIFIERS,
             time = 0.0,
             wNum = windowNumber,
@@ -1097,6 +1109,461 @@ private class FullscreenApplication(
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 10L
     }
 }
+
+private fun runInputBurst(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(InputBurstApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private class InputBurstApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private var nativeWindow: NSWindow? = null
+    private var surfaceCreated = false
+    private var posted = false
+    private var finished = false
+    private var deadline = 0L
+    private var currentBatchMoves = 0
+    private var maxBatchMoves = 0
+    private var totalMoves = 0
+    private var lastPosition: PhysicalPosition? = null
+    private var lastDeliveryAt = 0L
+
+    override fun onStart(host: ApplicationHost) {
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "kadre input burst scenario",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("input burst window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            finished = true
+            host.exit()
+            return
+        }
+        deadline = System.nanoTime() + 10L * NANOS_PER_SECOND
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
+            surfaceCreated = true
+        }
+        if (posted && !finished && event is WindowEvent.PointerMoved) {
+            currentBatchMoves++
+            totalMoves++
+            lastPosition = event.position
+            lastDeliveryAt = System.nanoTime()
+        }
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (finished) return
+        pace(host)
+        val native = onlyNativeWindow()
+        if (!posted) {
+            val number = native?.windowNumber() ?: 0L
+            if (surfaceCreated && native?.isVisible() == true && number != 0L) {
+                nativeWindow = native
+                val application = NSApplication(NSApplication.sharedApplication())
+                repeat(BURST_EVENT_COUNT) { index ->
+                    postMouseEvent(
+                        application = application,
+                        type = NSEventType.NSEventTypeMouseMoved,
+                        windowNumber = number,
+                        clickCount = 0L,
+                        pressure = 0.0f,
+                        location = burstLocation(index),
+                    )
+                }
+                posted = true
+            } else if (System.nanoTime() >= deadline) {
+                log.verify("input burst window maps before its deadline", false)
+                finished = true
+                host.exit()
+            }
+            return
+        }
+
+        maxBatchMoves = maxOf(maxBatchMoves, currentBatchMoves)
+        currentBatchMoves = 0
+        val quiet = totalMoves > 0 && System.nanoTime() - lastDeliveryAt >= NANOS_PER_SECOND / 2L
+        if (!quiet) {
+            if (System.nanoTime() >= deadline) {
+                log.verify(
+                    "the native input burst finishes before its deadline",
+                    false,
+                    "total=$totalMoves maxBatch=$maxBatchMoves",
+                )
+                finished = true
+                host.exit()
+            }
+            return
+        }
+
+        finished = true
+        val expected = expectedBurstPosition(requireNotNull(nativeWindow))
+        log.verify(
+            "each native delivery turn coalesces moves into at most one sample",
+            maxBatchMoves == 1,
+            "maxBatch=$maxBatchMoves total=$totalMoves",
+        )
+        log.verify(
+            "the native burst delivers the latest position",
+            lastPosition == expected,
+            "expected=$expected actual=$lastPosition total=$totalMoves",
+        )
+        host.exit()
+    }
+}
+
+private fun runThreadTitle(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(ThreadTitleApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private class ThreadTitleApplication(
+    private val log: ScenarioLog,
+) : Application {
+    override fun onStart(host: ApplicationHost) {
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "title-0",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("thread/title window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            host.exit()
+            return
+        }
+        val native = onlyNativeWindow()
+        if (native == null) {
+            log.verify("thread/title scenario has one native window", false)
+            host.exit()
+            return
+        }
+        val chrome = requireNotNull(created.chrome)
+        log.verify(
+            "the creation title round-trips natively",
+            autoreleasePool { native.titleAsString() } == "title-0",
+            autoreleasePool { native.titleAsString() },
+        )
+
+        var roundTrip = true
+        for (index in 1..64) {
+            val title = "title-$index-€"
+            chrome.title = title
+            val actual = autoreleasePool { native.titleAsString() }
+            if (actual != title) {
+                roundTrip = false
+                log.verify("distinct title round-trip at $index", false, "actual=$actual")
+                break
+            }
+        }
+        log.verify("64 distinct titles round-trip natively", roundTrip)
+        if (!roundTrip) {
+            host.exit()
+            return
+        }
+
+        val creationResult = AtomicReference<RequestResult<Window>?>(null)
+        val externalCreationResult = AtomicReference<RequestResult<Window>?>(null)
+        val propertyFailure = AtomicReference<Throwable?>(null)
+        val functionResult = AtomicReference<RequestResult<Unit>?>(null)
+        val thread = Thread {
+            creationResult.set(host.createWindow(WindowAttributes()))
+            externalCreationResult.set(
+                host.createWindow(
+                    ExternalSurface.AppKitView(NativeAddress(0x1234L)),
+                    WindowAttributes(),
+                ),
+            )
+            propertyFailure.set(runCatching { chrome.title = "off-thread" }.exceptionOrNull())
+            functionResult.set(chrome.setMinSize(LogicalSize(100.0, 100.0)))
+        }.apply {
+            name = "appkit-off-thread-guards"
+            isDaemon = true
+            start()
+        }
+        thread.join(THREAD_JOIN_MILLIS)
+        log.verify("the off-thread guard caller finishes", !thread.isAlive)
+        if (thread.isAlive) {
+            host.exit()
+            return
+        }
+
+        val offThreadCreation = creationResult.get()
+        val invalidCreation = offThreadCreation is RequestResult.Failure &&
+            offThreadCreation.error is RequestError.Invalid
+        log.verify(
+            "standard creation off the main thread reports Invalid",
+            invalidCreation,
+            offThreadCreation.toString(),
+        )
+        val offThreadExternalCreation = externalCreationResult.get()
+        val invalidExternalCreation = offThreadExternalCreation is RequestResult.Failure &&
+            offThreadExternalCreation.error is RequestError.Invalid
+        log.verify(
+            "external-surface creation off the main thread reports Invalid",
+            invalidExternalCreation,
+            offThreadExternalCreation.toString(),
+        )
+        log.verify(
+            "a chrome property off the main thread throws",
+            propertyFailure.get() is IllegalStateException,
+            propertyFailure.get()?.toString().orEmpty(),
+        )
+        val offThreadFunction = functionResult.get()
+        val invalidFunction = offThreadFunction is RequestResult.Failure &&
+            offThreadFunction.error is RequestError.Invalid
+        log.verify(
+            "a chrome function off the main thread reports Invalid",
+            invalidFunction,
+            offThreadFunction.toString(),
+        )
+
+        val nextResult = host.createWindow(WindowAttributes(visible = false))
+        val nextId = nextResult.getOrNull()?.id
+        log.verify(
+            "a rejected off-thread creation does not consume a window id",
+            nextId == WindowId(2L),
+            "expected=${WindowId(2L)} actual=$nextId result=$nextResult",
+        )
+        host.exit()
+    }
+}
+
+private fun runFullscreenRapid(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(RapidFullscreenApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private class RapidFullscreenApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private var window: Window? = null
+    private var nativeWindow: NSWindow? = null
+    private var surfaceCreated = false
+    private var posted = false
+    private var exiting = false
+    private var finished = false
+    private var deadline = 0L
+    private var lastChange = 0L
+    private var lastMask = false
+    private var lastEnter = 0
+    private var lastExit = 0
+    private var enterNotifications = 0
+    private var exitNotifications = 0
+    private var maskEdges = 0
+    private val observations = mutableListOf<AutoCloseable>()
+
+    override fun onStart(host: ApplicationHost) {
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "kadre rapid fullscreen scenario",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+                resizable = true,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("rapid fullscreen window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            finished = true
+            host.exit()
+            return
+        }
+        window = created
+        nativeWindow = onlyNativeWindow()
+        if (nativeWindow == null) {
+            log.verify("rapid fullscreen starts with one native window", false)
+            finished = true
+            host.exit()
+            return
+        }
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        observations += center.observe(name = NSWindowDidEnterFullScreenNotification) {
+            enterNotifications++
+        }
+        observations += center.observe(name = NSWindowDidExitFullScreenNotification) {
+            exitNotifications++
+        }
+        deadline = System.nanoTime() + 20L * NANOS_PER_SECOND
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
+            surfaceCreated = true
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        observations.forEach { observation -> observation.close() }
+        observations.clear()
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (finished) return
+        pace(host)
+        val native = nativeWindow
+        if (native == null) {
+            log.verify("rapid fullscreen keeps one native window", false)
+            finished = true
+            host.exit()
+            return
+        }
+        if (!posted) {
+            if (surfaceCreated && native.isVisible()) {
+                val chrome = requireNotNull(window?.chrome)
+                val results = listOf(
+                    chrome.setFullscreen(FullscreenMode.Borderless),
+                    chrome.setFullscreen(null),
+                    chrome.setFullscreen(FullscreenMode.Borderless),
+                )
+                val accepted = results.all { it is RequestResult.Success<*> }
+                log.verify("three rapid fullscreen requests succeed", accepted, results.toString())
+                if (!accepted) {
+                    finished = true
+                    host.exit()
+                    return
+                }
+                posted = true
+                lastMask = native.fullScreenMask()
+                lastEnter = enterNotifications
+                lastExit = exitNotifications
+                lastChange = System.nanoTime()
+            } else if (System.nanoTime() >= deadline) {
+                log.verify("rapid fullscreen window maps before its deadline", false)
+                finished = true
+                host.exit()
+            }
+            return
+        }
+
+        val mask = native.fullScreenMask()
+        val maskChanged = mask != lastMask
+        val notificationsChanged = enterNotifications != lastEnter || exitNotifications != lastExit
+        if (maskChanged || notificationsChanged) {
+            if (maskChanged && !exiting) {
+                maskEdges++
+                val result = requireNotNull(window?.chrome).setFullscreen(FullscreenMode.Borderless)
+                log.verify(
+                    "the latest enter intent is reasserted on mask edge $maskEdges",
+                    result is RequestResult.Success<*>,
+                    result.toString(),
+                )
+            }
+            lastMask = mask
+            lastEnter = enterNotifications
+            lastExit = exitNotifications
+            lastChange = System.nanoTime()
+        }
+
+        if (exiting) {
+            val quiet = System.nanoTime() - lastChange >= 2L * NANOS_PER_SECOND
+            if (!mask && quiet) {
+                val style = native.styleMask()
+                log.verify(
+                    "deferred decorations apply after the rapid fullscreen exit",
+                    !style.contains(NSWindowStyleMask.NSWindowStyleMaskTitled),
+                    "mask=${style.rawValue}",
+                )
+                finished = true
+                host.exit()
+            } else if (System.nanoTime() >= deadline) {
+                log.verify(
+                    "deferred decorations apply after the rapid fullscreen exit",
+                    false,
+                    "mask=$mask quiet=$quiet style=${native.styleMask().rawValue}",
+                )
+                finished = true
+                host.exit()
+            }
+            return
+        }
+
+        val quiet = System.nanoTime() - lastChange >= 2L * NANOS_PER_SECOND
+        val netNotifications = enterNotifications - exitNotifications
+        val expectedNotificationCount =
+            (enterNotifications == 2 && exitNotifications == 1) ||
+            (enterNotifications == 1 && exitNotifications == 0)
+        if (mask && quiet && netNotifications == 1 && expectedNotificationCount) {
+            log.verify(
+                "rapid fullscreen converges without extra transitions",
+                true,
+                "enters=$enterNotifications exits=$exitNotifications edges=$maskEdges",
+            )
+            val chrome = requireNotNull(window?.chrome)
+            chrome.decorations = false
+            val exitResult = chrome.setFullscreen(null)
+            log.verify(
+                "the rapid fullscreen exit request succeeds",
+                exitResult is RequestResult.Success<*>,
+                exitResult.toString(),
+            )
+            if (exitResult is RequestResult.Failure) {
+                finished = true
+                host.exit()
+                return
+            }
+            exiting = true
+            lastChange = System.nanoTime()
+            deadline = lastChange + 10L * NANOS_PER_SECOND
+            return
+        }
+        if (System.nanoTime() >= deadline) {
+            log.verify(
+                "rapid fullscreen converges without extra transitions",
+                false,
+                "mask=$mask enters=$enterNotifications exits=$exitNotifications " +
+                    "edges=$maskEdges quiet=$quiet",
+            )
+            finished = true
+            host.exit()
+        }
+    }
+}
+
+private fun NSWindow.fullScreenMask(): Boolean =
+    styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+
+private fun burstLocation(index: Int): NSPoint = NSPoint(
+    20.0 + (index % 100) * 2.0,
+    20.0 + (index / 100) * 2.0,
+)
+
+private fun expectedBurstPosition(window: NSWindow): PhysicalPosition {
+    val view = NSView(window.contentView())
+    val point = view.convertPoint_fromView(burstLocation(BURST_EVENT_COUNT - 1), MemorySegment.NULL)
+    val bounds = view.bounds()
+    val scale = window.backingScaleFactor().coerceAtLeast(1.0)
+    return PhysicalPosition(
+        ((point.x - bounds.origin.x) * scale).roundToInt(),
+        ((bounds.origin.y + bounds.size.height - point.y) * scale).roundToInt(),
+    )
+}
+
+private const val BURST_EVENT_COUNT: Int = 256
+private const val THREAD_JOIN_MILLIS: Long = 5_000L
 
 private fun onlyNativeWindow(): NSWindow? {
     val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
