@@ -2867,11 +2867,16 @@ private class MultiWindowApplication(
             return
         }
         val since = eventsSince(baseline)
-        val nativeCrossed = a.isKeyWindow() && !b.isKeyWindow()
-        val released = !lockB.isLocked
+        val aKey = a.isKeyWindow()
+        val bKey = b.isKeyWindow()
+        val bLocked = lockB.isLocked
+        val nativeCrossed = aKey && !bKey
+        val released = !bLocked
         val focusedA = since.any { it.first == idA && it.second == WindowEvent.Focused(true) }
         val focusedB = since.any { it.first == idB && it.second == WindowEvent.Focused(false) }
-        if (nativeCrossed && released && focusedA && focusedB) {
+        val success = nativeCrossed && released && focusedA && focusedB
+        val observedAt = System.nanoTime()
+        if (success && observedWithinDeadline(observedAt, phaseDeadline)) {
             log.verify(
                 "multi-window focus cross to A releases B's pointer lock within the deadline",
                 true,
@@ -2885,8 +2890,20 @@ private class MultiWindowApplication(
             beginPhase(MultiWindowPhase.POINTER_LOCK_A_CLEANUP, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
             return
         }
-        if (System.nanoTime() < phaseDeadline) return
-        if (!pointerLockFallbackUsed) {
+        if (observedAt < phaseDeadline) return
+        // Deadline reached. A success first observed only now is late and fails the proof; the
+        // documented fallback applies only when no focus cross happened at all (injection flake).
+        if (success) {
+            log.verify(
+                "multi-window focus cross to A releases B's pointer lock within the deadline",
+                false,
+                "late success observed after deadline observedAt=$observedAt phaseDeadline=$phaseDeadline " +
+                    "nativeCrossed=$nativeCrossed released=$released focusedA=$focusedA focusedB=$focusedB",
+            )
+            abort(host)
+            return
+        }
+        if (!pointerLockFallbackUsed && allowsPointerLockFallback(aKey, bKey, bLocked, focusedA, focusedB)) {
             pointerLockFallbackUsed = true
             log.verify(
                 "multi-window pointer-lock HID click during lock did not cross focus; " +
@@ -3548,16 +3565,30 @@ private class MultiWindowFullscreenApplication(
         }
         val maskEntered = a.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
         val transitioned = maskEntered && enterNotifications > 0
-        if (!transitioned && System.nanoTime() < phaseDeadline) return
+        val observedAt = System.nanoTime()
+        if (transitioned && observedWithinDeadline(observedAt, phaseDeadline)) {
+            log.verify(
+                "multi-window-fullscreen enter mask and notification arrive within the deadline",
+                enterObjectsMatchA,
+                "maskEntered=$maskEntered enterNotifications=$enterNotifications " +
+                    "objectsMatchA=$enterObjectsMatchA elapsed=${elapsedMillis()}ms",
+            )
+            verifySurfacesStable("enter")
+            // Deliberately NO assertion about B's visibility or input while A owns the fullscreen Space.
+            beginPhase(MultiWindowFullscreenPhase.EXIT, MWFS_FULLSCREEN_TIMEOUT_SECONDS)
+            return
+        }
+        if (!transitioned && observedAt < phaseDeadline) return
+        // Deadline reached without a timely transition: a success first observed only now is late
+        // and fails the proof instead of passing.
         log.verify(
             "multi-window-fullscreen enter mask and notification arrive within the deadline",
-            transitioned && enterObjectsMatchA,
-            "maskEntered=$maskEntered enterNotifications=$enterNotifications " +
-                "objectsMatchA=$enterObjectsMatchA elapsed=${elapsedMillis()}ms",
+            false,
+            "maskEntered=$maskEntered enterNotifications=$enterNotifications transitioned=$transitioned " +
+                "objectsMatchA=$enterObjectsMatchA observedAt=$observedAt phaseDeadline=$phaseDeadline " +
+                "elapsed=${elapsedMillis()}ms",
         )
-        verifySurfacesStable("enter")
-        // Deliberately NO assertion about B's visibility or input while A owns the fullscreen Space.
-        beginPhase(MultiWindowFullscreenPhase.EXIT, MWFS_FULLSCREEN_TIMEOUT_SECONDS)
+        abort(host)
     }
 
     private fun advanceExit(host: ApplicationHost) {
@@ -3583,15 +3614,29 @@ private class MultiWindowFullscreenApplication(
         }
         val maskCleared = !a.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
         val transitioned = maskCleared && exitNotifications > 0
-        if (!transitioned && System.nanoTime() < phaseDeadline) return
+        val observedAt = System.nanoTime()
+        if (transitioned && observedWithinDeadline(observedAt, phaseDeadline)) {
+            log.verify(
+                "multi-window-fullscreen exit mask clearance and notification arrive within the deadline",
+                exitObjectsMatchA,
+                "maskCleared=$maskCleared exitNotifications=$exitNotifications " +
+                    "objectsMatchA=$exitObjectsMatchA elapsed=${elapsedMillis()}ms",
+            )
+            verifySurfacesStable("exit")
+            beginPhase(MultiWindowFullscreenPhase.B_INTERACTIVE, MWFS_INTERACTIVE_TIMEOUT_SECONDS)
+            return
+        }
+        if (!transitioned && observedAt < phaseDeadline) return
+        // Deadline reached without a timely transition: a success first observed only now is late
+        // and fails the proof instead of passing.
         log.verify(
             "multi-window-fullscreen exit mask clearance and notification arrive within the deadline",
-            transitioned && exitObjectsMatchA,
-            "maskCleared=$maskCleared exitNotifications=$exitNotifications " +
-                "objectsMatchA=$exitObjectsMatchA elapsed=${elapsedMillis()}ms",
+            false,
+            "maskCleared=$maskCleared exitNotifications=$exitNotifications transitioned=$transitioned " +
+                "objectsMatchA=$exitObjectsMatchA observedAt=$observedAt phaseDeadline=$phaseDeadline " +
+                "elapsed=${elapsedMillis()}ms",
         )
-        verifySurfacesStable("exit")
-        beginPhase(MultiWindowFullscreenPhase.B_INTERACTIVE, MWFS_INTERACTIVE_TIMEOUT_SECONDS)
+        abort(host)
     }
 
     private fun advanceBInteractive(host: ApplicationHost) {
@@ -3895,6 +3940,32 @@ private fun SurfaceEvent.Created.layerAddress(): Long? =
 
 private fun NSRect.numeric(): String =
     "origin=${origin.x},${origin.y} size=${size.width}x${size.height}"
+
+/**
+ * Deadline oracle for native scenario phases. A transition counts as "within the deadline" only
+ * when first observed at or before [phaseDeadlineNanos]; a success first observed after the
+ * deadline is late and must take the explicit failure path rather than pass. Callers capture
+ * [observedAtNanos] at the moment they first observe the success condition.
+ */
+internal fun observedWithinDeadline(observedAtNanos: Long, phaseDeadlineNanos: Long): Boolean =
+    observedAtNanos <= phaseDeadlineNanos
+
+/**
+ * Decides whether the pointer-lock focus-release phase may take the `makeKeyAndOrderFront`
+ * fallback for the observed focus/lock state at the deadline.
+ *
+ * The fallback exists ONLY for a genuine injection failure where focus verifiably stayed on B:
+ * A is not key, B is key, B still owns the lock, and neither focus event arrived. Any partial-
+ * success, late-release, missing-event or foreign-focus state must fail instead of receiving a
+ * fresh deadline.
+ */
+internal fun allowsPointerLockFallback(
+    aKey: Boolean,
+    bKey: Boolean,
+    bLocked: Boolean,
+    focusedA: Boolean,
+    focusedB: Boolean,
+): Boolean = !aKey && bKey && bLocked && !focusedA && !focusedB
 
 private fun framesOverlap(a: NSRect, b: NSRect): Boolean =
     a.origin.x < b.origin.x + b.size.width &&
