@@ -22,7 +22,10 @@ import org.graphiks.kffi.win32.generated.GetLastError
 import org.graphiks.kffi.win32.generated.GetModuleHandleW
 import org.graphiks.kffi.win32.generated.InvalidateRect
 import org.graphiks.kffi.win32.generated.PostMessageW
+import org.graphiks.kffi.win32.generated.SetWindowPos
+import org.graphiks.kffi.win32.generated.tagRECT
 import org.graphiks.kffi.win32.managed.Win32ManagedWindow
+import org.graphiks.kffi.win32.managed.Win32WindowOperations
 import org.graphiks.kffi.win32.managed.Win32WindowProperties
 
 /** An owned HWND and the lifecycle of its NativeSurface.Win32. */
@@ -48,9 +51,13 @@ internal class Win32Window private constructor(
 
     internal val hwnd: Long get() = native.hwnd
 
+    internal val currentScale: ScaleFactor get() = scaleFactor(currentDpi)
+
     internal var isClosed: Boolean = false
         private set
 
+    private var currentDpi: Int = DEFAULT_DPI
+    private var trackLimitsReady: Boolean = false
     private var cleanupStarted: Boolean = false
     private var started: Boolean = false
     private val pendingCreation: MutableList<WindowEvent> = mutableListOf()
@@ -107,6 +114,65 @@ internal class Win32Window private constructor(
         native.setVisible(visible)
     }
 
+    internal fun updateStyle(resizable: Boolean, decorations: Boolean) {
+        checkOwnerThread()
+        val snapshot = Win32WindowProperties.read(hwnd)
+        val targetStyle = win32WindowStyle(snapshot.style, resizable, decorations)
+        if (targetStyle == snapshot.style) return
+        if (snapshot.minimized || snapshot.clientWidth <= 0 || snapshot.clientHeight <= 0) {
+            Win32WindowProperties.setStyle(hwnd, targetStyle)
+            Win32WindowProperties.setBounds(hwnd, frameChanged = true)
+        } else {
+            val outer = Win32WindowProperties.outerSize(
+                hwnd,
+                snapshot.clientWidth,
+                snapshot.clientHeight,
+                targetStyle,
+            )
+            Win32WindowProperties.setStyle(hwnd, targetStyle)
+            Win32WindowProperties.setBounds(
+                hwnd,
+                width = outer.width,
+                height = outer.height,
+                frameChanged = true,
+            )
+        }
+        reconcileGeometry()
+    }
+
+    internal fun setOuterPosition(x: Int, y: Int) {
+        checkOwnerThread()
+        Win32WindowProperties.setBounds(hwnd, x = x, y = y)
+        reconcileGeometry()
+    }
+
+    internal fun applyWindowLevel(level: WindowLevel) {
+        checkOwnerThread()
+        when (level) {
+            WindowLevel.NORMAL -> {
+                if (Win32WindowOperations.readTopmost(hwnd)) {
+                    Win32WindowOperations.setTopmost(hwnd, false)
+                } else {
+                    setZOrder(HWND_TOP)
+                }
+            }
+            WindowLevel.ALWAYS_ON_TOP -> Win32WindowOperations.setTopmost(hwnd, true)
+            WindowLevel.ALWAYS_ON_BOTTOM -> {
+                if (Win32WindowOperations.readTopmost(hwnd)) {
+                    Win32WindowOperations.setTopmost(hwnd, false)
+                }
+                setZOrder(HWND_BOTTOM)
+                check(!Win32WindowOperations.readTopmost(hwnd)) {
+                    "the Win32 window remained topmost after requesting the bottom Z-order"
+                }
+            }
+        }
+    }
+
+    internal fun applyTrackLimits(hwnd: Long, lParam: Long) {
+        if (trackLimitsReady) windowChrome.applyTrackLimits(hwnd, lParam)
+    }
+
     internal fun <T> unsupported(message: String): RequestResult<T> =
         if (isClosed) {
             RequestResult.Failure(RequestError.Invalid("the Win32 window is closed"))
@@ -118,9 +184,10 @@ internal class Win32Window private constructor(
     internal fun start() {
         check(!started) { "the Win32 window has already started" }
         check(!isClosed) { "a destroyed Win32 window cannot start" }
+        reconcileGeometry()
         started = true
         deliver(this, createdEvent())
-        val buffered = pendingCreation.toList()
+        val buffered = pendingCreation.filterNot(::isGeometryEvent)
         pendingCreation.clear()
         buffered.forEach { event -> deliver(this, event) }
     }
@@ -128,8 +195,12 @@ internal class Win32Window private constructor(
     internal fun shouldDeliver(event: WindowEvent): Boolean = when (event) {
         WindowEvent.RedrawRequested -> !isClosed && redrawEventQueued
         WindowEvent.CloseRequested -> !isClosed && closeEventQueued
-        is WindowEvent.Surface -> {
-            if (event.event == SurfaceEvent.Lost) lossEventQueued else !isClosed
+        is WindowEvent.Resized -> !isClosed && isCurrentGeometry(event)
+        is WindowEvent.ScaleFactorChanged -> !isClosed && isCurrentGeometry(event)
+        is WindowEvent.Surface -> when (event.event) {
+            SurfaceEvent.Lost -> lossEventQueued
+            is SurfaceEvent.Created -> !isClosed
+            is SurfaceEvent.Resized -> !isClosed && isCurrentGeometry(event)
         }
         else -> !isClosed
     }
@@ -152,20 +223,40 @@ internal class Win32Window private constructor(
     private fun attach(created: Win32ManagedWindow) {
         native = created
         val initial = Win32WindowProperties.read(created.hwnd)
-        val initialScale = scaleFactor(initial.dpi)
+        currentDpi = initial.dpi
+        val initialScale = currentScale
+        val targetStyle = win32WindowStyle(
+            initial.style,
+            attributes.resizable,
+            attributes.decorations,
+        )
+        validateMinimumSize(created.hwnd, initialScale, targetStyle)
+        trackLimitsReady = true
+        if (targetStyle != initial.style) {
+            Win32WindowProperties.setStyle(created.hwnd, targetStyle)
+        }
         val requested = attributes.size.toPhysical(initialScale)
         require(requested.width > 0 && requested.height > 0) {
             "the Win32 client size must be positive, was ${requested.width}x${requested.height}"
         }
-        val outer = Win32WindowProperties.outerSize(created.hwnd, requested.width, requested.height)
+        val outer = Win32WindowProperties.outerSize(
+            created.hwnd,
+            requested.width,
+            requested.height,
+            targetStyle,
+        )
         Win32WindowProperties.setBounds(
             created.hwnd,
             width = outer.width,
             height = outer.height,
             frameChanged = true,
         )
+        if (attributes.level != WindowLevel.NORMAL) {
+            applyWindowLevel(attributes.level)
+        }
 
         val snapshot = Win32WindowProperties.read(created.hwnd)
+        currentDpi = snapshot.dpi
         val hinstance = GetModuleHandleW(MemorySegment.NULL)
         check(hinstance.address() != 0L) { "GetModuleHandleW failed: ${GetLastError()}" }
         surfaceHost = Win32SurfaceHost(
@@ -174,7 +265,7 @@ internal class Win32Window private constructor(
                 hwnd = NativeAddress(created.hwnd),
             ),
             sizePx = PhysicalSize(snapshot.clientWidth, snapshot.clientHeight),
-            scale = scaleFactor(snapshot.dpi),
+            scale = currentScale,
         )
         if (attributes.visible) created.setVisible(true)
     }
@@ -206,8 +297,96 @@ internal class Win32Window private constructor(
                 enqueue(WindowEvent.RedrawRequested)
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
+            WM_GETMINMAXINFO -> {
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                if (!isClosed) applyTrackLimits(hwnd, lParam)
+                0L
+            }
+            WM_SIZE -> {
+                val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                reconcileGeometry()
+                result
+            }
+            WM_DPICHANGED -> {
+                val dpi = (wParam and 0xffffL).toInt()
+                if (!isClosed && dpi > 0) {
+                    currentDpi = dpi
+                    applySuggestedBounds(hwnd, lParam)
+                    reconcileGeometry()
+                    0L
+                } else {
+                    DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                }
+            }
             else -> DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
         }
+
+    private fun reconcileGeometry() {
+        val host = surfaceHost ?: return
+        if (isClosed) return
+        val snapshot = Win32WindowProperties.read(hwnd)
+        if (snapshot.minimized) return
+        val sizePx = PhysicalSize(snapshot.clientWidth, snapshot.clientHeight)
+        val scale = currentScale
+        val events = win32GeometryEvents(host.sizePx, host.scale, sizePx, scale)
+        if (events.isEmpty()) return
+        host.update(sizePx, scale)
+        events.forEach(::enqueue)
+    }
+
+    private fun applySuggestedBounds(hwnd: Long, lParam: Long) {
+        if (lParam == 0L) return
+        val rect = tagRECT.reinterpret(MemorySegment.ofAddress(lParam))
+        val nativeRect = tagRECT()
+        val x = nativeRect.left(rect)
+        val y = nativeRect.top(rect)
+        val width = checkedExtent(x, nativeRect.right(rect))
+        val height = checkedExtent(y, nativeRect.bottom(rect))
+        Win32WindowProperties.setBounds(
+            hwnd,
+            x = x,
+            y = y,
+            width = width,
+            height = height,
+            frameChanged = true,
+        )
+    }
+
+    private fun isCurrentGeometry(event: WindowEvent): Boolean {
+        val host = surfaceHost ?: return false
+        return when (event) {
+            is WindowEvent.Resized ->
+                event.scale == host.scale && event.sizeLogical == host.sizeLogical
+            is WindowEvent.ScaleFactorChanged ->
+                event.scale == host.scale && event.sizePx == host.sizePx
+            is WindowEvent.Surface -> {
+                val resized = event.event as? SurfaceEvent.Resized
+                resized != null && resized.scale == host.scale && resized.sizePx == host.sizePx
+            }
+            else -> true
+        }
+    }
+
+    private fun isGeometryEvent(event: WindowEvent): Boolean = when (event) {
+        is WindowEvent.Resized, is WindowEvent.ScaleFactorChanged -> true
+        is WindowEvent.Surface -> event.event is SurfaceEvent.Resized
+        else -> false
+    }
+
+    private fun setZOrder(handle: Long) {
+        val result = SetWindowPos(
+            MemorySegment.ofAddress(hwnd),
+            if (handle == HWND_TOP) MemorySegment.NULL else MemorySegment.ofAddress(handle),
+            0,
+            0,
+            0,
+            0,
+            SWP_NOSIZE or SWP_NOMOVE or SWP_NOACTIVATE or SWP_NOOWNERZORDER,
+        )
+        if (result == 0) {
+            throw IllegalStateException("SetWindowPos(Z-order) failed: ${GetLastError()}")
+        }
+    }
 
     private fun enqueue(event: WindowEvent) {
         if (isClosed && !(event is WindowEvent.Surface && event.event == SurfaceEvent.Lost)) return
@@ -243,12 +422,55 @@ internal class Win32Window private constructor(
         enqueue(WindowEvent.Surface(SurfaceEvent.Lost))
     }
 
-    private fun scaleFactor(dpi: Int): ScaleFactor = ScaleFactor(dpi.toDouble() / DEFAULT_DPI)
+    private fun scaleFactor(dpi: Int): ScaleFactor {
+        require(dpi > 0) { "the Win32 DPI must be positive, was $dpi" }
+        return ScaleFactor(dpi.toDouble() / DEFAULT_DPI)
+    }
+
+    private fun validateMinimumSize(hwnd: Long, scale: ScaleFactor, style: Int) {
+        val minimum = attributes.minSize ?: return
+        val scaledWidth = minimum.width * scale.value
+        val scaledHeight = minimum.height * scale.value
+        require(
+            scaledWidth.isFinite() && scaledHeight.isFinite() &&
+                scaledWidth > 0.0 && scaledHeight > 0.0 &&
+                scaledWidth < Int.MAX_VALUE.toDouble() && scaledHeight < Int.MAX_VALUE.toDouble(),
+        ) { "the Win32 minimum size is outside the native range at the creation DPI" }
+        val physical = minimum.toPhysical(scale)
+        try {
+            val outer = Win32WindowProperties.outerSize(hwnd, physical.width, physical.height, style)
+            require(outer.width > 0 && outer.height > 0) {
+                "the Win32 minimum size is outside the native range at the creation DPI"
+            }
+        } catch (failure: IllegalStateException) {
+            throw IllegalArgumentException(
+                "the Win32 minimum size is outside the native range at the creation DPI",
+                failure,
+            )
+        }
+    }
+
+    private fun checkedExtent(start: Int, end: Int): Int {
+        val extent = end.toLong() - start.toLong()
+        check(extent > 0L && extent <= Int.MAX_VALUE.toLong()) {
+            "the suggested Win32 rectangle has an invalid extent"
+        }
+        return extent.toInt()
+    }
 
     internal companion object {
         private const val WM_DESTROY: Int = 0x0002
+        private const val WM_SIZE: Int = 0x0005
         private const val WM_PAINT: Int = 0x000F
-        private const val DEFAULT_DPI: Double = 96.0
+        private const val WM_GETMINMAXINFO: Int = 0x0024
+        private const val WM_DPICHANGED: Int = 0x02E0
+        private const val DEFAULT_DPI: Int = 96
+        private const val HWND_TOP: Long = 0L
+        private const val HWND_BOTTOM: Long = 1L
+        private const val SWP_NOSIZE: Int = 0x0001
+        private const val SWP_NOMOVE: Int = 0x0002
+        private const val SWP_NOACTIVATE: Int = 0x0010
+        private const val SWP_NOOWNERZORDER: Int = 0x0200
 
         fun create(
             id: WindowId,
@@ -303,23 +525,21 @@ internal class Win32Window private constructor(
             if ('\u0000' in attributes.title) {
                 return RequestError.Invalid("the Win32 window title contains NUL")
             }
-            if (attributes.size.width <= 0.0 || attributes.size.height <= 0.0) {
-                return RequestError.Invalid("the Win32 window size must be positive")
+            if (!attributes.size.width.isFinite() || !attributes.size.height.isFinite() ||
+                attributes.size.width <= 0.0 || attributes.size.height <= 0.0
+            ) {
+                return RequestError.Invalid("the Win32 window size must be finite and positive")
             }
-            if (attributes.minSize != null) {
-                return RequestError.Unsupported("Win32 minimum window size is not implemented")
+            val minimum = attributes.minSize
+            if (minimum != null && (
+                    !minimum.width.isFinite() || !minimum.height.isFinite() ||
+                        minimum.width <= 0.0 || minimum.height <= 0.0
+                    )
+            ) {
+                return RequestError.Invalid("the Win32 minimum size must be finite and positive")
             }
             if (attributes.fullscreen != null) {
                 return RequestError.Unsupported("Win32 fullscreen creation is not implemented")
-            }
-            if (!attributes.resizable) {
-                return RequestError.Unsupported("fixed-size Win32 creation is not implemented")
-            }
-            if (!attributes.decorations) {
-                return RequestError.Unsupported("undecorated Win32 creation is not implemented")
-            }
-            if (attributes.level != WindowLevel.NORMAL) {
-                return RequestError.Unsupported("Win32 stacking level creation is not implemented")
             }
             if (attributes.appId.isNotEmpty()) {
                 return RequestError.Unsupported("Win32 application identity is not implemented")

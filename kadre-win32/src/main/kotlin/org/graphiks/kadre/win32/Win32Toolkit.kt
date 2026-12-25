@@ -9,8 +9,9 @@ import org.graphiks.kadre.PlatformName
 /**
  * Win32 desktop toolkit.
  *
- * The toolkit owns the native message loop and the lifecycle of owned HWND surfaces. Optional
- * chrome, display, input and fullscreen capabilities are not advertised.
+ * The toolkit owns the native message loop and the lifecycle of owned HWND surfaces. Window
+ * chrome, positioning and runtime decorations are advertised; display, input and fullscreen
+ * capabilities remain unadvertised.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -25,6 +26,10 @@ public class Win32Toolkit : DesktopToolkit {
     }
 
     private companion object {
-        val SUPPORTED_CAPABILITIES: Set<Capability> = emptySet()
+        val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
+            Capability.WINDOW_CHROME,
+            Capability.WINDOW_POSITION,
+            Capability.DECORATIONS,
+        )
     }
 }

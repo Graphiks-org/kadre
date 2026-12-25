@@ -16,6 +16,8 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kffi.win32.managed.Win32DpiAwareness
+import org.graphiks.kffi.win32.managed.Win32DpiContext
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 class Win32EventLoopIntegrationTest {
@@ -204,6 +206,40 @@ class Win32EventLoopIntegrationTest {
         }
         assertEquals(null, closeFailure.get())
         assertTrue(exitCalls.get())
+    }
+
+    @Test
+    fun perMonitorContextIsScopedToTheLoopAndCallerContextIsRestored() {
+        onLoopThread { loop ->
+            val callerContext = Win32DpiAwareness.currentThreadContext()
+            val previousContext = Win32DpiContext(-3L)
+            Win32DpiAwareness.setThreadContext(previousContext)
+            try {
+                var callbackContext: Win32DpiContext? = null
+                loop.runBlocking(
+                    object : Application {
+                        override fun onStart(host: ApplicationHost) {
+                            callbackContext = Win32DpiAwareness.currentThreadContext()
+                            host.exit()
+                        }
+                    },
+                )
+                check(
+                    Win32DpiAwareness.areEqual(
+                        Win32DpiAwareness.PER_MONITOR_AWARE_V2,
+                        checkNotNull(callbackContext),
+                    ),
+                ) { "the loop did not establish per-monitor v2" }
+                check(
+                    Win32DpiAwareness.areEqual(
+                        previousContext,
+                        Win32DpiAwareness.currentThreadContext(),
+                    ),
+                ) { "the loop did not restore its caller context" }
+            } finally {
+                Win32DpiAwareness.setThreadContext(callerContext)
+            }
+        }
     }
 
     /** Run on a daemon owner thread and bound every native scenario with a watchdog. */

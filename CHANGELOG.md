@@ -44,10 +44,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `org.graphiks.kadre.win32` adds an owner-thread `Win32Toolkit`, a
   hidden-control-window message pump using `MsgWaitForMultipleObjectsEx`, and
   `Poll`, `Wait`, `WaitUntil`, cross-thread wake/exit and owner-thread callback
-  delivery. Owned windows expose `NativeSurface.Win32` with `Created`,
-  `CloseRequested` and `Lost`, client-size readback and idempotent close.
-  Runtime resize, DPI changes, displays, input and fullscreen are not
-  implemented; no optional capability is advertised.
+  delivery. Owned windows expose `NativeSurface.Win32` with `Created`, `Resized`
+  and `Lost`, logical/drawable geometry changes, scale changes, coalesced
+  `CloseRequested` and idempotent close. Chrome applies title, visibility,
+  position, size limits, resizing, decorations and stacking. The event loop
+  scopes per-monitor v2 DPI awareness to its owner thread and restores the
+  caller context. Displays, input and fullscreen remain unimplemented; only
+  window chrome, positioning and decorations capabilities are advertised.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.
