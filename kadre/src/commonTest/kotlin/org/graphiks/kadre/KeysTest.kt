@@ -2,6 +2,7 @@ package org.graphiks.kadre
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class KeysTest {
@@ -40,5 +41,19 @@ class KeysTest {
         assertFalse(both.alt)
         assertFalse(both.meta)
         assertFalse(Modifiers.NONE.shift)
+    }
+
+    @Test
+    fun windowEventKeyAcceptsLogicalKey() {
+        val logical = Key.Character('a')
+        val event = WindowEvent.Key(
+            physical = PhysicalKey.Unidentified,
+            logical = logical,
+            state = ButtonState.PRESSED,
+            repeat = false,
+            modifiers = Modifiers.NONE,
+        )
+
+        assertSame(logical, event.logical)
     }
 }
