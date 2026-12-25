@@ -82,6 +82,36 @@ class Win32GeometryTest {
     }
 
     @Test
+    fun borderlessStyleRemovesFrameBitsAndPreservesVisibility() {
+        val visible = 0x10000000
+        val decorated = WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX or
+            WS_MAXIMIZEBOX or WS_THICKFRAME or visible
+
+        val borderless = win32BorderlessStyle(decorated)
+
+        assertEquals(WS_POPUP or visible, borderless)
+        assertTrue(borderless and WS_POPUP != 0)
+        assertEquals(
+            0,
+            borderless and (WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX or
+                WS_MAXIMIZEBOX or WS_THICKFRAME),
+        )
+        assertEquals(borderless, win32BorderlessStyle(borderless))
+    }
+
+    @Test
+    fun borderlessExtendedStyleRemovesOnlyFrameBits() {
+        val acceptFiles = 0x00000010
+        val decorated = WS_EX_DLGMODALFRAME or WS_EX_WINDOWEDGE or WS_EX_CLIENTEDGE or
+            WS_EX_STATICEDGE or WS_EX_TOPMOST or acceptFiles
+
+        val borderless = win32BorderlessExtendedStyle(decorated)
+
+        assertEquals(WS_EX_TOPMOST or acceptFiles, borderless)
+        assertEquals(borderless, win32BorderlessExtendedStyle(borderless))
+    }
+
+    @Test
     fun styleIntentsRemainIndependentAndPreserveUnrelatedBits() {
         val visible = 0x10000000
         val decoratedResizable = WS_CAPTION or WS_SYSMENU or WS_MINIMIZEBOX or

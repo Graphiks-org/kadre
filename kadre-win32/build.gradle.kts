@@ -22,6 +22,9 @@ tasks.withType<Test>().configureEach {
 
 val win32LifecycleScenario = providers.gradleProperty("win32Scenario").orElse("managed-close").get()
 val win32GeometryScenario = providers.gradleProperty("win32GeometryScenario").orElse("runtime-resize").get()
+val win32FullscreenScenario = providers.gradleProperty("win32FullscreenScenario")
+    .orElse("borderless-roundtrip")
+    .get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -52,6 +55,23 @@ tasks.register<JavaExec>("win32WindowGeometry") {
     outputs.upToDateWhen { false }
 
     onlyIf("Win32 geometry scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32Fullscreen") {
+    group = "verification"
+    description = "Drives one Win32 fullscreen scenario in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32FullscreenDriverKt")
+    args(win32FullscreenScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 fullscreen scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }
