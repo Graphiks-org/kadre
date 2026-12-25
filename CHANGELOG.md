@@ -277,6 +277,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Wayland software demo releases its buffers, drops its rendering references
   and exits on `CloseRequested`. It previously kept painting a destroyed surface
   and reproduced a SIGSEGV in `wl_proxy_marshal_flags`.
+- The AppKit native `input-burst` scenario now feeds real factory `NSEvent`s
+  directly to a test-owned, isolated `AppKitWindowInput` queue on the main
+  thread instead of posting a burst into the shared `NSApplication` queue, so
+  real mouse input and event-pump delivery turns can no longer interfere with
+  its coalescing assertions. Test harness only; production behavior is
+  unchanged.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0
