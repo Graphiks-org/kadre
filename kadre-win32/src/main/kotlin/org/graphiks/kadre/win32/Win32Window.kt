@@ -25,6 +25,7 @@ import org.graphiks.kffi.win32.generated.InvalidateRect
 import org.graphiks.kffi.win32.generated.PostMessageW
 import org.graphiks.kffi.win32.generated.SetWindowPos
 import org.graphiks.kffi.win32.generated.tagRECT
+import org.graphiks.kffi.win32.managed.Win32Keyboard
 import org.graphiks.kffi.win32.managed.Win32ManagedWindow
 import org.graphiks.kffi.win32.managed.Win32WindowOperations
 import org.graphiks.kffi.win32.managed.Win32WindowProperties
@@ -41,6 +42,7 @@ internal class Win32Window private constructor(
     private var surfaceHost: Win32SurfaceHost? = null
     private val windowChrome = Win32WindowChrome(this, attributes)
     private val fullscreenController = Win32FullscreenController(this, windowChrome)
+    private val keyboardInput = Win32KeyboardInput()
 
     override val surface: SurfaceHost
         get() = checkNotNull(surfaceHost) { "the Win32 surface is not initialized" }
@@ -108,6 +110,7 @@ internal class Win32Window private constructor(
         cleanupStarted = true
         fullscreenController.close()
         enqueueLoss()
+        keyboardInput.clear()
         native.close()
     }
 
@@ -285,6 +288,15 @@ internal class Win32Window private constructor(
         )
     }
 
+    /** Called by the pump before TranslateMessage; application callbacks still run later. */
+    internal fun onKeyboardMessage(message: Win32NativeMessage) {
+        checkOwnerThread()
+        if (isClosed || !::native.isInitialized || message.hwnd != hwnd) return
+        if (!isWin32KeyMessage(message.message)) return
+        val snapshot = Win32Keyboard.read(message.wParam.toInt(), message.lParam) ?: return
+        enqueue(keyboardInput.key(snapshot))
+    }
+
     private fun onNativeMessage(hwnd: Long, message: Int, wParam: Long, lParam: Long): Long =
         when (message) {
             Win32ManagedWindow.WM_CLOSE -> {
@@ -320,6 +332,14 @@ internal class Win32Window private constructor(
                 } else {
                     DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
                 }
+            }
+            WIN32_WM_SETFOCUS -> {
+                if (!isClosed) keyboardInput.onFocus(true).forEach(::enqueue)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            WIN32_WM_KILLFOCUS -> {
+                if (!isClosed) keyboardInput.onFocus(false).forEach(::enqueue)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             else -> DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
         }

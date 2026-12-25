@@ -50,13 +50,17 @@ internal class Win32EventLoop(
                     ),
                 ) { "the Win32 per-monitor DPI context could not be established" }
             }
-            val createdPump = Win32MessagePump.open(ownerThread) { message ->
-                if (message.message == Win32ControlWindow.COMMAND_MESSAGE) {
-                    // Wake commands are queued instead of being dispatched to Application from
-                    // inside the WNDPROC upcall.
-                    host.enqueue(Win32HostCommand.Wake)
-                }
-            }
+            val createdPump = Win32MessagePump.open(
+                ownerThread = ownerThread,
+                onMessage = { message ->
+                    if (message.message == Win32ControlWindow.COMMAND_MESSAGE) {
+                        // Wake commands are queued instead of being dispatched to Application from
+                        // inside the WNDPROC upcall.
+                        host.enqueue(Win32HostCommand.Wake)
+                    }
+                },
+                beforeTranslate = host::beforeTranslate,
+            )
             messagePump = createdPump
             pump = createdPump
 

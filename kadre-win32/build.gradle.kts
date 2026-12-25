@@ -26,6 +26,7 @@ val win32FullscreenScenario = providers.gradleProperty("win32FullscreenScenario"
     .orElse("borderless-roundtrip")
     .get()
 val win32DisplaysScenario = providers.gradleProperty("win32DisplaysScenario").orElse("inventory").get()
+val win32KeyboardScenario = providers.gradleProperty("win32KeyboardScenario").orElse("posted-input").get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -90,6 +91,23 @@ tasks.register<JavaExec>("win32Displays") {
     outputs.upToDateWhen { false }
 
     onlyIf("Win32 display scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32Keyboard") {
+    group = "verification"
+    description = "Drives posted Win32 keyboard and focus messages in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32KeyboardDriverKt")
+    args(win32KeyboardScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 keyboard scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }

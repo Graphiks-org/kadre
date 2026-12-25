@@ -101,6 +101,15 @@ internal class Win32Host(
         onWakeUp()
     }
 
+    /** Reads a key packet on the queue thread before TranslateMessage, then routes it by HWND. */
+    internal fun beforeTranslate(message: Win32NativeMessage) {
+        if (!isWin32KeyMessage(message.message)) return
+        val window = windowRegistry.firstOrNull {
+            !it.isClosed && it.hwnd == message.hwnd
+        } ?: return
+        window.onKeyboardMessage(message)
+    }
+
     internal fun enqueue(command: Win32HostCommand) {
         if (acceptingRequests) pending.addLast(command)
     }

@@ -32,12 +32,14 @@ internal enum class Win32PumpResult {
  *
  * A hidden control window receives cross-thread wake posts. [poll] first drains available messages,
  * then uses MsgWaitForMultipleObjectsEx when the queue is empty; it never uses Thread.sleep. The
- * callback only copies scalars into the host queue. Application code is dispatched later by
- * Win32EventLoop, outside the WNDPROC upcall.
+ * control callback only copies scalars into the host queue. Keyboard packets are observed before
+ * TranslateMessage; application code is dispatched later by Win32EventLoop, outside the WNDPROC
+ * upcall.
  */
 internal class Win32MessagePump private constructor(
     private val control: Win32ControlWindow,
     private val ownerThread: Thread,
+    private val beforeTranslate: (Win32NativeMessage) -> Unit,
 ) : AutoCloseable {
     private val lock = ReentrantLock()
 
@@ -50,6 +52,7 @@ internal class Win32MessagePump private constructor(
         fun open(
             ownerThread: Thread,
             onMessage: (Win32NativeMessage) -> Unit,
+            beforeTranslate: (Win32NativeMessage) -> Unit = {},
         ): Win32MessagePump {
             check(Thread.currentThread() === ownerThread) {
                 "a Win32 message pump must be opened on its owner thread"
@@ -58,7 +61,7 @@ internal class Win32MessagePump private constructor(
                 onMessage(Win32NativeMessage(hwnd, message, wParam, lParam))
                 0L
             }
-            return Win32MessagePump(control, ownerThread)
+            return Win32MessagePump(control, ownerThread, beforeTranslate)
         }
     }
 
@@ -136,9 +139,22 @@ internal class Win32MessagePump private constructor(
             val message = Win32Structs.msg.allocate(arena)
             while (dispatched < MAX_MESSAGES_PER_TURN && !quit) {
                 if (PeekMessageW(message, MemorySegment.NULL, 0, 0, PM_REMOVE) == 0) break
-                if (Win32Structs.msg.getMessage(message) == WM_QUIT) {
+                val messageType = Win32Structs.msg.getMessage(message)
+                if (messageType == WM_QUIT) {
                     quit = true
                     break
+                }
+                if (isWin32KeyMessage(messageType)) {
+                    // Keyboard snapshots must observe the packet before TranslateMessage changes
+                    // the thread's translation state. Other messages allocate no scalar copy.
+                    beforeTranslate(
+                        Win32NativeMessage(
+                            Win32Structs.msg.getHwnd(message),
+                            messageType,
+                            Win32Structs.msg.getWParam(message),
+                            Win32Structs.msg.getLParam(message),
+                        ),
+                    )
                 }
                 TranslateMessage(message)
                 DispatchMessageW(message)
