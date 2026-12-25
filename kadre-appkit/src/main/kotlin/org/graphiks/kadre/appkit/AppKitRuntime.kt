@@ -11,12 +11,30 @@ import org.graphiks.kffi.objc.NSDate_dateWithTimeIntervalSinceNow
 import org.graphiks.kffi.objc.NSDefaultRunLoopMode
 import org.graphiks.kffi.objc.NSRunLoop
 import org.graphiks.kffi.objc.NSView
+import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.managed.allocate
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kffi.objc.runMode_beforeDate
 import org.graphiks.kadre.PhysicalSize
+
+/**
+ * Sets a window title without retaining temporary UTF-8 bytes or an autoreleased NSString.
+ *
+ * NSWindow copies the title. The confined arena releases the bytes on exit and the pool drains the
+ * temporary string returned by `stringWithUTF8String:`; no manual Objective-C retain is needed.
+ */
+internal fun NSWindow.setTitleConfined(
+    value: String,
+    newNSString: (Arena, String) -> MemorySegment = ObjCRuntime::newNSString,
+) {
+    autoreleasePool {
+        Arena.ofConfined().use { arena ->
+            setTitle(newNSString(arena, value))
+        }
+    }
+}
 
 /** Balances one owned layer retain on every exit from [block]. */
 internal fun withLayerRelease(

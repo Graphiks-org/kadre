@@ -277,6 +277,7 @@ private class AppKitHost(
 
     override fun createWindow(attributes: WindowAttributes): RequestResult<Window> {
         if (exitRequestedFlag) return exiting()
+        if (!DarwinProcess.isMainThread()) return wrongThread()
         val id = WindowId(nextWindowId++)
         val created = AppKitWindow.create(id, attributes, pointerLocks, exclusiveServices)
         if (created is RequestResult.Failure) return created
@@ -291,6 +292,7 @@ private class AppKitHost(
         attributes: WindowAttributes,
     ): RequestResult<Window> {
         if (exitRequestedFlag) return exiting()
+        if (!DarwinProcess.isMainThread()) return wrongThread()
         return RequestResult.Failure(
             RequestError.Unsupported("adopting a host NSView is not implemented by this backend yet"),
         )
@@ -388,4 +390,7 @@ private class AppKitHost(
 
     private fun exiting(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
+
+    private fun wrongThread(): RequestResult.Failure =
+        RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
 }

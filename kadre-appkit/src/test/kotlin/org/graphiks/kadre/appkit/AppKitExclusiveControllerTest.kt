@@ -137,13 +137,16 @@ class AppKitExclusiveControllerTest {
     }
 
     @Test
-    fun chromeBorderlessOnMainThreadKeepsToggleBehavior() {
+    fun chromeBorderlessOnMainThreadDefersContradictoryToggleUntilMaskEdge() {
         val harness = ControllerHarness()
         val window = FakeChromeWindow()
         val chrome = harness.chrome(window, isMainThread = { true })
 
         assertTrue(chrome.setFullscreen(FullscreenMode.Borderless) is RequestResult.Success<*>)
         assertTrue(chrome.setFullscreen(null) is RequestResult.Success<*>)
+        assertEquals(listOf("visible", "toggle"), window.calls)
+
+        chrome.observeFullscreen(reportedFullscreen = true)
 
         assertEquals(listOf("visible", "toggle", "toggle"), window.calls)
         assertEquals(emptyList(), harness.events)

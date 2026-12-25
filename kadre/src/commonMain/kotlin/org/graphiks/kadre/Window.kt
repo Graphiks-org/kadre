@@ -62,6 +62,10 @@ public data class WindowAttributes(
  * [setMinSize] and [setMaxSize] report [RequestError.Invalid] in that state. The transition keeps
  * the same `CAMetalLayer` and native surface address, so no synthetic surface `Created`/`Lost` is
  * emitted for a mode change.
+ *
+ * On AppKit, every member must be called on the process main thread. Functions with a [RequestResult]
+ * channel report [RequestError.Invalid] before any native work; property getters and setters throw
+ * [IllegalStateException]. Closed-window no-op and last-state behavior is unchanged.
  */
 public interface WindowChrome {
     public var title: String

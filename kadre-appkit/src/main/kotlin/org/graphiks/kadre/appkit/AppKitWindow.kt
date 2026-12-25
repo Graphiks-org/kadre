@@ -183,7 +183,7 @@ internal class AppKitWindow(
             isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
             allocateWindow: () -> MemorySegment = { ObjCRuntime.allocate("NSWindow") },
         ): RequestResult<AppKitWindow> {
-            if (attributes.fullscreen is FullscreenMode.Exclusive && !isMainThread()) {
+            if (!isMainThread()) {
                 return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
             }
             return autoreleasePool {
@@ -251,7 +251,7 @@ internal class AppKitWindow(
                     // rather than on this code; take it explicitly in `close()` instead.
                     nativeWindow.setReleasedWhenClosed(false)
                     closeCannotSpendAlloc = true
-                    nativeWindow.setTitle(attributes.title)
+                    nativeWindow.setTitleConfined(attributes.title)
                     attributes.minSize?.let {
                         nativeWindow.setContentMinSize(NSSize(it.width, it.height))
                     }
@@ -461,7 +461,7 @@ internal fun windowGeometryEvents(
 private const val EXCLUSIVE_FULLSCREEN: String =
     "AppKit exclusive fullscreen requires macOS 26 or later"
 
-private const val WINDOW_REQUEST_WRONG_THREAD: String =
+internal const val WINDOW_REQUEST_WRONG_THREAD: String =
     "AppKit window requests must run on the process main thread"
 
 private const val EXCLUSIVE_NOT_VISIBLE: String =
@@ -601,54 +601,78 @@ internal class AppKitChrome(
      */
     fun observeFullscreen(reportedFullscreen: Boolean) {
         val changed = fullscreen.observe(reportedFullscreen)
+        if (fullscreen.consumeReconciliation()) native.toggleFullScreen(MemorySegment.NULL)
         if (changed && !reportedFullscreen) applyStyleMask()
     }
 
     override var title: String
-        get() = titleText
+        get() {
+            if (closed) return titleText
+            checkMainThread()
+            return titleText
+        }
         set(value) {
-            // `NSWindow.setTitle(String)` allocates an NSString in the global arena, so a consumer
-            // that rewrites its title every frame would grow the process. Skipping the no-op write
-            // also keeps the native and the Kotlin side in step.
             if (closed || value == titleText) return
+            checkMainThread()
             titleText = value
-            native.setTitle(value)
+            native.setTitleConfined(value)
         }
 
     override var visible: Boolean
-        get() = if (closed || exclusiveControlled) visibleNow else native.isVisible()
+        get() {
+            if (closed) return visibleNow
+            checkMainThread()
+            return if (exclusiveControlled) visibleNow else native.isVisible()
+        }
         set(value) {
             if (closed) return
+            checkMainThread()
             visibleNow = value
             if (!exclusiveControlled) setNativeVisible(value)
         }
 
     override var resizable: Boolean
-        get() = resizeable
+        get() {
+            if (closed) return resizeable
+            checkMainThread()
+            return resizeable
+        }
         set(value) {
             if (closed || value == resizeable) return
+            checkMainThread()
             resizeable = value
             applyStyleMask()
         }
 
     override var decorations: Boolean
-        get() = decorated
+        get() {
+            if (closed) return decorated
+            checkMainThread()
+            return decorated
+        }
         set(value) {
             if (closed || value == decorated) return
+            checkMainThread()
             decorated = value
             applyStyleMask()
         }
 
     override var level: WindowLevel
-        get() = if (closed || exclusiveControlled) levelNow else nativeLevel()
+        get() {
+            if (closed) return levelNow
+            checkMainThread()
+            return if (exclusiveControlled) levelNow else nativeLevel()
+        }
         set(value) {
             if (closed) return
+            checkMainThread()
             levelNow = value
             if (!exclusiveControlled) native.setLevel(nativeLevelOf(value))
         }
 
     override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (!isMainThread()) return wrongThread()
         if (exclusiveControlled) {
             return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
         }
@@ -662,6 +686,7 @@ internal class AppKitChrome(
 
     override fun setMinSize(size: LogicalSize?): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (!isMainThread()) return wrongThread()
         if (exclusiveControlled) {
             return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
         }
@@ -671,6 +696,7 @@ internal class AppKitChrome(
 
     override fun setMaxSize(size: LogicalSize?): RequestResult<Unit> {
         if (closed) return closedWindow()
+        if (!isMainThread()) return wrongThread()
         if (exclusiveControlled) {
             return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
         }
@@ -696,8 +722,8 @@ internal class AppKitChrome(
                 RequestResult.Failure(RequestError.Invalid(NOT_VISIBLE_FULLSCREEN))
             // `toggleFullScreen:` animates and only adds `NSWindowStyleMaskFullScreen` when the
             // animation ends, so reading the mask back would make a second call made in the same frame
-            // see "not fullscreen" and toggle again. The intent is tracked instead, and asking for the
-            // state already requested is a no-op that keeps its word.
+            // see "not fullscreen" and toggle again. The intent is tracked instead; a repeated intent
+            // is a no-op and a contradictory one waits for the single toggle already in flight.
             !fullscreen.request(mode != null) -> RequestResult.Success(Unit)
             else -> {
                 native.toggleFullScreen(MemorySegment.NULL)
@@ -709,15 +735,22 @@ internal class AppKitChrome(
     private fun closedWindow(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid("the window is closed"))
 
+    private fun wrongThread(): RequestResult.Failure =
+        RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+
+    private fun checkMainThread() {
+        check(isMainThread()) { WINDOW_REQUEST_WRONG_THREAD }
+    }
+
     private fun nativeLevel(): WindowLevel = when (native.level()) {
         FLOATING_LEVEL -> WindowLevel.ALWAYS_ON_TOP
         BELOW_NORMAL_LEVEL -> WindowLevel.ALWAYS_ON_BOTTOM
         else -> WindowLevel.NORMAL
     }
 
-    /** Defer style writes during exclusive control and until any borderless FullScreen bit clears. */
+    /** Defer style writes during exclusive control and until every borderless transition settles. */
     private fun applyStyleMask() {
-        if (exclusiveControlled || fullscreen.isRequested ||
+        if (exclusiveControlled || fullscreen.isTransitionPending || fullscreen.isRequested ||
             native.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
         ) {
             return
