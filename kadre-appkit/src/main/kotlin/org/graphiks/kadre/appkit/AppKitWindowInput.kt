@@ -18,7 +18,7 @@ import org.graphiks.kffi.objc.NSWindow
  * returning; no borrowed NSEvent or view pointer escapes this class.
  */
 internal class AppKitWindowInput(
-    private val onCommandQ: (() -> Unit)? = null,
+    private var onCommandQ: (() -> Unit)? = null,
 ) {
     private val state = AppKitInputState()
     private val pending = ArrayDeque<WindowEvent>()
@@ -124,6 +124,10 @@ internal class AppKitWindowInput(
 
     fun close() {
         closed = true
+        // Break the strong host back-reference during teardown: a consumer retaining a closed
+        // window must not retain the host through window -> input -> callback -> host. Both the
+        // normal AppKitWindow.close() path and the creation-failure catch call this close().
+        onCommandQ = null
         pending.clear()
         closeRequested = false
         state.clear()

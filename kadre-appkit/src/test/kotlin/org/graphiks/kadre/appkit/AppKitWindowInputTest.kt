@@ -5,6 +5,8 @@ package org.graphiks.kadre.appkit
 import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.MouseButton
@@ -254,6 +256,43 @@ class AppKitWindowInputTest {
 
         assertEquals(0, callbackCount)
         assertTrue(input.drain().none { it == WindowEvent.CloseRequested })
+    }
+
+    @Test
+    fun closeClearsTheHostCallbackEdgeAndCmdQBeforeCloseIsUnchanged() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+        // Reflection on the internal field avoids adding a production test API; no GC is involved,
+        // so the retention proof is deterministic.
+        val callbackField = AppKitWindowInput::class.java.getDeclaredField("onCommandQ").apply {
+            isAccessible = true
+        }
+
+        // Before close the host callback edge is present and Cmd-Q routes through it (unchanged).
+        assertNotNull(callbackField.get(input))
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+        assertEquals(1, callbackCount)
+
+        // After close the strong host back-reference is cleared, so a consumer retaining a closed
+        // window cannot retain the host through window -> input -> callback -> host.
+        input.close()
+        assertNull(callbackField.get(input))
+
+        // A closed input ignores further events, so the cleared edge is never invoked again.
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+        assertEquals(1, callbackCount)
     }
 }
 
