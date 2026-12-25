@@ -17,7 +17,9 @@ import org.graphiks.kffi.objc.NSWindow
  * The Kotlin-side input queue for one window. Native callbacks copy everything they need before
  * returning; no borrowed NSEvent or view pointer escapes this class.
  */
-internal class AppKitWindowInput {
+internal class AppKitWindowInput(
+    private val onCommandQ: (() -> Unit)? = null,
+) {
     private val state = AppKitInputState()
     private val pending = ArrayDeque<WindowEvent>()
     private var closeRequested = false
@@ -31,7 +33,12 @@ internal class AppKitWindowInput {
                 val flags = event.modifierFlags()
                 val keyCode = event.keyCode()
                 enqueue(state.key(keyCode, true, event.isARepeat(), appKitModifiers(flags)))
-                if (isCommandQ(type, flags, keyCode)) requestClose()
+                if (isCommandQ(type, flags, keyCode)) {
+                    // Cmd-Q replaces the local close with the host callback when one is wired, so
+                    // exactly one CloseRequested per open window results by construction rather
+                    // than by timing. The null fallback keeps the standalone/test local close.
+                    (onCommandQ ?: ::requestClose).invoke()
+                }
             }
 
             NSEventType.NSEventTypeKeyUp -> {

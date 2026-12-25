@@ -8,12 +8,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.MouseButton
+import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
+import org.graphiks.kadre.Scancode
 import org.graphiks.kadre.ScrollDelta
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGSize
 import org.graphiks.kffi.objc.NSEvent
+import org.graphiks.kffi.objc.NSEventModifierFlags
 import org.graphiks.kffi.objc.NSEventType
 import org.graphiks.kffi.objc.NSPoint
 import org.graphiks.kffi.objc.NSRect
@@ -194,7 +197,68 @@ class AppKitWindowInputTest {
         assertEquals(1, events.size)
         assertEquals(WindowEvent.PointerMoved(PhysicalPosition(37, 58)), events.single())
     }
+
+    @Test
+    fun commandQWithHostCallbackFiresItOnceAndKeepsKeyQWithoutLocalClose() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(1, callbackCount)
+        val events = input.drain()
+        val key = events.filterIsInstance<WindowEvent.Key>().single()
+        assertEquals(PhysicalKey.Named(Scancode.Q), key.physical)
+        assertEquals(ButtonState.PRESSED, key.state)
+        assertTrue(key.modifiers.meta)
+        assertTrue(events.none { it == WindowEvent.CloseRequested })
+    }
+
+    @Test
+    fun commandQWithoutHostCallbackFallsBackToExactlyOneLocalCloseAfterKeyQ() {
+        val input = AppKitWindowInput()
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        val events = input.drain()
+        assertEquals(2, events.size)
+        assertTrue(events[0] is WindowEvent.Key)
+        assertEquals(WindowEvent.CloseRequested, events[1])
+    }
+
+    @Test
+    fun qWithoutCommandAndCommandWithAnotherKeyDoNotRequestClose() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = COMMAND_Q_KEY)
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = A_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(0, callbackCount)
+        assertTrue(input.drain().none { it == WindowEvent.CloseRequested })
+    }
 }
+
+private const val COMMAND_Q_KEY: Short = 12
+private const val A_KEY: Short = 0
 
 private fun AppKitWindowInput.send(
     type: NSEventType,
@@ -204,6 +268,8 @@ private fun AppKitWindowInput.send(
     deltaX: Double = 0.0,
     deltaY: Double = 0.0,
     windowNumber: Long = 1L,
+    keyCode: Short = 0,
+    modifiers: NSEventModifierFlags = NSEventModifierFlags(0L),
 ) {
     onEvent(
         FakeEvent(
@@ -213,6 +279,8 @@ private fun AppKitWindowInput.send(
             deltaX = deltaX,
             deltaY = deltaY,
             windowNumber = windowNumber,
+            keyCode = keyCode,
+            modifiers = modifiers,
         ),
         FakeView(),
         scale = 1.0,
@@ -226,10 +294,18 @@ private class FakeEvent(
     private val deltaX: Double,
     private val deltaY: Double,
     private val windowNumber: Long = 1L,
+    private val keyCode: Short = 0,
+    private val modifiers: NSEventModifierFlags = NSEventModifierFlags(0L),
 ) : NSEvent(MemorySegment.ofAddress(0x1000L)) {
     override fun type(): NSEventType = eventType
 
     override fun locationInWindow(): NSPoint = location
+
+    override fun modifierFlags(): NSEventModifierFlags = modifiers
+
+    override fun keyCode(): Short = keyCode
+
+    override fun isARepeat(): Boolean = false
 
     // Defaults to a targeted event (window-space location); window-less events pass 0 and model
     // screen-space locations. Every selector production messages is overridden, so the bogus

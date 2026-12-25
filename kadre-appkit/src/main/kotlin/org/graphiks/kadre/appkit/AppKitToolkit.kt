@@ -279,7 +279,13 @@ private class AppKitHost(
         if (exitRequestedFlag) return exiting()
         if (!DarwinProcess.isMainThread()) return wrongThread()
         val id = WindowId(nextWindowId++)
-        val created = AppKitWindow.create(id, attributes, pointerLocks, exclusiveServices)
+        val created = AppKitWindow.create(
+            id,
+            attributes,
+            pointerLocks,
+            exclusiveServices,
+            onCommandQ = ::requestCloseFromApplication,
+        )
         if (created is RequestResult.Failure) return created
         val window = (created as RequestResult.Success).value
         windows.add(window)

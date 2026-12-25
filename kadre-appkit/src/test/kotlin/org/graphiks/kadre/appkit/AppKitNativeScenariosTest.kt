@@ -61,6 +61,11 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun multiWindowFullscreenScenario() {
+        runScenario("multi-window-fullscreen", MULTI_WINDOW_FULLSCREEN_TIMEOUT_SECONDS)
+    }
+
+    @Test
     fun tabbingPolicyScenario() {
         runScenario("tabbing-policy", TABBING_POLICY_TIMEOUT_SECONDS)
     }
@@ -151,6 +156,7 @@ class AppKitNativeScenariosTest {
         const val DISPLAY_MODES_TIMEOUT_SECONDS: Long = 15L
         const val VISIBILITY_POLICY_TIMEOUT_SECONDS: Long = 20L
         const val MULTI_WINDOW_TIMEOUT_SECONDS: Long = 35L
+        const val MULTI_WINDOW_FULLSCREEN_TIMEOUT_SECONDS: Long = 40L
         const val TABBING_POLICY_TIMEOUT_SECONDS: Long = 20L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }

@@ -183,6 +183,7 @@ internal class AppKitWindow(
             exclusiveServices: AppKitExclusiveServices,
             isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
             allocateWindow: () -> MemorySegment = { ObjCRuntime.allocate("NSWindow") },
+            onCommandQ: (() -> Unit)? = null,
         ): RequestResult<AppKitWindow> {
             if (!isMainThread()) {
                 return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
@@ -266,7 +267,7 @@ internal class AppKitWindow(
                     nativeWindow.setTabbingMode(NSWindowTabbingMode.NSWindowTabbingModeDisallowed)
 
                     val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
-                    val newInput = AppKitWindowInput().also { input = it }
+                    val newInput = AppKitWindowInput(onCommandQ).also { input = it }
                     val cursor = AppKitCursor().also { cursorControl = it }
                     val pointerLock = pointerLocks.forWindow(id).also { pointerLockControl = it }
                     val managedInput = AppKitInputView(nativeWindow, newInput, cursor).also { inputView = it }

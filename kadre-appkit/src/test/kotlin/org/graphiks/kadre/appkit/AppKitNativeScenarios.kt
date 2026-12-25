@@ -13,6 +13,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
@@ -66,6 +67,8 @@ import org.graphiks.kffi.objc.NSWindowTabbingMode
 import org.graphiks.kffi.objc.NSWorkspace
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.appkit.AppKitScrollWheelEvent
+import org.graphiks.kffi.objc.appkit.CGListenOnlyEventTap
+import org.graphiks.kffi.objc.appkit.EventTapPermissionState
 import org.graphiks.kffi.objc.appkit.postScrollWheelEvent
 import org.graphiks.kffi.objc.managed.observe
 import org.graphiks.kffi.objc.postEvent_atStart
@@ -116,6 +119,7 @@ fun main(args: Array<String>) {
             "display-modes" -> runDisplayModes(log)
             "visibility-policy" -> runVisibilityPolicy(log)
             "multi-window" -> runMultiWindow(log)
+            "multi-window-fullscreen" -> runMultiWindowFullscreen(log)
             "tabbing-policy" -> runTabbingPolicy(log)
         }
     } catch (error: Throwable) {
@@ -143,6 +147,7 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "display-modes" to 10L,
     "visibility-policy" to 15L,
     "multi-window" to 30L,
+    "multi-window-fullscreen" to 35L,
     "tabbing-policy" to 15L,
 )
 
@@ -1782,6 +1787,15 @@ private enum class MultiWindowPhase {
     CURSOR_B,
     CURSOR_A_SECOND,
     REDRAW,
+    TERMINATE_FANOUT,
+    CMD_Q_FANOUT,
+    PERFORM_CLOSE,
+    POINTER_LOCK_PREFLIGHT,
+    POINTER_LOCK_B_OWNS,
+    POINTER_LOCK_A_DENIED,
+    POINTER_LOCK_FOCUS_RELEASE,
+    POINTER_LOCK_A_CLEANUP,
+    POINTER_LOCK_RESTORE_FOCUS,
     CLOSE_ISOLATION,
     DONE,
 }
@@ -1815,6 +1829,10 @@ private class MultiWindowApplication(
     private var subDeadline = 0L
     private var focusCrossedAt = 0L
     private var closeBaseline = 0
+    private var cmdQKeyId: WindowId? = null
+    private var performCloseKeyId: WindowId? = null
+    private var pointerLockPermissionDenied = false
+    private var pointerLockFallbackUsed = false
 
     private var displayOriginX = 0.0
     private var displayOriginY = 0.0
@@ -1961,6 +1979,15 @@ private class MultiWindowApplication(
                 "multi-window cursor back over A reads back A's own icon again",
             )
             MultiWindowPhase.REDRAW -> advanceRedraw(host)
+            MultiWindowPhase.TERMINATE_FANOUT -> advanceTerminateFanout(host)
+            MultiWindowPhase.CMD_Q_FANOUT -> advanceCmdQFanout(host)
+            MultiWindowPhase.PERFORM_CLOSE -> advancePerformCloseControl(host)
+            MultiWindowPhase.POINTER_LOCK_PREFLIGHT -> advancePointerLockPreflight(host)
+            MultiWindowPhase.POINTER_LOCK_B_OWNS -> advancePointerLockBOwns(host)
+            MultiWindowPhase.POINTER_LOCK_A_DENIED -> advancePointerLockADenied(host)
+            MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE -> advancePointerLockFocusRelease(host)
+            MultiWindowPhase.POINTER_LOCK_A_CLEANUP -> advancePointerLockACleanup(host)
+            MultiWindowPhase.POINTER_LOCK_RESTORE_FOCUS -> advancePointerLockRestoreFocus(host)
             MultiWindowPhase.CLOSE_ISOLATION -> advanceCloseIsolation(host)
             MultiWindowPhase.DONE -> Unit
         }
@@ -2505,7 +2532,7 @@ private class MultiWindowApplication(
                 redrawsA == 1 && redrawsB == 1,
                 "redrawsA=$redrawsA redrawsB=$redrawsB idA=$idA idB=$idB",
             )
-            beginPhase(MultiWindowPhase.CLOSE_ISOLATION, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            beginPhase(MultiWindowPhase.TERMINATE_FANOUT, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
             return
         }
         if (System.nanoTime() >= phaseDeadline) {
@@ -2513,6 +2540,426 @@ private class MultiWindowApplication(
                 "multi-window redraw requests coalesce to exactly one RedrawRequested per ID",
                 false,
                 "redrawsA=$redrawsA redrawsB=$redrawsB idA=$idA idB=$idB",
+            )
+            abort(host)
+        }
+    }
+
+    /**
+     * Task 2 control: the application terminate delegate already fans out to every open window via
+     * `AppKitHost.requestCloseFromApplication`. Exactly one CloseRequested delta under EACH ID with
+     * both windows alive. GREEN before and after the Cmd-Q fix; it pins the fan-out path the fix
+     * reuses rather than adding a second one.
+     */
+    private fun advanceTerminateFanout(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        if (a == null || b == null || idA == null || idB == null) {
+            log.verify("multi-window terminate-fanout phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            baseline = events.size
+            NSApplication(NSApplication.sharedApplication()).terminate(MemorySegment.NULL)
+            return
+        }
+        val since = eventsSince(baseline)
+        val closesA = since.count { it.first == idA && it.second == WindowEvent.CloseRequested }
+        val closesB = since.count { it.first == idB && it.second == WindowEvent.CloseRequested }
+        if ((closesA == 0 || closesB == 0) && System.nanoTime() < phaseDeadline) return
+        log.verify(
+            "multi-window NSApplication.terminate fans out exactly one CloseRequested under each ID",
+            closesA == 1 && closesB == 1,
+            "closesA=$closesA closesB=$closesB idA=$idA idB=$idB",
+        )
+        log.verify(
+            "multi-window terminate fan-out keeps both windows open",
+            host.window(idA) != null && host.window(idB) != null && a.isVisible() && b.isVisible(),
+            "visibleA=${a.isVisible()} visibleB=${b.isVisible()}",
+        )
+        beginPhase(MultiWindowPhase.CMD_Q_FANOUT, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * Task 2 behavioral proof: keyboard Cmd-Q on the key window must request close on EVERY open
+     * window through the single host callback, not only on the key window. Key(Q) stays enqueued
+     * first and only under the key window. Before the production fix the other window's close delta
+     * is zero — the intended behavioral RED. A behavior failure is logged and the machine continues
+     * so the remaining controls and characterizations still run in the same process; a harness
+     * failure (no key window) aborts instead, because that is not a valid behavior RED.
+     */
+    private fun advanceCmdQFanout(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        if (a == null || b == null || idA == null || idB == null) {
+            log.verify("multi-window Cmd-Q fan-out phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            val keyWindow = when {
+                a.isKeyWindow() -> a
+                b.isKeyWindow() -> b
+                else -> null
+            }
+            if (keyWindow == null) {
+                // Harness control, not an assertion: foreign activity can move focus between
+                // turns, so re-front B and retry within the deadline instead of racing a single
+                // key-state read. A key window must exist before the post for a valid proof.
+                NSApplication(NSApplication.sharedApplication()).activateIgnoringOtherApps(true)
+                b.makeKeyAndOrderFront(MemorySegment.NULL)
+                if (System.nanoTime() >= phaseDeadline) {
+                    log.verify(
+                        "multi-window Cmd-Q fan-out phase finds a key window",
+                        false,
+                        "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()}",
+                    )
+                    abort(host)
+                }
+                return
+            }
+            actionTaken = true
+            cmdQKeyId = if (keyWindow === a) idA else idB
+            baseline = events.size
+            postKeyEvent(
+                application = NSApplication(NSApplication.sharedApplication()),
+                type = NSEventType.NSEventTypeKeyDown,
+                windowNumber = keyWindow.windowNumber(),
+                characters = "q",
+                keyCode = COMMAND_Q_KEY_CODE,
+                modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+            )
+            return
+        }
+        val keyId = cmdQKeyId ?: return
+        val otherId = if (keyId == idA) idB else idA
+        val since = eventsSince(baseline)
+        val closesKey = since.count { it.first == keyId && it.second == WindowEvent.CloseRequested }
+        val closesOther = since.count { it.first == otherId && it.second == WindowEvent.CloseRequested }
+        if (closesKey == 0 && closesOther == 0) {
+            if (System.nanoTime() < phaseDeadline) return
+        } else if (subDeadline == 0L) {
+            // A correct fan-out enqueues both legs synchronously in the same dispatch turn; leave a
+            // short settle so the proof is never judged mid-delivery, then evaluate. This also
+            // bounds the intended RED's wait for the other-window close that never arrives pre-fix.
+            subDeadline = System.nanoTime() + CLOSE_FANOUT_SETTLE_NANOS
+            return
+        } else if (System.nanoTime() < subDeadline) {
+            return
+        }
+        val keysKey = since.filter { it.first == keyId && it.second is WindowEvent.Key }
+        val keysOther = since.filter { it.first == otherId && it.second is WindowEvent.Key }
+        val keyQ = keysKey.any { isPhysicalKey(it.second, Scancode.Q, ButtonState.PRESSED) }
+        log.verify(
+            "multi-window Cmd-Q enqueues Key(Q) under the key window only",
+            keyQ && keysOther.isEmpty(),
+            "keysKey=${keysKey.map { it.second }} keysOther=${keysOther.map { it.second }} " +
+                "keyId=$keyId otherId=$otherId",
+        )
+        log.verify(
+            "multi-window Cmd-Q fans out exactly one CloseRequested under each open window",
+            closesKey == 1 && closesOther == 1,
+            "closesKey=$closesKey closesOther=$closesOther keyId=$keyId otherId=$otherId " +
+                "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()} events=${since.map { it.second }}",
+        )
+        log.verify(
+            "multi-window Cmd-Q fan-out keeps both windows open",
+            host.window(idA) != null && host.window(idB) != null &&
+                a.isVisible() && b.isVisible(),
+            "visibleA=${a.isVisible()} visibleB=${b.isVisible()}",
+        )
+        beginPhase(MultiWindowPhase.PERFORM_CLOSE, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * Task 2 control: `performClose`/`windowShouldClose:` stays per-window. Exactly one
+     * CloseRequested under the target window's ID and zero under the other pins that the Cmd-Q
+     * fan-out did not leak into the per-window close path. GREEN before and after the fix.
+     */
+    private fun advancePerformCloseControl(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        if (a == null || b == null || idA == null || idB == null) {
+            log.verify("multi-window perform-close phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            // Harness control: the control closes the key window, and B is the designated key
+            // window for every Task 2 phase (REDRAW fronts it). Re-front B when foreign activity
+            // moved focus during the previous phase so the control never races a key-state read.
+            if (!b.isKeyWindow()) {
+                NSApplication(NSApplication.sharedApplication()).activateIgnoringOtherApps(true)
+                b.makeKeyAndOrderFront(MemorySegment.NULL)
+                if (System.nanoTime() >= phaseDeadline) {
+                    log.verify(
+                        "multi-window perform-close phase finds a key window",
+                        false,
+                        "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()}",
+                    )
+                    abort(host)
+                }
+                return
+            }
+            actionTaken = true
+            performCloseKeyId = idB
+            baseline = events.size
+            b.performClose(MemorySegment.NULL)
+            return
+        }
+        val keyId = performCloseKeyId ?: return
+        val otherId = if (keyId == idA) idB else idA
+        val since = eventsSince(baseline)
+        val closesKey = since.count { it.first == keyId && it.second == WindowEvent.CloseRequested }
+        val closesOther = since.count { it.first == otherId && it.second == WindowEvent.CloseRequested }
+        if (closesKey == 0) {
+            if (System.nanoTime() < phaseDeadline) return
+        } else if (subDeadline == 0L) {
+            // Let a few more turns pass: a fan-out leak would deliver under the other ID as well.
+            subDeadline = System.nanoTime() + CLOSE_FANOUT_SETTLE_NANOS
+            return
+        } else if (System.nanoTime() < subDeadline) {
+            return
+        }
+        log.verify(
+            "multi-window performClose delivers exactly one CloseRequested under the target window only",
+            closesKey == 1 && closesOther == 0,
+            "closesKey=$closesKey closesOther=$closesOther keyId=$keyId otherId=$otherId",
+        )
+        log.verify(
+            "multi-window performClose keeps both windows open",
+            host.window(idA) != null && host.window(idB) != null &&
+                a.isVisible() && b.isVisible(),
+            "visibleA=${a.isVisible()} visibleB=${b.isVisible()}",
+        )
+        beginPhase(MultiWindowPhase.POINTER_LOCK_PREFLIGHT, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * Task 2 pointer-lock coexistence characterization; no production change is expected. The
+     * preflight makes the permission state explicit: when Input Monitoring is denied, both windows
+     * must fail with Platform and stay unlocked, and the granted phases are skipped with an explicit
+     * label rather than silently passing.
+     */
+    private fun advancePointerLockPreflight(host: ApplicationHost) {
+        val lockA = windowA?.pointerLock
+        val lockB = windowB?.pointerLock
+        if (lockA == null || lockB == null || idA == null || idB == null) {
+            log.verify("multi-window pointer-lock preflight has both window locks", false)
+            abort(host)
+            return
+        }
+        if (CGListenOnlyEventTap.preflight() == EventTapPermissionState.Denied) {
+            pointerLockPermissionDenied = true
+            val deniedA = lockA.setLocked(true)
+            val deniedB = lockB.setLocked(true)
+            log.verify(
+                "multi-window pointer-lock permission denial is explicit on both windows",
+                deniedA is RequestResult.Failure && deniedA.error is RequestError.Platform &&
+                    !lockA.isLocked &&
+                    deniedB is RequestResult.Failure && deniedB.error is RequestError.Platform &&
+                    !lockB.isLocked,
+                "A=$deniedA B=$deniedB",
+            )
+            log.verify(
+                "multi-window pointer-lock granted phases skipped: Input Monitoring permission denied",
+                true,
+            )
+            beginPhase(
+                MultiWindowPhase.POINTER_LOCK_RESTORE_FOCUS,
+                MULTI_WINDOW_PHASE_TIMEOUT_SECONDS,
+            )
+            return
+        }
+        log.verify("multi-window pointer-lock preflight reports Input Monitoring granted", true)
+        beginPhase(MultiWindowPhase.POINTER_LOCK_B_OWNS, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advancePointerLockBOwns(host: ApplicationHost) {
+        val lockB = windowB?.pointerLock
+        val idB = idB
+        if (lockB == null || idB == null) {
+            log.verify("multi-window pointer-lock B-owns phase has a live B lock", false)
+            abort(host)
+            return
+        }
+        val locked = lockB.setLocked(true)
+        log.verify(
+            "multi-window pointer lock B acquires the lock while key",
+            locked is RequestResult.Success && lockB.isLocked,
+            "result=$locked isLocked=${lockB.isLocked} idB=$idB",
+        )
+        if (locked is RequestResult.Failure || !lockB.isLocked) {
+            abort(host)
+            return
+        }
+        beginPhase(MultiWindowPhase.POINTER_LOCK_A_DENIED, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advancePointerLockADenied(host: ApplicationHost) {
+        val lockA = windowA?.pointerLock
+        val lockB = windowB?.pointerLock
+        if (lockA == null || lockB == null) {
+            log.verify("multi-window pointer-lock A-denied phase has both window locks", false)
+            abort(host)
+            return
+        }
+        val second = lockA.setLocked(true)
+        log.verify(
+            "multi-window second window lock request reports Invalid while B owns the lock",
+            second is RequestResult.Failure && second.error is RequestError.Invalid &&
+                !lockA.isLocked && lockB.isLocked,
+            "result=$second isLockedA=${lockA.isLocked} isLockedB=${lockB.isLocked}",
+        )
+        beginPhase(MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * Focus crossing to A must release B's lock through the focus-loss delegate path within the
+     * deadline — never through an explicit unlock in this proof. When the HID click during the lock
+     * does not move focus, the documented fallback makes A key natively, which travels the same
+     * delegate path; the fallback is logged when used.
+     */
+    private fun advancePointerLockFocusRelease(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        val lockA = windowA?.pointerLock
+        val lockB = windowB?.pointerLock
+        val centerA = centerACg
+        if (a == null || b == null || idA == null || idB == null || lockA == null || lockB == null ||
+            centerA == null
+        ) {
+            log.verify(
+                "multi-window pointer-lock focus-release phase has live windows and geometry",
+                false,
+            )
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            // Precondition for a valid proof: B is key and still owns the lock. Foreign focus
+            // theft would already have released B through this same focus-loss delegate path,
+            // which invalidates this run's proof rather than indicating a production defect; the
+            // failure is logged honestly and the machine continues with the remaining phases.
+            if (!b.isKeyWindow() || !lockB.isLocked) {
+                log.verify(
+                    "multi-window pointer-lock focus-release precondition: B key and owning the lock",
+                    false,
+                    "keyB=${b.isKeyWindow()} isLockedB=${lockB.isLocked} " +
+                        "environmental focus theft before the proof invalidated this run",
+                )
+                beginPhase(MultiWindowPhase.POINTER_LOCK_A_CLEANUP, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+                return
+            }
+            actionTaken = true
+            baseline = events.size
+            postHidLeftClick(centerA)
+            return
+        }
+        val since = eventsSince(baseline)
+        val nativeCrossed = a.isKeyWindow() && !b.isKeyWindow()
+        val released = !lockB.isLocked
+        val focusedA = since.any { it.first == idA && it.second == WindowEvent.Focused(true) }
+        val focusedB = since.any { it.first == idB && it.second == WindowEvent.Focused(false) }
+        if (nativeCrossed && released && focusedA && focusedB) {
+            log.verify(
+                "multi-window focus cross to A releases B's pointer lock within the deadline",
+                true,
+                "fallbackUsed=$pointerLockFallbackUsed idA=$idA idB=$idB",
+            )
+            log.verify(
+                "multi-window focus-loss release leaves both windows unlocked",
+                !lockA.isLocked && !lockB.isLocked,
+                "isLockedA=${lockA.isLocked} isLockedB=${lockB.isLocked}",
+            )
+            beginPhase(MultiWindowPhase.POINTER_LOCK_A_CLEANUP, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            return
+        }
+        if (System.nanoTime() < phaseDeadline) return
+        if (!pointerLockFallbackUsed) {
+            pointerLockFallbackUsed = true
+            log.verify(
+                "multi-window pointer-lock HID click during lock did not cross focus; " +
+                    "using the makeKeyAndOrderFront fallback (same delegate path)",
+                true,
+                "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()} isLockedB=${lockB.isLocked}",
+            )
+            a.makeKeyAndOrderFront(MemorySegment.NULL)
+            phaseDeadline = System.nanoTime() + MULTI_WINDOW_PHASE_TIMEOUT_SECONDS * NANOS_PER_SECOND
+            return
+        }
+        log.verify(
+            "multi-window focus cross to A releases B's pointer lock within the deadline",
+            false,
+            "nativeCrossed=$nativeCrossed released=$released focusedA=$focusedA focusedB=$focusedB " +
+                "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()} isLockedB=${lockB.isLocked} " +
+                "events=${since.map { it.second }}",
+        )
+        abort(host)
+    }
+
+    private fun advancePointerLockACleanup(host: ApplicationHost) {
+        val lockA = windowA?.pointerLock
+        if (lockA == null) {
+            log.verify("multi-window pointer-lock A-cleanup phase has a live A lock", false)
+            abort(host)
+            return
+        }
+        val locked = lockA.setLocked(true)
+        val lockOk = locked is RequestResult.Success && lockA.isLocked
+        val unlocked = lockA.setLocked(false)
+        val unlockOk = unlocked is RequestResult.Success && !lockA.isLocked
+        log.verify(
+            "multi-window pointer lock A locks and unlocks for cleanup after the focus release",
+            lockOk && unlockOk,
+            "locked=$locked unlocked=$unlocked isLocked=${lockA.isLocked}",
+        )
+        if (!lockOk || !unlockOk) {
+            abort(host)
+            return
+        }
+        beginPhase(MultiWindowPhase.POINTER_LOCK_RESTORE_FOCUS, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * Leaves focus on B so Task 1's CLOSE_ISOLATION still closes the current key window. Runs in
+     * both permission branches; in the denied branch no lock was ever taken.
+     */
+    private fun advancePointerLockRestoreFocus(host: ApplicationHost) {
+        val b = nativeB
+        if (b == null) {
+            log.verify("multi-window pointer-lock restore-focus phase has a live B", false)
+            abort(host)
+            return
+        }
+        if (b.isKeyWindow()) {
+            log.verify(
+                "multi-window focus restored to B for close isolation",
+                true,
+                "permissionDenied=$pointerLockPermissionDenied fallbackUsed=$pointerLockFallbackUsed",
+            )
+            beginPhase(MultiWindowPhase.CLOSE_ISOLATION, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            return
+        }
+        // Harness control, mirroring the REGISTRY phase: foreign activity can hold foreground, so
+        // retry activation and fronting every turn instead of racing a single key-state read.
+        NSApplication(NSApplication.sharedApplication()).activateIgnoringOtherApps(true)
+        b.makeKeyAndOrderFront(MemorySegment.NULL)
+        if (System.nanoTime() >= phaseDeadline) {
+            log.verify(
+                "multi-window focus restored to B for close isolation",
+                false,
+                "keyB=${b.isKeyWindow()} appActive=${NSApplication(NSApplication.sharedApplication()).isActive()}",
             )
             abort(host)
         }
@@ -2692,6 +3139,7 @@ private class MultiWindowApplication(
             )
             return
         }
+        bestEffortPointerUnlock()
         var cursorDetail = "cursor image and position restored"
         val cursorOk = try {
             restoreUserCursor()
@@ -2719,6 +3167,22 @@ private class MultiWindowApplication(
     }
 
     /**
+     * Best-effort pointer-lock release so the scenario never leaves the process pointer-
+     * disassociated; the pointer-lock manager's own close remains the backstop. Runs only on the
+     * main thread from [restoreGlobalState].
+     */
+    private fun bestEffortPointerUnlock() {
+        for (lock in listOf(windowA?.pointerLock, windowB?.pointerLock)) {
+            if (lock == null || !lock.isLocked) continue
+            try {
+                lock.setLocked(false)
+            } catch (_: Throwable) {
+                // Best-effort only; a failure here must not hide the scenario's actual result.
+            }
+        }
+    }
+
+    /**
      * Restores the user's cursor image and position. Throws on failure so the caller reports it;
      * returns false when onStart never captured anything, i.e. there was nothing to restore.
      */
@@ -2740,6 +3204,567 @@ private class MultiWindowApplication(
      * process identifier so no autoreleased pointer is held across the scenario. Returns true
      * when there was no previous application to restore or the activation request was accepted.
      */
+    private fun activatePreviousFrontmostApplication(): Boolean {
+        if (previousFrontmostPid <= 0) return true
+        val running = NSRunningApplication.runningApplicationWithProcessIdentifier(previousFrontmostPid)
+        if (running == MemorySegment.NULL) return false
+        return NSRunningApplication(running).activateWithOptions(
+            NSApplicationActivationOptions.NSApplicationActivateAllWindows,
+        )
+    }
+}
+
+private fun runMultiWindowFullscreen(log: ScenarioLog) {
+    // Capability guard only: the reported exclusive-fullscreen capability must match an
+    // independent oracle (the JDK os.version major), not production's own NSProcessInfo reading.
+    // No two-window exclusive session is attempted in this scenario.
+    val osVersion = System.getProperty("os.version").orEmpty()
+    val osMajor = osVersion.substringBefore('.').toLongOrNull() ?: -1L
+    val oracle = osMajor >= 26L
+    val reported = AppKitToolkit().supports(Capability.EXCLUSIVE_FULLSCREEN)
+    log.verify(
+        "multi-window-fullscreen exclusive capability matches the independent os.version oracle",
+        reported == oracle,
+        "reported=$reported os.version=$osVersion oracleMajor=$osMajor",
+    )
+
+    // Capture the previously frontmost application BEFORE runBlocking, as in the multi-window
+    // scenario: ensureLaunched() inside runBlocking activates this process.
+    val previousFrontmostPid = frontmostApplicationPid()
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(MultiWindowFullscreenApplication(log, previousFrontmostPid))
+    } finally {
+        loop.close()
+    }
+}
+
+private enum class MultiWindowFullscreenPhase {
+    MAPPING,
+    ENTER,
+    EXIT,
+    B_INTERACTIVE,
+    DONE,
+}
+
+/**
+ * Task 2 multi-window fullscreen characterization: a borderless fullscreen transition on main A
+ * must not disturb debug B's surface identity. This is a separate scenario because a fullscreen
+ * Space takes over the screen; NO assertion is made about B's visibility or input while A owns the
+ * Space. Surface-lifecycle REDs (dangling Created, ordering) belong to PR 5 and are reported, not
+ * fixed here.
+ */
+private class MultiWindowFullscreenApplication(
+    private val log: ScenarioLog,
+    private val previousFrontmostPid: Int,
+) : Application {
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowA: Window? = null
+    private var windowB: Window? = null
+    private var idA: WindowId? = null
+    private var idB: WindowId? = null
+    private var nativeA: NSWindow? = null
+    private var nativeB: NSWindow? = null
+    private var createdA: SurfaceEvent.Created? = null
+    private var createdB: SurfaceEvent.Created? = null
+    private var createdCountA = 0
+    private var createdCountB = 0
+
+    private var phase = MultiWindowFullscreenPhase.MAPPING
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var baseline = 0
+    private var actionTaken = false
+
+    private var displayWidth = 0.0
+    private var displayHeight = 0.0
+    private var mappingLayerA = 0L
+    private var mappingLayerB = 0L
+    private var fronted = false
+
+    private val observations = mutableListOf<AutoCloseable>()
+    private var enterNotifications = 0
+    private var exitNotifications = 0
+    private var enterObjectsMatchA = true
+    private var exitObjectsMatchA = true
+
+    @Volatile
+    private var originalCursorPosition: CGPoint? = null
+
+    @Volatile
+    private var originalCursor: MemorySegment? = null
+
+    private var restoreExecuted = false
+
+    init {
+        log.onFinish(::restoreGlobalState)
+    }
+
+    override fun onStart(host: ApplicationHost) {
+        originalCursorPosition = currentCursorPosition()
+        originalCursor = NSCursor.currentCursor()
+        readMainDisplayBounds()
+
+        val resultA = host.createWindow(
+            WindowAttributes(
+                title = MWFS_MAIN_TITLE,
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+                resizable = true,
+                activateOnShow = true,
+            ),
+        )
+        val createdA = resultA.getOrNull()
+        log.verify(
+            "multi-window-fullscreen main A creation succeeds",
+            createdA != null,
+            resultA.toString(),
+        )
+        if (createdA == null) {
+            phase = MultiWindowFullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        windowA = createdA
+        idA = createdA.id
+        val nativeA = nativeWindowTitled(MWFS_MAIN_TITLE)
+        log.verify("multi-window-fullscreen main A native window found", nativeA != null)
+        if (nativeA == null) {
+            phase = MultiWindowFullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        this.nativeA = nativeA
+
+        val resultB = host.createWindow(
+            WindowAttributes(
+                title = MWFS_DEBUG_TITLE,
+                size = LogicalSize(320.0, 240.0),
+                visible = true,
+                resizable = true,
+                activateOnShow = false,
+            ),
+        )
+        val createdB = resultB.getOrNull()
+        log.verify(
+            "multi-window-fullscreen debug B creation succeeds",
+            createdB != null,
+            resultB.toString(),
+        )
+        if (createdB == null) {
+            phase = MultiWindowFullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        windowB = createdB
+        idB = createdB.id
+        val nativeB = nativeWindowTitled(MWFS_DEBUG_TITLE)
+        log.verify("multi-window-fullscreen debug B native window found", nativeB != null)
+        if (nativeB == null) {
+            phase = MultiWindowFullscreenPhase.DONE
+            host.exit()
+            return
+        }
+        this.nativeB = nativeB
+
+        // Same placement contract as the multi-window scenario; MAPPING verifies the real frames.
+        val margin = 40.0
+        val rightX = margin + 640.0 + 60.0
+        val positionB = if (rightX + 320.0 + margin <= displayWidth) {
+            LogicalPosition(rightX, margin)
+        } else {
+            LogicalPosition(margin, margin + 480.0 + 120.0)
+        }
+        val moveA = createdA.chrome?.setPosition(LogicalPosition(margin, margin))
+        val moveB = createdB.chrome?.setPosition(positionB)
+        log.verify(
+            "multi-window-fullscreen main A positioning succeeds",
+            moveA is RequestResult.Success,
+            moveA.toString(),
+        )
+        log.verify(
+            "multi-window-fullscreen debug B positioning succeeds",
+            moveB is RequestResult.Success,
+            moveB.toString(),
+        )
+
+        // Verified object filter: only notifications whose object is native A are delivered, and
+        // the handler re-checks the object identity so a misattributed notification cannot pass.
+        val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+        observations += center.observe(
+            name = NSWindowDidEnterFullScreenNotification,
+            objectFilter = nativeA.ptr,
+        ) { notification ->
+            if (notification.`object`().address() != nativeA.ptr.address()) {
+                enterObjectsMatchA = false
+            }
+            enterNotifications++
+        }
+        observations += center.observe(
+            name = NSWindowDidExitFullScreenNotification,
+            objectFilter = nativeA.ptr,
+        ) { notification ->
+            if (notification.`object`().address() != nativeA.ptr.address()) {
+                exitObjectsMatchA = false
+            }
+            exitNotifications++
+        }
+
+        beginPhase(MultiWindowFullscreenPhase.MAPPING, MWFS_MAPPING_TIMEOUT_SECONDS)
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+        val created = (event as? WindowEvent.Surface)?.event as? SurfaceEvent.Created ?: return
+        if (window == idA) {
+            createdA = created
+            createdCountA++
+        }
+        if (window == idB) {
+            createdB = created
+            createdCountB++
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        observations.forEach { observation -> observation.close() }
+        observations.clear()
+        restoreGlobalState()
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (phase == MultiWindowFullscreenPhase.DONE) return
+        pace(host)
+        when (phase) {
+            MultiWindowFullscreenPhase.MAPPING -> advanceMapping(host)
+            MultiWindowFullscreenPhase.ENTER -> advanceEnter(host)
+            MultiWindowFullscreenPhase.EXIT -> advanceExit(host)
+            MultiWindowFullscreenPhase.B_INTERACTIVE -> advanceBInteractive(host)
+            MultiWindowFullscreenPhase.DONE -> Unit
+        }
+    }
+
+    private fun advanceMapping(host: ApplicationHost) {
+        if (nativeA == null) nativeA = nativeWindowTitled(MWFS_MAIN_TITLE)
+        if (nativeB == null) nativeB = nativeWindowTitled(MWFS_DEBUG_TITLE)
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        if (a == null || b == null || idA == null || idB == null ||
+            createdA == null || createdB == null ||
+            !a.isVisible() || !b.isVisible() ||
+            a.windowNumber() == 0L || b.windowNumber() == 0L
+        ) {
+            if (System.nanoTime() >= phaseDeadline) {
+                log.verify(
+                    "multi-window-fullscreen mapping reaches a live visible pair",
+                    false,
+                    "createdA=${createdA != null} createdB=${createdB != null} " +
+                        "nativeA=${a != null} nativeB=${b != null} " +
+                        "visibleA=${a?.isVisible()} visibleB=${b?.isVisible()}",
+                )
+                abort(host)
+            }
+            return
+        }
+        // Harness control, not an assertion: borderless fullscreen needs an active app with A key.
+        if (!a.isKeyWindow()) {
+            if (!fronted) {
+                fronted = true
+                NSApplication(NSApplication.sharedApplication()).activateIgnoringOtherApps(true)
+            }
+            a.orderFrontRegardless()
+            b.orderFrontRegardless()
+            if (System.nanoTime() >= phaseDeadline) {
+                log.verify(
+                    "multi-window-fullscreen A becomes key before entering fullscreen",
+                    false,
+                    "keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()} " +
+                        "appActive=${NSApplication(NSApplication.sharedApplication()).isActive()}",
+                )
+                abort(host)
+            }
+            return
+        }
+        val layerA = createdA?.layerAddress()
+        val layerB = createdB?.layerAddress()
+        val nativeLayerA = NSView(a.contentView()).layer().address()
+        val nativeLayerB = NSView(b.contentView()).layer().address()
+        log.verify(
+            "multi-window-fullscreen Created arrives live under each correct ID",
+            layerA != null && layerB != null && createdCountA == 1 && createdCountB == 1,
+            "layerA=$layerA layerB=$layerB createdCountA=$createdCountA createdCountB=$createdCountB " +
+                "idA=$idA idB=$idB",
+        )
+        log.verify(
+            "multi-window-fullscreen layer addresses are distinct and match the native layers",
+            layerA != null && layerB != null && layerA != layerB &&
+                layerA == nativeLayerA && layerB == nativeLayerB,
+            "layerA=$layerA nativeA=$nativeLayerA layerB=$layerB nativeB=$nativeLayerB",
+        )
+        log.verify(
+            "multi-window-fullscreen A is key while B is visible but not key",
+            a.isKeyWindow() && b.isVisible() && !b.isKeyWindow(),
+            "keyA=${a.isKeyWindow()} visibleB=${b.isVisible()} keyB=${b.isKeyWindow()}",
+        )
+        val frameA = a.frame()
+        val frameB = b.frame()
+        log.verify(
+            "multi-window-fullscreen native frames do not overlap",
+            !framesOverlap(frameA, frameB),
+            "frameA=${frameA.numeric()} frameB=${frameB.numeric()}",
+        )
+        if (layerA == null || layerB == null) {
+            abort(host)
+            return
+        }
+        mappingLayerA = layerA
+        mappingLayerB = layerB
+        beginPhase(MultiWindowFullscreenPhase.ENTER, MWFS_FULLSCREEN_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceEnter(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val chromeA = windowA?.chrome
+        if (a == null || b == null || chromeA == null) {
+            log.verify("multi-window-fullscreen enter phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            baseline = events.size
+            val result = chromeA.setFullscreen(FullscreenMode.Borderless)
+            log.verify(
+                "multi-window-fullscreen enter fullscreen request on A succeeds",
+                result is RequestResult.Success,
+                result.toString(),
+            )
+            if (result is RequestResult.Failure) abort(host)
+            return
+        }
+        val maskEntered = a.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val transitioned = maskEntered && enterNotifications > 0
+        if (!transitioned && System.nanoTime() < phaseDeadline) return
+        log.verify(
+            "multi-window-fullscreen enter mask and notification arrive within the deadline",
+            transitioned && enterObjectsMatchA,
+            "maskEntered=$maskEntered enterNotifications=$enterNotifications " +
+                "objectsMatchA=$enterObjectsMatchA elapsed=${elapsedMillis()}ms",
+        )
+        verifySurfacesStable("enter")
+        // Deliberately NO assertion about B's visibility or input while A owns the fullscreen Space.
+        beginPhase(MultiWindowFullscreenPhase.EXIT, MWFS_FULLSCREEN_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceExit(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val chromeA = windowA?.chrome
+        if (a == null || b == null || chromeA == null) {
+            log.verify("multi-window-fullscreen exit phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            baseline = events.size
+            val result = chromeA.setFullscreen(null)
+            log.verify(
+                "multi-window-fullscreen exit fullscreen request on A succeeds",
+                result is RequestResult.Success,
+                result.toString(),
+            )
+            if (result is RequestResult.Failure) abort(host)
+            return
+        }
+        val maskCleared = !a.styleMask().contains(NSWindowStyleMask.NSWindowStyleMaskFullScreen)
+        val transitioned = maskCleared && exitNotifications > 0
+        if (!transitioned && System.nanoTime() < phaseDeadline) return
+        log.verify(
+            "multi-window-fullscreen exit mask clearance and notification arrive within the deadline",
+            transitioned && exitObjectsMatchA,
+            "maskCleared=$maskCleared exitNotifications=$exitNotifications " +
+                "objectsMatchA=$exitObjectsMatchA elapsed=${elapsedMillis()}ms",
+        )
+        verifySurfacesStable("exit")
+        beginPhase(MultiWindowFullscreenPhase.B_INTERACTIVE, MWFS_INTERACTIVE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceBInteractive(host: ApplicationHost) {
+        val a = nativeA
+        val b = nativeB
+        val idA = idA
+        val idB = idB
+        if (a == null || b == null || idA == null || idB == null) {
+            log.verify("multi-window-fullscreen B-interactive phase has live windows", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            baseline = events.size
+            log.verify(
+                "multi-window-fullscreen B is visible again after A leaves the Space",
+                b.isVisible(),
+                "visibleB=${b.isVisible()} keyA=${a.isKeyWindow()} keyB=${b.isKeyWindow()}",
+            )
+            val view = NSView(b.contentView())
+            val bounds = view.bounds()
+            val centerInWindow = view.convertPoint_toView(
+                NSPoint(
+                    bounds.origin.x + bounds.size.width / 2.0,
+                    bounds.origin.y + bounds.size.height / 2.0,
+                ),
+                MemorySegment.NULL,
+            )
+            val application = NSApplication(NSApplication.sharedApplication())
+            val number = b.windowNumber()
+            postMouseEvent(
+                application,
+                NSEventType.NSEventTypeLeftMouseDown,
+                number,
+                clickCount = 1L,
+                pressure = 1.0f,
+                location = centerInWindow,
+            )
+            postMouseEvent(
+                application,
+                NSEventType.NSEventTypeLeftMouseUp,
+                number,
+                clickCount = 1L,
+                pressure = 0.0f,
+                location = centerInWindow,
+            )
+            return
+        }
+        val since = eventsSince(baseline)
+        val buttonsA = since.filter { it.first == idA && it.second is WindowEvent.PointerButton }
+        val buttonsB = since.filter { it.first == idB && it.second is WindowEvent.PointerButton }
+        val downB = buttonsB.any { isLeftButton(it.second, ButtonState.PRESSED) }
+        val upB = buttonsB.any { isLeftButton(it.second, ButtonState.RELEASED) }
+        if (!(downB && upB) && System.nanoTime() < phaseDeadline) return
+        log.verify(
+            "multi-window-fullscreen posted mouse down/up produce PRESSED+RELEASED under B only",
+            downB && upB && buttonsA.isEmpty(),
+            "buttonsA=${buttonsA.map { it.second }} buttonsB=${buttonsB.map { it.second }} " +
+                "idA=$idA idB=$idB",
+        )
+        phase = MultiWindowFullscreenPhase.DONE
+        host.exit()
+    }
+
+    /** A/B layer addresses and per-ID Created counts must survive the fullscreen round-trip. */
+    private fun verifySurfacesStable(label: String) {
+        val a = nativeA
+        val b = nativeB
+        if (a == null || b == null) {
+            log.verify("multi-window-fullscreen $label keeps both layer addresses stable", false)
+            return
+        }
+        val layerA = (windowA?.surface?.current as? NativeSurface.MetalLayer)?.layer?.raw
+        val layerB = (windowB?.surface?.current as? NativeSurface.MetalLayer)?.layer?.raw
+        val nativeLayerA = NSView(a.contentView()).layer().address()
+        val nativeLayerB = NSView(b.contentView()).layer().address()
+        log.verify(
+            "multi-window-fullscreen $label keeps both layer addresses stable",
+            layerA == mappingLayerA && layerB == mappingLayerB &&
+                nativeLayerA == mappingLayerA && nativeLayerB == mappingLayerB,
+            "layerA=$layerA nativeA=$nativeLayerA layerB=$layerB nativeB=$nativeLayerB " +
+                "mappingA=$mappingLayerA mappingB=$mappingLayerB",
+        )
+        log.verify(
+            "multi-window-fullscreen $label keeps exactly one Created per ID",
+            createdCountA == 1 && createdCountB == 1,
+            "createdCountA=$createdCountA createdCountB=$createdCountB",
+        )
+    }
+
+    private fun beginPhase(next: MultiWindowFullscreenPhase, timeoutSeconds: Long) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + timeoutSeconds * NANOS_PER_SECOND
+        actionTaken = false
+        baseline = events.size
+    }
+
+    private fun abort(host: ApplicationHost) {
+        phase = MultiWindowFullscreenPhase.DONE
+        host.exit()
+    }
+
+    private fun eventsSince(baseline: Int): List<Pair<WindowId, WindowEvent>> =
+        if (baseline >= events.size) emptyList() else events.subList(baseline, events.size)
+
+    private fun elapsedMillis(): Long = (System.nanoTime() - phaseStartedAt) / NANOS_PER_MILLI
+
+    private fun readMainDisplayBounds() {
+        Arena.ofConfined().use { arena ->
+            val bounds = CGDisplayBoundsTyped(arena, CGMainDisplayID())
+            // Copy the values out: the struct view does not outlive the confined arena.
+            displayWidth = bounds.size.width
+            displayHeight = bounds.size.height
+        }
+    }
+
+    /**
+     * Idempotent restore of the global state this scenario perturbs, following the multi-window
+     * scenario's pattern: the user's cursor image and position, and the application that was
+     * frontmost before the scenario activated itself.
+     */
+    private fun restoreGlobalState() {
+        if (restoreExecuted) return
+        restoreExecuted = true
+        if (!NSThread.isMainThread()) {
+            log.verify(
+                "multi-window-fullscreen restore executes on the main thread",
+                false,
+                "invoked off-main (watchdog timeout path); AppKit restore calls were skipped",
+            )
+            return
+        }
+        var cursorDetail = "cursor image and position restored"
+        val cursorOk = try {
+            restoreUserCursor()
+        } catch (error: Throwable) {
+            cursorDetail = "${error::class.simpleName}: ${error.message}"
+            false
+        }
+        log.verify(
+            "multi-window-fullscreen restore returns the user cursor",
+            cursorOk,
+            if (cursorOk) cursorDetail else cursorDetail.ifEmpty { "nothing was captured to restore" },
+        )
+        var appDetail = "previousPid=$previousFrontmostPid"
+        val appOk = try {
+            activatePreviousFrontmostApplication()
+        } catch (error: Throwable) {
+            appDetail = "previousPid=$previousFrontmostPid ${error::class.simpleName}: ${error.message}"
+            false
+        }
+        log.verify(
+            "multi-window-fullscreen restore re-activates the previously frontmost application",
+            appOk,
+            "$appDetail frontmostPidNow=${frontmostApplicationPid()}",
+        )
+    }
+
+    private fun restoreUserCursor(): Boolean {
+        val position = synchronized(this) {
+            originalCursorPosition?.also { originalCursorPosition = null }
+        }
+        val cursor = synchronized(this) {
+            originalCursor?.also { originalCursor = null }
+        }
+        if (position == null && cursor == null) return false
+        cursor?.let { NSCursor(it).`set`() }
+        if (position != null) warpCursor(position)
+        return true
+    }
+
     private fun activatePreviousFrontmostApplication(): Boolean {
         if (previousFrontmostPid <= 0) return true
         val running = NSRunningApplication.runningApplicationWithProcessIdentifier(previousFrontmostPid)
@@ -3024,6 +4049,13 @@ private const val SCROLL_FALLBACK_DELTA_X: Double = 5.0
 private const val SCROLL_FALLBACK_DELTA_Y: Double = 11.0
 private const val FOCUS_CLICK_SETTLE_NANOS: Long = 1_500_000_000L
 private const val REDRAW_SETTLE_NANOS: Long = 300_000_000L
+private const val CLOSE_FANOUT_SETTLE_NANOS: Long = 300_000_000L
+private const val COMMAND_Q_KEY_CODE: Short = 12
+private const val MWFS_MAIN_TITLE = "kadre multi-window-fullscreen scenario main"
+private const val MWFS_DEBUG_TITLE = "kadre multi-window-fullscreen scenario debug"
+private const val MWFS_MAPPING_TIMEOUT_SECONDS: Long = 5L
+private const val MWFS_FULLSCREEN_TIMEOUT_SECONDS: Long = 10L
+private const val MWFS_INTERACTIVE_TIMEOUT_SECONDS: Long = 5L
 
 
 
