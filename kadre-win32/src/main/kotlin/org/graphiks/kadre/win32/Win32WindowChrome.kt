@@ -30,34 +30,43 @@ internal class Win32WindowChrome(
     override var visible: Boolean = attributes.visible
         set(value) {
             if (window.isClosed || value == field) return
-            window.setNativeVisible(value)
+            window.checkOwnerThread()
+            if (!window.isBorderlessFullscreen) window.setNativeVisible(value)
             field = value
         }
 
     override var resizable: Boolean = attributes.resizable
         set(value) {
             if (window.isClosed || value == field) return
-            window.updateStyle(resizable = value, decorations = decorations)
+            window.checkOwnerThread()
+            if (!window.isBorderlessFullscreen) {
+                window.updateStyle(resizable = value, decorations = decorations)
+            }
             field = value
         }
 
     override var decorations: Boolean = attributes.decorations
         set(value) {
             if (window.isClosed || value == field) return
-            window.updateStyle(resizable = resizable, decorations = value)
+            window.checkOwnerThread()
+            if (!window.isBorderlessFullscreen) {
+                window.updateStyle(resizable = resizable, decorations = value)
+            }
             field = value
         }
 
     override var level: WindowLevel = attributes.level
         set(value) {
             if (window.isClosed || value == field) return
-            window.applyWindowLevel(value)
+            window.checkOwnerThread()
+            if (!window.isBorderlessFullscreen) window.applyWindowLevel(value)
             field = value
         }
 
     override fun setPosition(position: LogicalPosition): RequestResult<Unit> {
         if (window.isClosed) return closedWindow()
         window.checkOwnerThread()
+        fullscreenActive()?.let { return it }
         if (!position.x.isFinite() || !position.y.isFinite()) {
             return RequestResult.Failure(
                 RequestError.Invalid("the Win32 window position must be finite"),
@@ -71,6 +80,7 @@ internal class Win32WindowChrome(
     override fun setMinSize(size: LogicalSize?): RequestResult<Unit> {
         if (window.isClosed) return closedWindow()
         window.checkOwnerThread()
+        fullscreenActive()?.let { return it }
         return request {
             validateLimit(size)
             validatePhysicalRange(size)
@@ -84,6 +94,7 @@ internal class Win32WindowChrome(
     override fun setMaxSize(size: LogicalSize?): RequestResult<Unit> {
         if (window.isClosed) return closedWindow()
         window.checkOwnerThread()
+        fullscreenActive()?.let { return it }
         return request {
             validateLimit(size)
             validatePhysicalRange(size)
@@ -95,7 +106,22 @@ internal class Win32WindowChrome(
     }
 
     override fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> =
-        window.unsupported("Win32 fullscreen is not implemented for $mode")
+        window.setFullscreen(mode)
+
+    /** Apply only chrome intents that changed while the native writes were deferred. */
+    internal fun applyDeferredChrome(
+        originalResizable: Boolean,
+        originalDecorations: Boolean,
+        originalLevel: WindowLevel,
+        originalVisible: Boolean,
+    ) {
+        window.checkOwnerThread()
+        if (resizable != originalResizable || decorations != originalDecorations) {
+            window.updateStyle(resizable = resizable, decorations = decorations)
+        }
+        if (level != originalLevel) window.applyWindowLevel(level)
+        if (visible != originalVisible) window.setNativeVisible(visible)
+    }
 
     /** Reapply logical limits with the latest DPI whenever Windows asks for track sizes. */
     internal fun applyTrackLimits(hwnd: Long, lParam: Long) {
@@ -161,6 +187,17 @@ internal class Win32WindowChrome(
             RequestError.Platform(0L, failure.message ?: "the Win32 chrome request failed"),
         )
     }
+
+    private fun fullscreenActive(): RequestResult.Failure? =
+        if (window.isBorderlessFullscreen) {
+            RequestResult.Failure(
+                RequestError.Invalid(
+                    "the Win32 window position and size limits are unavailable during fullscreen",
+                ),
+            )
+        } else {
+            null
+        }
 
     private fun closedWindow(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid("the Win32 window is closed"))

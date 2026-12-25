@@ -49,8 +49,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `CloseRequested` and idempotent close. Chrome applies title, visibility,
   position, size limits, resizing, decorations and stacking. The event loop
   scopes per-monitor v2 DPI awareness to its owner thread and restores the
-  caller context. Displays, input and fullscreen remain unimplemented; only
-  window chrome, positioning and decorations capabilities are advertised.
+  caller context. Manual borderless fullscreen uses the current monitor bounds,
+  preserves the HWND and surface, certifies native readback and restores
+  placement, frame styles, visibility and stacking. Chrome intents are deferred
+  while borderless is active and applied on restoration; hidden and fixed-size
+  windows are accepted. Displays, input and exclusive fullscreen remain
+  unimplemented; only window chrome, positioning and decorations capabilities
+  are advertised.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.

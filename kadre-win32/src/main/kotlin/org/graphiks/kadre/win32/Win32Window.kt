@@ -2,6 +2,7 @@ package org.graphiks.kadre.win32
 
 import java.lang.foreign.MemorySegment
 import org.graphiks.kadre.CursorControl
+import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.NativeAddress
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalSize
@@ -39,6 +40,7 @@ internal class Win32Window private constructor(
     private lateinit var native: Win32ManagedWindow
     private var surfaceHost: Win32SurfaceHost? = null
     private val windowChrome = Win32WindowChrome(this, attributes)
+    private val fullscreenController = Win32FullscreenController(this, windowChrome)
 
     override val surface: SurfaceHost
         get() = checkNotNull(surfaceHost) { "the Win32 surface is not initialized" }
@@ -52,6 +54,11 @@ internal class Win32Window private constructor(
     internal val hwnd: Long get() = native.hwnd
 
     internal val currentScale: ScaleFactor get() = scaleFactor(currentDpi)
+
+    internal val isBorderlessFullscreen: Boolean get() = fullscreenController.isActive
+
+    internal fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> =
+        fullscreenController.setFullscreen(mode)
 
     internal var isClosed: Boolean = false
         private set
@@ -99,6 +106,7 @@ internal class Win32Window private constructor(
         if (cleanupStarted) return
         checkOwnerThread()
         cleanupStarted = true
+        fullscreenController.close()
         enqueueLoss()
         native.close()
     }
@@ -170,15 +178,10 @@ internal class Win32Window private constructor(
     }
 
     internal fun applyTrackLimits(hwnd: Long, lParam: Long) {
-        if (trackLimitsReady) windowChrome.applyTrackLimits(hwnd, lParam)
-    }
-
-    internal fun <T> unsupported(message: String): RequestResult<T> =
-        if (isClosed) {
-            RequestResult.Failure(RequestError.Invalid("the Win32 window is closed"))
-        } else {
-            RequestResult.Failure(RequestError.Unsupported(message))
+        if (trackLimitsReady && !isBorderlessFullscreen) {
+            windowChrome.applyTrackLimits(hwnd, lParam)
         }
+    }
 
     /** Created is queued before every message received while CreateWindowExW was in flight. */
     internal fun start() {
@@ -311,7 +314,7 @@ internal class Win32Window private constructor(
                 val dpi = (wParam and 0xffffL).toInt()
                 if (!isClosed && dpi > 0) {
                     currentDpi = dpi
-                    applySuggestedBounds(hwnd, lParam)
+                    if (!isBorderlessFullscreen) applySuggestedBounds(hwnd, lParam)
                     reconcileGeometry()
                     0L
                 } else {
@@ -321,7 +324,7 @@ internal class Win32Window private constructor(
             else -> DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
         }
 
-    private fun reconcileGeometry() {
+    internal fun reconcileGeometry() {
         val host = surfaceHost ?: return
         if (isClosed) return
         val snapshot = Win32WindowProperties.read(hwnd)
@@ -499,6 +502,23 @@ internal class Win32Window private constructor(
                 val created = Win32ManagedWindow.open(attributes.title, window::onNativeMessage)
                 native = created
                 window.attach(created)
+                val fullscreen = attributes.fullscreen
+                if (fullscreen != null) {
+                    val transition = window.setFullscreen(fullscreen)
+                    if (transition is RequestResult.Failure) {
+                        val cleanupFailure = runCatching { created.close() }.exceptionOrNull()
+                        if (cleanupFailure != null) {
+                            return RequestResult.Failure(
+                                RequestError.Platform(
+                                    0L,
+                                    "Win32 fullscreen creation failed: ${transition.error}; " +
+                                        "HWND cleanup failed: ${cleanupFailure.message}",
+                                ),
+                            )
+                        }
+                        return transition
+                    }
+                }
                 if (window.isClosed) {
                     created.close()
                     return RequestResult.Failure(
@@ -538,8 +558,8 @@ internal class Win32Window private constructor(
             ) {
                 return RequestError.Invalid("the Win32 minimum size must be finite and positive")
             }
-            if (attributes.fullscreen != null) {
-                return RequestError.Unsupported("Win32 fullscreen creation is not implemented")
+            if (attributes.fullscreen is FullscreenMode.Exclusive) {
+                return RequestError.Unsupported("Win32 exclusive fullscreen is not implemented")
             }
             if (attributes.appId.isNotEmpty()) {
                 return RequestError.Unsupported("Win32 application identity is not implemented")
