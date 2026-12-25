@@ -15,6 +15,7 @@ import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowCollectionBehavior
 import org.graphiks.kffi.objc.NSWindowStyleMask
+import org.graphiks.kffi.objc.NSWindowTabbingMode
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.kCGFloatingWindowLevel
@@ -258,6 +259,11 @@ internal class AppKitWindow(
                     nativeWindow.setCollectionBehavior(
                         collectionBehaviorFor(nativeWindow.collectionBehavior(), attributes.resizable),
                     )
+                    // Game and debug windows must stay independent even when the user's global
+                    // AppleWindowTabbingMode=always preference would merge a newly ordered-front
+                    // window into an existing tab group (shared frame, tab bar, new tab becomes
+                    // key). Disallow tabbing here, before the window is ever ordered front.
+                    nativeWindow.setTabbingMode(NSWindowTabbingMode.NSWindowTabbingModeDisallowed)
 
                     val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
                     val newInput = AppKitWindowInput().also { input = it }

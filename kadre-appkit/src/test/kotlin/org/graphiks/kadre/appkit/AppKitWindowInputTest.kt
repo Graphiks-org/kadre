@@ -178,6 +178,22 @@ class AppKitWindowInputTest {
             input.drain(),
         )
     }
+
+    @Test
+    fun windowLessNonScrollEventKeepsWindowCoordinatePath() {
+        // Review I-3: AppKitEventPump reroutes only window-less SCROLL events, so only they carry
+        // screen-space locations. A window-less non-scroll event must keep the window-coordinate
+        // path instead of being converted through its absent window. With the fake view's bounds
+        // (0,0,100,100) and scale 1, the window-coordinate location (37,42) maps to (37,58); the
+        // screen-conversion branch would map it through a nil window to (0,100).
+        val input = AppKitWindowInput()
+
+        input.send(NSEventType.NSEventTypeMouseMoved, x = 37.0, y = 42.0, windowNumber = 0L)
+
+        val events = input.drain()
+        assertEquals(1, events.size)
+        assertEquals(WindowEvent.PointerMoved(PhysicalPosition(37, 58)), events.single())
+    }
 }
 
 private fun AppKitWindowInput.send(
@@ -187,6 +203,7 @@ private fun AppKitWindowInput.send(
     button: Long = 0L,
     deltaX: Double = 0.0,
     deltaY: Double = 0.0,
+    windowNumber: Long = 1L,
 ) {
     onEvent(
         FakeEvent(
@@ -195,6 +212,7 @@ private fun AppKitWindowInput.send(
             button = button,
             deltaX = deltaX,
             deltaY = deltaY,
+            windowNumber = windowNumber,
         ),
         FakeView(),
         scale = 1.0,
@@ -207,10 +225,16 @@ private class FakeEvent(
     private val button: Long,
     private val deltaX: Double,
     private val deltaY: Double,
+    private val windowNumber: Long = 1L,
 ) : NSEvent(MemorySegment.ofAddress(0x1000L)) {
     override fun type(): NSEventType = eventType
 
     override fun locationInWindow(): NSPoint = location
+
+    // Defaults to a targeted event (window-space location); window-less events pass 0 and model
+    // screen-space locations. Every selector production messages is overridden, so the bogus
+    // fake pointer is never dereferenced.
+    override fun windowNumber(): Long = windowNumber
 
     override fun buttonNumber(): Long = button
 
@@ -225,6 +249,10 @@ private class FakeEvent(
 
 private class FakeView : NSView(MemorySegment.ofAddress(0x2000L)) {
     override fun convertPoint_fromView(point: NSPoint, view: MemorySegment): NSPoint = point
+
+    // ABI-safe stand-in for a window-less event's absent window: messaging nil is defined AppKit
+    // behavior (zero return), unlike messaging the bogus fake pointer, which would crash.
+    override fun window(): MemorySegment = MemorySegment.NULL
 
     override fun bounds(): NSRect = NSRect(
         CGPoint(0.0, 0.0),

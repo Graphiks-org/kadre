@@ -11,6 +11,7 @@ import org.graphiks.kffi.objc.CGEventSourceStateID
 import org.graphiks.kffi.objc.NSEvent
 import org.graphiks.kffi.objc.NSEventType
 import org.graphiks.kffi.objc.NSView
+import org.graphiks.kffi.objc.NSWindow
 
 /**
  * The Kotlin-side input queue for one window. Native callbacks copy everything they need before
@@ -133,7 +134,15 @@ internal class AppKitWindowInput {
     }
 
     private fun updatePosition(event: NSEvent, view: NSView, scale: Double): PhysicalPosition {
-        val point = view.convertPoint_fromView(event.locationInWindow(), MemorySegment.NULL)
+        val location = event.locationInWindow()
+        // Only window-less SCROLL events are rerouted by AppKitEventPump, so only they report
+        // screen-space locations; convert those through the window before the view. Every other
+        // event — targeted or window-less — keeps the window-coordinate path.
+        val point = if (event.type() == NSEventType.NSEventTypeScrollWheel && event.windowNumber() == 0L) {
+            view.convertPoint_fromView(NSWindow(view.window()).convertPointFromScreen(location), MemorySegment.NULL)
+        } else {
+            view.convertPoint_fromView(location, MemorySegment.NULL)
+        }
         val bounds = view.bounds()
         return appKitPhysicalPosition(
             x = point.x,
