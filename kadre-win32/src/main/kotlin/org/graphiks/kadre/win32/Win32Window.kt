@@ -43,6 +43,7 @@ internal class Win32Window private constructor(
     private val windowChrome = Win32WindowChrome(this, attributes)
     private val fullscreenController = Win32FullscreenController(this, windowChrome)
     private val keyboardInput = Win32KeyboardInput()
+    private var pointerInput: Win32PointerInput? = null
 
     override val surface: SurfaceHost
         get() = checkNotNull(surfaceHost) { "the Win32 surface is not initialized" }
@@ -111,7 +112,11 @@ internal class Win32Window private constructor(
         fullscreenController.close()
         enqueueLoss()
         keyboardInput.clear()
-        native.close()
+        try {
+            pointerInput?.close()
+        } finally {
+            native.close()
+        }
     }
 
     internal fun checkOwnerThread() {
@@ -228,6 +233,7 @@ internal class Win32Window private constructor(
 
     private fun attach(created: Win32ManagedWindow) {
         native = created
+        pointerInput = Win32PointerInput(created.hwnd)
         val initial = Win32WindowProperties.read(created.hwnd)
         currentDpi = initial.dpi
         val initialScale = currentScale
@@ -333,12 +339,57 @@ internal class Win32Window private constructor(
                     DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
                 }
             }
+            WIN32_WM_CAPTURECHANGED -> {
+                pointerInput?.onCaptureChanged(lParam)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            WIN32_WM_MOUSEMOVE -> {
+                if (!isClosed) pointerInput?.onMouseMove(lParam)?.forEach(::enqueue)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            WIN32_WM_MOUSELEAVE -> {
+                if (!isClosed) pointerInput?.onMouseLeave()?.forEach(::enqueue)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            WIN32_WM_LBUTTONDOWN,
+            WIN32_WM_LBUTTONUP,
+            WIN32_WM_RBUTTONDOWN,
+            WIN32_WM_RBUTTONUP,
+            WIN32_WM_MBUTTONDOWN,
+            WIN32_WM_MBUTTONUP,
+            WIN32_WM_XBUTTONDOWN,
+            WIN32_WM_XBUTTONUP,
+            -> {
+                if (!isClosed) {
+                    pointerInput?.onButton(message, wParam, lParam)?.forEach(::enqueue)
+                }
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            WIN32_WM_MOUSEWHEEL,
+            WIN32_WM_MOUSEHWHEEL,
+            -> {
+                val input = pointerInput
+                val host = surfaceHost
+                if (!isClosed && input != null && host != null) {
+                    input.onWheel(
+                        message,
+                        wParam,
+                        lParam,
+                        host.sizePx.width,
+                        host.sizePx.height,
+                    ).forEach(::enqueue)
+                }
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
             WIN32_WM_SETFOCUS -> {
                 if (!isClosed) keyboardInput.onFocus(true).forEach(::enqueue)
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             WIN32_WM_KILLFOCUS -> {
-                if (!isClosed) keyboardInput.onFocus(false).forEach(::enqueue)
+                if (!isClosed) {
+                    keyboardInput.onFocus(false).forEach(::enqueue)
+                    pointerInput?.onFocusLost()
+                }
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             else -> DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
