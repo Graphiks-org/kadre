@@ -18,6 +18,6 @@ allprojects {
 // its portable tests belong here.
 tasks.register("jvmCheck") {
     group = "verification"
-    description = "Runs the JVM-side verification: the portable tests and both desktop backends."
-    dependsOn(":kadre:jvmTest", ":kadre-evdev:test", ":kadre-appkit:test", ":kadre-wayland:test")
+    description = "Runs the JVM-side verification: the portable tests and all desktop backends."
+    dependsOn(":kadre:jvmTest", ":kadre-evdev:test", ":kadre-appkit:test", ":kadre-wayland:test", ":kadre-win32:test")
 }

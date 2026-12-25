@@ -1,0 +1,113 @@
+package org.graphiks.kadre.win32
+
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration
+import org.graphiks.kadre.Application
+import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.EventLoop
+import org.graphiks.kffi.win32.managed.Win32ControlWindow
+
+/** Owner-thread event loop for the Win32 runtime. */
+internal class Win32EventLoop(
+    private val ownerThread: Thread,
+) : EventLoop {
+    private val closed = AtomicBoolean(false)
+    private val running = AtomicBoolean(false)
+    private val wakeUpRequested = AtomicBoolean(false)
+
+    @Volatile
+    private var pump: Win32MessagePump? = null
+
+    override fun runBlocking(application: Application) {
+        check(Thread.currentThread() === ownerThread) {
+            "a Win32 event loop must run on the thread that created it"
+        }
+        check(!closed.get()) { "this event loop has been closed" }
+        check(running.compareAndSet(false, true)) { "this event loop is already running" }
+
+        val host = Win32Host(onWakeUp = ::wakeUp)
+        var messagePump: Win32MessagePump? = null
+        var started = false
+        try {
+            check(Win32ControlWindow.isSupported()) {
+                "Win32 event loops require Windows; this platform is unsupported"
+            }
+            val createdPump = Win32MessagePump.open(ownerThread) { message ->
+                if (message.message == Win32ControlWindow.COMMAND_MESSAGE) {
+                    // Wake commands are queued instead of being dispatched to Application from
+                    // inside the WNDPROC upcall.
+                    host.enqueue(Win32HostCommand.Wake)
+                }
+            }
+            messagePump = createdPump
+            pump = createdPump
+
+            application.onStart(host)
+            started = true
+            while (!host.exitRequested && !closed.get()) {
+                val timeoutMillis = if (wakeUpRequested.getAndSet(false)) {
+                    0
+                } else {
+                    win32TimeoutMillis(host.controlFlow, host.now())
+                }
+                val result = createdPump.poll(timeoutMillis)
+                // A secondary-thread close wins over any queued application callback.
+                if (closed.get()) break
+                if (result == Win32PumpResult.QUIT) host.exit()
+                host.dispatchPending(application)
+                if (host.exitRequested || closed.get()) break
+                application.onAboutToWait(host)
+            }
+        } finally {
+            try {
+                if (started) {
+                    host.finish()
+                    application.onExit(host)
+                }
+            } finally {
+                host.clearQueue()
+                try {
+                    messagePump?.close()
+                } finally {
+                    pump = null
+                    running.set(false)
+                    wakeUpRequested.set(false)
+                }
+            }
+        }
+    }
+
+    override fun wakeUp() {
+        if (!closed.get()) signalWake()
+    }
+
+    /** Close is idempotent and wakes a loop blocked on another thread. */
+    override fun close() {
+        if (closed.compareAndSet(false, true)) signalWake()
+    }
+
+    private fun signalWake() {
+        wakeUpRequested.set(true)
+        // An owner-thread caller cannot be blocked in the native wait at the same time. Avoid
+        // leaving an unnecessary posted message behind; a secondary thread must post to wake it.
+        if (Thread.currentThread() !== ownerThread) pump?.wakeUp()
+    }
+}
+
+/** Translate the portable control flow into the DWORD timeout used by the Win32 wait. */
+internal fun win32TimeoutMillis(flow: ControlFlow, now: Duration): Int = when (flow) {
+    ControlFlow.Poll -> 0
+    ControlFlow.Wait -> -1
+    is ControlFlow.WaitUntil -> {
+        val remaining = flow.deadline - now
+        if (remaining <= Duration.ZERO) {
+            0
+        } else {
+            // Round a positive sub-millisecond remainder up: rounding it down would spin.
+            remaining.inWholeMilliseconds
+                .coerceAtLeast(1L)
+                .coerceAtMost(Int.MAX_VALUE.toLong())
+                .toInt()
+        }
+    }
+}
