@@ -90,7 +90,11 @@ public interface EventLoop : AutoCloseable {
      */
     public fun runBlocking(application: Application)
 
-    /** Wake a blocked loop from any thread so it dispatches [Application.onAboutToWait]. */
+    /**
+     * Wake a blocked loop from any thread so it dispatches [Application.onAboutToWait].
+     * On AppKit, a wake that arrives after the loop has been closed or has begun exiting dispatches
+     * nothing.
+     */
     public fun wakeUp()
 
     override fun close()

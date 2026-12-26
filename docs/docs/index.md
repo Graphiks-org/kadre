@@ -43,6 +43,14 @@ text need xkbcommon bindings that are not exposed yet. See the CHANGELOG for the
 complete limits and the README for the visible Docker/VNC preview and native
 liveness scenarios.
 
+## AppKit consumer guide
+
+Building a macOS application on `kadre-appkit`? The
+[AppKit consumer guide](appkit-guide.md) covers the coordinate and the snapshot
+repository, the two required JVM startup flags, a compiled game + debug window
+example, and the backend's delivery guarantees and current limits. Contributors
+verify the backend with `./gradlew :kadre-appkit:test`.
+
 ## API reference
 
 The API reference is generated with Dokka and embedded into this MkDocs site.

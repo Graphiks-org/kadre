@@ -87,7 +87,8 @@ public interface Application {
      * Closing the last window can suspend the application, because a windowless application has no
      * visible window part and therefore reads as occluded. Intra-application focus changes alone never
      * suspend. The initial hidden state is sampled once after launch; occlusion is tracked from
-     * notifications thereafter.
+     * notifications thereafter. On AppKit, an edge whose native notification races loop teardown may be
+     * dropped: the suspended state is not guaranteed to be observed when the loop is already exiting.
      *
      * Rendering while suspended is consumer policy, not backend-suppressed. On AppKit, a consumer
      * must not render from the [onAboutToWait] that follows this call, or from later turns, until
@@ -102,7 +103,9 @@ public interface Application {
      * application is neither hidden nor occluded — for example when a visible window is mapped after
      * the application was windowless. No synthetic initial [onResumed] is delivered for an application
      * that launches visible. Actual pending edges are delivered, in FIFO order, before [onExit]; no
-     * synthetic [onResumed] is delivered at exit.
+     * synthetic [onResumed] is delivered at exit. On AppKit, that delivery before [onExit] holds unless
+     * delivery itself fails or the loop never started, and edges still queued after the final drain are
+     * discarded.
      */
     public fun onResumed(host: ApplicationHost) {}
 
@@ -112,7 +115,9 @@ public interface Application {
      * On AppKit, windows still open at exit are closed first, and their final window and surface
      * callbacks — including [SurfaceEvent.Lost] — are delivered before this runs. Any actual pending
      * suspend/resume edges are likewise delivered, in FIFO order, before this runs (never a synthetic
-     * [onResumed]); see [onSuspended] and [onResumed]. This remains the terminal callback: no callback
+     * [onResumed]); see [onSuspended] and [onResumed]. On AppKit, those final callbacks are delivered on
+     * every unwind path where delivery itself does not throw; anything still queued after the final
+     * drain is dropped rather than dispatched late. This remains the terminal callback: no callback
      * is dispatched once [EventLoop.runBlocking] returns.
      */
     public fun onExit(host: ApplicationHost) {}

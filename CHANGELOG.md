@@ -53,6 +53,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- Consumer documentation for the AppKit backend: the new
+  `docs/docs/appkit-guide.md` guide (coordinates and snapshot repository, JVM
+  startup flags, a compiled game + debug window example, secondary-thread
+  requests, focus, pointer lock, fullscreen, frame pacing, delivery guarantees
+  and current limits), linked from the README, the docs home page, the getting
+  started page and the MkDocs navigation; README fixes (`:kadre-win32` added to
+  the backend and module tables and to the publication list, `:kadre-wayland`
+  marked as source-only, the `allTests` label scoped to the `:kadre` KMP targets
+  with `:kadre-appkit:test` documented as the AppKit verification entry point);
+  and AppKit-scoped KDoc delivery qualifiers on `Application.onSuspended`,
+  `Application.onResumed`, `Application.onExit`, `WindowEvent.RedrawRequested`
+  and `EventLoop.wakeUp`. Documentation and KDoc only: production behavior and
+  the public ABI are unchanged.
 - `Application.onSuspended` / `Application.onResumed` are now driven on AppKit.
   The backend observes the application hide, unhide and occlusion-state
   notifications and delivers suspend/resume on the main thread, in FIFO order,
