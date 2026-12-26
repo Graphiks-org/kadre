@@ -180,6 +180,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` delivers exactly one `SurfaceEvent.Lost` per closed window, with
+  `SurfaceHost.current == null` inside the callback and no input, redraw or close events
+  after it; a second `close()` is a no-op. Final cleanup now closes the windows still open
+  at exit and delivers their losses **before** `Application.onExit` — previously `onExit`
+  ran first and observed open windows with a live surface — and events still queued
+  at exit are delivered in FIFO order instead of being purged. No callback
+  is dispatched after `runBlocking` returns.
+- `kadre-appkit` refuses `WindowAttributes.surfaceRequirements.layerBacked = false` with
+  `RequestError.Unsupported` before any native allocation: AppKit requires a layer-backed
+  surface. Wrong-thread refusal keeps its precedence, and external-surface adoption is
+  unchanged.
 - `kadre-appkit` refuses nested or concurrent event loops before AppKit launch
   and releases the process-wide guard in `finally`, allowing sequential loops
   after normal or exceptional returns.
@@ -205,9 +216,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   temporary `NSString` in an autorelease pool, both at creation and in the
   chrome setter, instead of leaking UTF-8 bytes in `Arena.global()`.
 - `kadre-appkit` closes every window still owned by the host when
-  `runBlocking` returns, including exceptional exits. `onExit` runs exactly
-  once before that cleanup, creation after exit reports `RequestError.Invalid`,
-  and closed windows are purged from the host.
+  `runBlocking` returns, including exceptional exits. Final window and surface
+  callbacks are delivered before `onExit`, which runs exactly once after that
+  cleanup; creation after exit reports `RequestError.Invalid`, and closed
+  windows are purged from the host.
 - `kadre-appkit` maps `LogicalPosition` in the global primary-display point
   space using `CGMainDisplayID`, instead of assuming the first `NSScreen` is
   the main display. Non-finite positions and degenerate display heights are
