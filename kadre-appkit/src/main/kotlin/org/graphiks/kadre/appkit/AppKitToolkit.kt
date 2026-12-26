@@ -128,6 +128,8 @@ public class AppKitEventLoop internal constructor(
             var applicationDelegate: AppKitApplicationDelegate? = null
             var startAttempted = false
             var failure: Throwable? = null
+            var suspendController: AppKitSuspendController? = null
+            var suspendNotifications: AppKitSuspendNotifications? = null
 
             fun cleanup(action: () -> Unit) {
                 try {
@@ -144,24 +146,45 @@ public class AppKitEventLoop internal constructor(
             }
 
             try {
+                // Post-launch and before onStart, so map-time edges are not missed. The hidden
+                // cause is sampled once here; occlusion starts false and its reader is only
+                // invoked when an occlusion notification arrives, never at registration.
+                val nsApplication = NSApplication(NSApplication.sharedApplication())
+                val controller = AppKitSuspendController(
+                    initialHidden = nsApplication.isHidden(),
+                    wakeUp = ::wakeUp,
+                    readOcclusionRaw = { nsApplication.occlusionState().rawValue },
+                )
+                suspendController = controller
+                suspendNotifications = AppKitSuspendNotifications(controller)
                 applicationDelegate = AppKitApplicationDelegate(
-                    NSApplication(NSApplication.sharedApplication()),
+                    nsApplication,
                     onTerminate = host::requestCloseFromApplication,
                 )
                 startAttempted = true
                 application.onStart(host)
                 while (!host.exitRequested && !closed) {
-                    step(host, application, eventPump)
+                    step(host, application, eventPump, controller)
                 }
             } catch (error: Throwable) {
                 failure = error
             } finally {
                 host.finish()
+                // Close the suspend observers and controller first so window teardown cannot
+                // enqueue occlusion edges; already-queued edges are preserved for the drain below.
+                cleanup { suspendNotifications?.close() }
+                cleanup { suspendController?.close() }
                 cleanup { host.closeAllWindows() }
                 // Final window and surface callbacks are delivered before onExit on every unwind
                 // path, so onExit observes closed windows and current == null.
                 cleanup { deliverPending(host, application) }
+                // Deliver only actual pending suspend/resume edges before onExit — never a
+                // synthetic RESUMED — and only when onStart was attempted.
+                if (startAttempted) {
+                    cleanup { suspendController?.let { drainSuspend(it, application, host) } }
+                }
                 // Defensive: nothing may stay queued once the loop is returning.
+                cleanup { suspendController?.clear() }
                 host.clearPending()
                 if (startAttempted) cleanup { application.onExit(host) }
                 cleanup { host.closeExclusiveRecoveries() }
@@ -186,7 +209,12 @@ public class AppKitEventLoop internal constructor(
         wakeUp()
     }
 
-    private fun step(host: AppKitHost, application: Application, eventPump: AppKitEventPump) {
+    private fun step(
+        host: AppKitHost,
+        application: Application,
+        eventPump: AppKitEventPump,
+        suspendController: AppKitSuspendController,
+    ) {
         host.retryExclusiveRecoveries()
         eventPump.pump(waitSeconds(host), eventMask)
         // A wake that races this reset still has its event queued, so the next pump cannot sleep
@@ -208,7 +236,23 @@ public class AppKitEventLoop internal constructor(
             application.onDeviceEvent(event)
         }
 
+        drainSuspend(suspendController, application, host)
+
         application.onAboutToWait(host)
+    }
+
+    /** Drains actual suspend/resume edges FIFO on the loop thread, after device events. */
+    private fun drainSuspend(
+        controller: AppKitSuspendController,
+        application: Application,
+        host: AppKitHost,
+    ) {
+        controller.drain { edge ->
+            when (edge) {
+                AppKitSuspendTransition.SUSPENDED -> application.onSuspended(host)
+                AppKitSuspendTransition.RESUMED -> application.onResumed(host)
+            }
+        }
     }
 
     /**
