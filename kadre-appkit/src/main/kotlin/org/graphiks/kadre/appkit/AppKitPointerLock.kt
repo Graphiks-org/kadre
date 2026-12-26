@@ -447,6 +447,14 @@ private class CoreGraphicsPointerTap(
     override fun close() = tap.close()
 }
 
+/**
+ * The AppKit raw-motion source. Reads the CoreGraphics unaccelerated integer fields
+ * `kCGEventUnacceleratedPointerMovementX` and `kCGEventUnacceleratedPointerMovementY`, converts
+ * them to `Double` and sums them without scaling or sign inversion, so positive dx points right
+ * and positive dy points down. Values stay backend-native unaccelerated units: no physical-pixel
+ * or point conversion, Retina independence, or meaningful deltas for synthetic location-only
+ * posts or cursor warps is implied.
+ */
 internal object CoreGraphicsPointerNative : AppKitPointerNative {
     override fun permissionGranted(): Boolean =
         CGListenOnlyEventTap.preflight() == EventTapPermissionState.Granted

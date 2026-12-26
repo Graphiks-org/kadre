@@ -38,6 +38,7 @@ private const val POINTER_SCENARIO_MARKER: Long = 0x4B4152414445L
 private const val PHASE_TIMEOUT_NANOS: Long = 5_000_000_000L
 private const val INJECT_DELAY_NANOS: Long = 32_000_000L
 private const val POST_UNLOCK_SETTLE_NANOS: Long = 100_000_000L
+private const val MEASURE_SETTLE_NANOS: Long = 100_000_000L
 private val FRAME_PACE = 16.milliseconds
 private val POINTER_SCENARIO_TYPES: Set<CGEventType> = setOf(
     CGEventType.kCGEventMouseMoved,
@@ -104,6 +105,9 @@ private enum class PointerPhase {
     UNLOCK,
     WAIT_AFTER_UNLOCK,
     RELOCK,
+    WAIT_RELOCK_MOTION,
+    MEASURE_PRESET,
+    MEASURE_LOCATION_ONLY,
     DONE,
 }
 
@@ -119,6 +123,7 @@ private class PointerScenarioApplication(
     private var phaseStartedAt = System.nanoTime()
     private var phaseDeadline = phaseStartedAt + PHASE_TIMEOUT_NANOS
     private var sentinelObservedAt: Long? = null
+    private var stimulusSent = false
     private val rawEvents = mutableListOf<DeviceEvent.RawPointerMotion>()
     private val lockStates = mutableListOf<Boolean>()
 
@@ -255,6 +260,99 @@ private class PointerScenarioApplication(
             }
 
             PointerPhase.RELOCK -> {
+                // The relock installed a fresh tap/token; prove newly injected marked motion
+                // arrives through it with new sums before measuring anything.
+                rawEvents.clear()
+                lockStates.clear()
+                postRawMotion(6L, -8L)
+                postRawMotion(-1L, 3L)
+                advance(PointerPhase.WAIT_RELOCK_MOTION)
+            }
+
+            PointerPhase.WAIT_RELOCK_MOTION -> {
+                val dx = rawEvents.sumOf { it.dx }
+                val dy = rawEvents.sumOf { it.dy }
+                val detail =
+                    "events=${rawEvents.size} dx=$dx dy=$dy lockStates=$lockStates raw=$rawEvents"
+                if (abs(dx - 5.0) < 0.0001 && abs(dy + 5.0) < 0.0001 && lockStates.all { it }) {
+                    log.verify(
+                        "post-relock marked motion reaches application with fresh sums",
+                        true,
+                        detail,
+                    )
+                    advance(PointerPhase.MEASURE_PRESET)
+                    return
+                }
+                // As in WAIT_MOTION, the two posts can arrive on separate run-loop turns.
+                if (System.nanoTime() < phaseDeadline) return
+                log.verify(
+                    "post-relock marked motion reaches application with fresh sums",
+                    false,
+                    "timeout $detail",
+                )
+                phase = PointerPhase.DONE
+                host.exit()
+            }
+
+            PointerPhase.MEASURE_PRESET -> {
+                if (!stimulusSent) {
+                    stimulusSent = true
+                    rawEvents.clear()
+                    lockStates.clear()
+                    native.clearObservations()
+                    // Existing field-preset controls: the same marked injections as INJECT.
+                    postRawMotion(7L, -3L)
+                    postRawMotion(-2L, 5L)
+                    return
+                }
+                if (!presetControlDelivered() && System.nanoTime() < phaseDeadline) return
+                if (!settleElapsed()) return
+                val observed = native.snapshotObservations()
+                val marked = observed.filter { it.sourceUserData == POINTER_SCENARIO_MARKER }
+                val dx = rawEvents.sumOf { it.dx }
+                val dy = rawEvents.sumOf { it.dy }
+                log.verify(
+                    "measurement preset control reaches the independent observer with exact raw fields",
+                    marked.map { it.dx to it.dy } == listOf(7L to -3L, -2L to 5L),
+                    "observed=$observed",
+                )
+                log.verify(
+                    "measurement preset control application delivery sums the preset fields",
+                    rawEvents.isNotEmpty() && lockStates.all { it } &&
+                        abs(dx - 5.0) < 0.0001 && abs(dy - 2.0) < 0.0001,
+                    "raw=$rawEvents lockStates=$lockStates",
+                )
+                printMeasure("preset-control", observed)
+                advance(PointerPhase.MEASURE_LOCATION_ONLY)
+            }
+
+            PointerPhase.MEASURE_LOCATION_ONLY -> {
+                if (!stimulusSent) {
+                    stimulusSent = true
+                    rawEvents.clear()
+                    lockStates.clear()
+                    native.clearObservations()
+                    postMarkedLocationOnlyMotion()
+                    return
+                }
+                val markedCount = native.snapshotObservations().count {
+                    it.sourceUserData == POINTER_SCENARIO_MARKER
+                }
+                if (markedCount < 1 && System.nanoTime() < phaseDeadline) return
+                if (!settleElapsed()) return
+                val observed = native.snapshotObservations()
+                val marked = observed.filter { it.sourceUserData == POINTER_SCENARIO_MARKER }
+                log.verify(
+                    "measurement location-only post reaches the independent observer with zero raw deltas",
+                    marked.size == 1 && marked[0].dx == 0L && marked[0].dy == 0L,
+                    "observed=$observed",
+                )
+                log.verify(
+                    "measurement location-only post produces no application raw motion",
+                    rawEvents.isEmpty(),
+                    "raw=$rawEvents",
+                )
+                printMeasure("location-only", observed)
                 phase = PointerPhase.DONE
                 host.exit()
             }
@@ -272,6 +370,38 @@ private class PointerScenarioApplication(
         phaseStartedAt = System.nanoTime()
         phaseDeadline = phaseStartedAt + PHASE_TIMEOUT_NANOS
         sentinelObservedAt = null
+        stimulusSent = false
+    }
+
+    private fun presetControlDelivered(): Boolean {
+        val markedCount = native.snapshotObservations().count {
+            it.sourceUserData == POINTER_SCENARIO_MARKER
+        }
+        val dx = rawEvents.sumOf { it.dx }
+        val dy = rawEvents.sumOf { it.dy }
+        return markedCount == 2 && rawEvents.isNotEmpty() &&
+            abs(dx - 5.0) < 0.0001 && abs(dy - 2.0) < 0.0001 && lockStates.all { it }
+    }
+
+    /** Leaves one short settling window after the observer condition first holds. */
+    private fun settleElapsed(): Boolean {
+        val observedAt = sentinelObservedAt
+        if (observedAt == null) {
+            sentinelObservedAt = System.nanoTime()
+            return false
+        }
+        return System.nanoTime() - observedAt >= MEASURE_SETTLE_NANOS
+    }
+
+    /** Prints the asserted marked characterization values for the direct-run evidence log. */
+    private fun printMeasure(label: String, observed: List<AppKitPointerNativeEvent>) {
+        val dx = rawEvents.sumOf { it.dx }
+        val dy = rawEvents.sumOf { it.dy }
+        println(
+            "MEASURE $label app events=${rawEvents.size} dx=$dx dy=$dy " +
+                "lockStates=$lockStates raw=$rawEvents",
+        )
+        println("MEASURE $label observer count=${observed.size} fields=$observed")
     }
 
     private fun pace(host: ApplicationHost) {
@@ -320,6 +450,14 @@ private class ScenarioPointerNative(
     fun hasObserved(dx: Long, dy: Long): Boolean = synchronized(observations) {
         observations.any { it.dx == dx && it.dy == dy }
     }
+
+    fun clearObservations() = synchronized(observations) {
+        observations.clear()
+    }
+
+    fun snapshotObservations(): List<AppKitPointerNativeEvent> = synchronized(observations) {
+        observations.toList()
+    }
 }
 
 private fun postRawMotion(dx: Long, dy: Long) {
@@ -342,6 +480,35 @@ private fun postRawMotion(dx: Long, dy: Long) {
         CGEventSetIntegerValueField(event, CGEventField.kCGEventSourceUserData, POINTER_SCENARIO_MARKER)
         CGEventSetIntegerValueField(event, CGEventField.kCGEventUnacceleratedPointerMovementX, dx)
         CGEventSetIntegerValueField(event, CGEventField.kCGEventUnacceleratedPointerMovementY, dy)
+        CGEventPost(CGEventTapLocation.kCGHIDEventTap, event)
+    } finally {
+        CFRelease(event)
+    }
+}
+
+/**
+ * Posts a marked location-only HID mouse move at the current cursor location: the marker is set
+ * but the unaccelerated delta fields are deliberately left unset, characterizing what
+ * CoreGraphics populates for a synthetic location-only post.
+ */
+private fun postMarkedLocationOnlyMotion() {
+    val mouse = NSEvent.mouseLocation()
+    val location = CGPoint(mouse.x, readMainDisplayHeight() - mouse.y)
+    val source = CGEventSourceCreate(CGEventSourceStateID.kCGEventSourceStatePrivate)
+    check(source != MemorySegment.NULL) { "CGEventSourceCreate returned null" }
+    val event = try {
+        CGEventCreateMouseEvent(
+            source,
+            CGEventType.kCGEventMouseMoved,
+            location,
+            CGMouseButton.kCGMouseButtonLeft,
+        )
+    } finally {
+        CFRelease(source)
+    }
+    check(event != MemorySegment.NULL) { "CGEventCreateMouseEvent returned null" }
+    try {
+        CGEventSetIntegerValueField(event, CGEventField.kCGEventSourceUserData, POINTER_SCENARIO_MARKER)
         CGEventPost(CGEventTapLocation.kCGHIDEventTap, event)
     } finally {
         CFRelease(event)
