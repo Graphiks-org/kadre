@@ -150,5 +150,5 @@ internal data class Win32NativeVideoMode(
     }
 }
 
-private fun readWin32Displays(): List<Win32DisplaySample> =
+internal fun readWin32Displays(): List<Win32DisplaySample> =
     Win32Displays.snapshot().map(Win32DisplaySample::from)

@@ -1,0 +1,138 @@
+package org.graphiks.kadre.win32
+
+import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.Monitor
+import org.graphiks.kadre.RequestError
+import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.VideoMode
+import org.graphiks.kffi.win32.managed.Win32WindowRect
+
+/** One fresh native display and enumerated mode selected without changing display state. */
+internal data class Win32ExclusiveTarget(
+    val monitor: Long,
+    val deviceName: String,
+    val mode: Win32NativeVideoMode,
+) {
+    init {
+        require(deviceName.isNotBlank()) { "an exclusive target requires a device name" }
+    }
+}
+
+internal fun interface Win32ExclusiveTargetResolver {
+    fun resolve(
+        windowBounds: Win32WindowRect?,
+        request: FullscreenMode.Exclusive,
+    ): RequestResult<Win32ExclusiveTarget>
+}
+
+/**
+ * Resolves one current monitor and one enumerated native mode using reads only.
+ *
+ * Public video modes omit their native identity. Zero matches and ambiguous matches are refused,
+ * never resolved arbitrarily. A null mode must also resolve to one enumerated identity because the
+ * current-settings key is not accepted by the display-mode lease.
+ */
+internal class Win32ExclusiveDisplayResolver(
+    private val topology: Win32DisplayTopology,
+    private val readSamples: () -> List<Win32DisplaySample> = ::readWin32Displays,
+) : Win32ExclusiveTargetResolver {
+    override fun resolve(
+        windowBounds: Win32WindowRect?,
+        request: FullscreenMode.Exclusive,
+    ): RequestResult<Win32ExclusiveTarget> = try {
+        when (val selected = selectMonitor(windowBounds, request.monitor)) {
+            is RequestResult.Failure -> selected
+            is RequestResult.Success -> resolveDisplay(selected.value, request.mode)
+        }
+    } catch (failure: RuntimeException) {
+        RequestResult.Failure(
+            RequestError.Platform(0L, failure.message ?: failure.toString()),
+        )
+    }
+
+    private fun selectMonitor(
+        windowBounds: Win32WindowRect?,
+        requested: Monitor?,
+    ): RequestResult<Win32Monitor> {
+        if (requested != null) {
+            val current = topology.currentMonitor(requested)
+                ?: return RequestResult.Failure(
+                    RequestError.Invalid("the monitor is not one of the current displays"),
+                )
+            return RequestResult.Success(current)
+        }
+        if (windowBounds == null) {
+            return RequestResult.Failure(
+                RequestError.Invalid("window monitor bounds are required when no monitor is requested"),
+            )
+        }
+        val current = topology.monitors().filterIsInstance<Win32Monitor>().firstOrNull {
+            it.reading.bounds() == windowBounds
+        } ?: return RequestResult.Failure(
+            RequestError.Invalid("the window bounds do not match a current display"),
+        )
+        return RequestResult.Success(current)
+    }
+
+    private fun resolveDisplay(
+        monitor: Win32Monitor,
+        requestedMode: VideoMode?,
+    ): RequestResult<Win32ExclusiveTarget> {
+        val display = readSamples().firstOrNull {
+            it.monitor == monitor.identity &&
+                it.deviceName == monitor.reading.deviceName &&
+                it.bounds() == monitor.reading.bounds()
+        } ?: return RequestResult.Failure(
+            RequestError.Invalid("the monitor changed or disappeared during resolution"),
+        )
+        val device = display.deviceName
+        if (device.isNullOrBlank()) {
+            return RequestResult.Failure(
+                RequestError.Unsupported("Win32 exclusive fullscreen requires a display device name"),
+            )
+        }
+        val current = display.current
+        val requested = requestedMode ?: run {
+            if (current == null) {
+                return RequestResult.Failure(
+                    RequestError.Platform(0L, "the current mode is unavailable on $device"),
+                )
+            }
+            current.toVideoMode()
+        }
+        val matches = display.modes.filter { it.toVideoMode() == requested }
+        val identities = matches.map { it.key }.distinct()
+        if (identities.isEmpty()) {
+            return if (requestedMode == null) {
+                RequestResult.Failure(
+                    RequestError.Platform(
+                        0L,
+                        "the current mode $requested is absent from the enumerated modes on $device",
+                    ),
+                )
+            } else {
+                RequestResult.Failure(
+                    RequestError.Invalid("no native mode matches $requested on $device"),
+                )
+            }
+        }
+        if (identities.size != 1 || matches.size != 1) {
+            return RequestResult.Failure(
+                RequestError.Invalid(
+                    "the requested $requested is ambiguous on $device: " +
+                        "${identities.size} native identities share it",
+                ),
+            )
+        }
+        return RequestResult.Success(
+            Win32ExclusiveTarget(
+                monitor = display.monitor,
+                deviceName = device,
+                mode = matches.single(),
+            ),
+        )
+    }
+}
+
+internal fun Win32DisplaySample.bounds(): Win32WindowRect =
+    Win32WindowRect(left, top, sizePx.width, sizePx.height)
