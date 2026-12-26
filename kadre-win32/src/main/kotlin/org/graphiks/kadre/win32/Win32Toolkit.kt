@@ -13,7 +13,10 @@ import org.graphiks.kadre.PlatformName
  * chrome, positioning and runtime decorations are advertised. Manual borderless fullscreen uses
  * the current monitor bounds, preserves the HWND and surface, and restores placement, frame
  * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
- * and video modes are read-only; input and exclusive fullscreen remain unimplemented.
+ * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
+ * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null
+ * and no committed text is emitted. Pointer input, cursor control, pointer lock and exclusive
+ * fullscreen remain unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -33,6 +36,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.KEYBOARD,
         )
     }
 }

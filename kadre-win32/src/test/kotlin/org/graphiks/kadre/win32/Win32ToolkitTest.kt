@@ -23,6 +23,7 @@ class Win32ToolkitTest {
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.KEYBOARD,
         )
         assertEquals(expected, Capability.entries.filter { toolkit.supports(it) }.toSet())
     }
