@@ -23,7 +23,12 @@ public sealed interface WindowEvent {
     /** Surface creation, resize or loss. Consumed by whoever owns the swapchain. */
     public data class Surface(public val event: SurfaceEvent) : WindowEvent
 
-    /** The window may be drawn to now. Coalesced by the backend. */
+    /**
+     * The window may be drawn to now. Delivered per window under that window's [WindowId] and
+     * coalesced to at most one per window per turn. On AppKit it is produced by
+     * [Window.requestRedraw] rather than by native display or vsync callbacks; it requests a
+     * callback, not presentation.
+     */
     public data object RedrawRequested : WindowEvent
 
     /** The user asked to close the window. The window is not closed until [Window.close]. */

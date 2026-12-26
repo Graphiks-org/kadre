@@ -96,7 +96,10 @@ public class AppKitToolkit() : DesktopToolkit {
  * application-defined event and wakes the main CoreFoundation run loop, so it can interrupt either
  * waiting mode from a secondary thread. [close] requests termination but does not release the
  * active-loop guard; only the active `runBlocking` outer `finally` releases it. Every turn also
- * commits pending AppKit window transactions.
+ * commits pending AppKit window transactions. Frame pacing stops at this boundary: the loop waits
+ * and dispatches per the control flow and [WindowEvent.RedrawRequested] originates from
+ * [Window.requestRedraw]; no display link, vsync or presentation callback exists here, and
+ * `CAMetalLayer` presentation remains renderer-owned.
  */
 public class AppKitEventLoop internal constructor(
     private val pointerNative: AppKitPointerNative,

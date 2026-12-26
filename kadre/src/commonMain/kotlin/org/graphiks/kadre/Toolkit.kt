@@ -28,8 +28,16 @@ public sealed interface ControlFlow {
     public data object Poll : ControlFlow
 
     /**
-     * Block until [deadline], expressed as a [Duration] since [ApplicationHost.now].
-     * Used for animation and for frame pacing when the consumer owns the clock.
+     * Block until [deadline], an absolute instant in the same monotonic scale as
+     * [ApplicationHost.now], not a duration relative to it. A deadline at or before the current
+     * [ApplicationHost.now] yields a non-blocking catch-up turn rather than a wait.
+     *
+     * Frame pacing is a consumer scheduling policy: derive every target from one origin, for
+     * example `origin + frameIndex * frameBudget`, instead of `now() + budget` each frame, so late
+     * frames do not accumulate drift. kadre owns waiting and event delivery only; vsync,
+     * presentation and drawable acquisition remain renderer-owned. [Poll] remains intentionally
+     * non-blocking and busy, and identical absolute-deadline semantics are not claimed on headless
+     * or other backends.
      */
     public data class WaitUntil(public val deadline: Duration) : ControlFlow
 }
