@@ -77,6 +77,12 @@ public interface Application {
     /** The host resumed the application; recreate what [onSuspended] released. */
     public fun onResumed(host: ApplicationHost) {}
 
-    /** Last callback. The loop is about to return; do not create windows here. */
+    /**
+     * Last callback. The loop is about to return; do not create windows here.
+     *
+     * On AppKit, windows still open at exit are closed first, and their final window and surface
+     * callbacks — including [SurfaceEvent.Lost] — are delivered before this runs; no callback is
+     * dispatched once [EventLoop.runBlocking] returns.
+     */
     public fun onExit(host: ApplicationHost) {}
 }
