@@ -139,4 +139,36 @@ class DisplayTest {
         assertNull(snapshot.currentVideoMode())
         assertTrue(snapshot.videoModes().isEmpty())
     }
+
+    @Test
+    fun displayEventsAreDeviceEventsCarryingSnapshots() {
+        val mode = VideoMode(PhysicalSize(1920, 1080), 60_000)
+        val snapshot = MonitorSnapshot(
+            id = MonitorId("display-1"), name = "HDMI-1",
+            sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
+            modes = listOf(mode), currentMode = mode,
+        )
+
+        val added: DeviceEvent = DisplayEvent.Added(snapshot)
+        val removed: DeviceEvent = DisplayEvent.Removed(snapshot)
+        val changed: DeviceEvent = DisplayEvent.Changed(snapshot)
+
+        assertEquals(snapshot, (added as DisplayEvent.Added).monitor)
+        assertEquals(snapshot, (removed as DisplayEvent.Removed).monitor)
+        assertEquals(snapshot, (changed as DisplayEvent.Changed).monitor)
+    }
+
+    @Test
+    fun displayEventVariantsAreDistinctTypes() {
+        val mode = VideoMode(PhysicalSize(1920, 1080), 60_000)
+        val snapshot = MonitorSnapshot(
+            id = MonitorId("display-1"), name = null,
+            sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
+            modes = listOf(mode), currentMode = mode,
+        )
+
+        assertTrue(DisplayEvent.Added(snapshot) != DisplayEvent.Removed(snapshot))
+        assertTrue(DisplayEvent.Added(snapshot) != DisplayEvent.Changed(snapshot))
+        assertEquals(DisplayEvent.Added(snapshot), DisplayEvent.Added(snapshot))
+    }
 }

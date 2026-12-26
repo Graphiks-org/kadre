@@ -210,6 +210,42 @@ public final class org/graphiks/kadre/DeviceEvent$RawPointerMotion : org/graphik
 	public fun toString ()Ljava/lang/String;
 }
 
+public abstract interface class org/graphiks/kadre/DisplayEvent : org/graphiks/kadre/DeviceEvent {
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Added : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Added;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Added;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Added;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Changed : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Changed;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Changed;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Changed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Removed : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Removed;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Removed;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Removed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class org/graphiks/kadre/DisplayTopology {
 	public abstract fun getPrimary ()Lorg/graphiks/kadre/Monitor;
 	public abstract fun monitors ()Ljava/util/List;
