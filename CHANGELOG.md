@@ -58,9 +58,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   current mode. Keyboard input exposes physical key identities, modifiers,
   repeat and focus-loss releases; logical keys stay null and no committed text
   is emitted. Pointer input covers movement, buttons, entry/leave, multi-button
-  drag capture and line/pixel scrolling. Cursor control, pointer lock and
-  exclusive fullscreen remain unimplemented; window chrome, positioning,
-  decorations, display topology, keyboard and pointer capabilities are advertised.
+  drag capture and line/pixel scrolling. Cursor icons use exact system resources
+  and visibility uses an independent per-window transparent cursor. Cursor
+  positioning, pointer lock and exclusive fullscreen remain unimplemented;
+  window chrome, positioning, decorations, display topology, keyboard, pointer
+  and cursor icon capabilities are advertised.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.

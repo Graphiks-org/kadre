@@ -16,8 +16,8 @@ import org.graphiks.kadre.PlatformName
  * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
  * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null
  * and no committed text is emitted. Pointer input covers movement, buttons, entry/leave,
- * multi-button drag capture and line/pixel scrolling. Cursor control, pointer lock and exclusive
- * fullscreen remain unimplemented.
+ * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
+ * per window, while positioning, pointer lock and exclusive fullscreen remain unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -39,6 +39,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.DISPLAY_TOPOLOGY,
             Capability.KEYBOARD,
             Capability.POINTER,
+            Capability.CURSOR_ICON,
         )
     }
 }

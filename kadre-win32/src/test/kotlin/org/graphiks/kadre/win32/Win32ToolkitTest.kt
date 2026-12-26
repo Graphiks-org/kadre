@@ -25,6 +25,7 @@ class Win32ToolkitTest {
             Capability.DISPLAY_TOPOLOGY,
             Capability.KEYBOARD,
             Capability.POINTER,
+            Capability.CURSOR_ICON,
         )
         assertEquals(expected, Capability.entries.filter { toolkit.supports(it) }.toSet())
     }
