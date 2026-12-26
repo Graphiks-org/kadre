@@ -1,5 +1,7 @@
 package org.graphiks.kadre
 
+import kotlin.jvm.JvmInline
+
 /** A display mode, as reported by [Monitor.videoModes]. */
 public data class VideoMode(
     public val size: PhysicalSize,
@@ -12,8 +14,25 @@ public data class VideoMode(
     public val refreshRateHertz: Double get() = refreshRateMilliHertz / 1000.0
 }
 
+/**
+ * Opaque stable identity of a monitor for its continuous presence.
+ *
+ * The identifier does not depend on the name, mode or scale: it survives state refreshes and
+ * changes when the display is unplugged and plugged back in within the same session. Backends
+ * that do not track display identity leave [Monitor.id] `null`.
+ */
+@JvmInline
+public value class MonitorId(public val value: String)
+
 /** A physical display. Handles are stable for the lifetime of the [DisplayTopology] that produced them. */
 public interface Monitor {
+    /**
+     * Stable identity for the continuous presence of this display, `null` when the backend does
+     * not track one. A backend claiming [Capability.DISPLAY_HOTPLUG] guarantees a non-null value
+     * on every monitor it reports.
+     */
+    public val id: MonitorId? get() = null
+
     /** Platform-provided name when there is one; `null` otherwise. */
     public val name: String?
 

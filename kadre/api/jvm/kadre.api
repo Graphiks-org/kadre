@@ -529,6 +529,7 @@ public final class org/graphiks/kadre/Modifiers$Companion {
 public abstract interface class org/graphiks/kadre/Monitor {
 	public abstract fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
 	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
+	public fun getId-DUHcoyE ()Ljava/lang/String;
 	public abstract fun getName ()Ljava/lang/String;
 	public abstract fun getScale-bYRMArA ()D
 	public abstract fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
@@ -537,6 +538,21 @@ public abstract interface class org/graphiks/kadre/Monitor {
 
 public final class org/graphiks/kadre/Monitor$DefaultImpls {
 	public static fun getBounds (Lorg/graphiks/kadre/Monitor;)Lorg/graphiks/kadre/LogicalBounds;
+	public static fun getId-DUHcoyE (Lorg/graphiks/kadre/Monitor;)Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/MonitorId {
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lorg/graphiks/kadre/MonitorId;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
 }
 
 public final class org/graphiks/kadre/MouseButton : java/lang/Enum {

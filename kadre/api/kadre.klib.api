@@ -428,6 +428,8 @@ abstract interface org.graphiks.kadre/Monitor { // org.graphiks.kadre/Monitor|nu
         abstract fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/Monitor.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
     open val bounds // org.graphiks.kadre/Monitor.bounds|{}bounds[0]
         open fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/Monitor.bounds.<get-bounds>|<get-bounds>(){}[0]
+    open val id // org.graphiks.kadre/Monitor.id|{}id[0]
+        open fun <get-id>(): org.graphiks.kadre/MonitorId? // org.graphiks.kadre/Monitor.id.<get-id>|<get-id>(){}[0]
 
     abstract fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/Monitor.currentVideoMode|currentVideoMode(){}[0]
     abstract fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/Monitor.videoModes|videoModes(){}[0]
@@ -1533,6 +1535,17 @@ final value class org.graphiks.kadre/Modifiers { // org.graphiks.kadre/Modifiers
         final val NONE // org.graphiks.kadre/Modifiers.Companion.NONE|{}NONE[0]
             final fun <get-NONE>(): org.graphiks.kadre/Modifiers // org.graphiks.kadre/Modifiers.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
     }
+}
+
+final value class org.graphiks.kadre/MonitorId { // org.graphiks.kadre/MonitorId|null[0]
+    constructor <init>(kotlin/String) // org.graphiks.kadre/MonitorId.<init>|<init>(kotlin.String){}[0]
+
+    final val value // org.graphiks.kadre/MonitorId.value|{}value[0]
+        final fun <get-value>(): kotlin/String // org.graphiks.kadre/MonitorId.value.<get-value>|<get-value>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/MonitorId.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/MonitorId.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/MonitorId.toString|toString(){}[0]
 }
 
 final value class org.graphiks.kadre/NativeAddress { // org.graphiks.kadre/NativeAddress|null[0]
