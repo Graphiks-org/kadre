@@ -18,6 +18,8 @@ import org.graphiks.kadre.Insets
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.Monitor
+import org.graphiks.kadre.MonitorId
+import org.graphiks.kadre.MonitorSnapshot
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
@@ -220,6 +222,8 @@ internal class HeadlessHost(
     private val clock: ManualClock,
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
+    internal val displaysState: HeadlessDisplays = HeadlessDisplays()
+
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val windows: MutableList<HeadlessWindow> = mutableListOf()
@@ -240,7 +244,7 @@ internal class HeadlessHost(
 
     override fun window(id: WindowId): Window? = windows.firstOrNull { it.id == id && !it.isClosed }
 
-    override fun displays(): DisplayTopology = HeadlessDisplays
+    override fun displays(): DisplayTopology = displaysState.snapshot()
 
     override fun gamepads(): GamepadSource? = null
 
@@ -432,16 +436,77 @@ internal class HeadlessCursor : CursorControl {
     }
 }
 
-internal object HeadlessDisplays : DisplayTopology {
-    private object Synthetic : Monitor {
-        override val name: String? = "headless"
-        override val sizePx: PhysicalSize = PhysicalSize(1920, 1080)
-        override val scale: ScaleFactor = ScaleFactor.ONE
-        override fun videoModes(): List<VideoMode> = listOf(VideoMode(sizePx, 60_000))
-        override fun currentVideoMode(): VideoMode = VideoMode(sizePx, 60_000)
+/**
+ * The mutable display topology of one headless host.
+ *
+ * Each continuous presence of a monitor owns a stable [MonitorId]; a monitor that is removed and
+ * added back receives a fresh identifier. [snapshot] publishes an immutable copy: topologies
+ * handed out earlier never change under their consumer. [change] returns the existing snapshot
+ * when no portable field differs, so a backend can skip delivering an event for a no-op refresh.
+ */
+internal class HeadlessDisplays {
+    private val monitors = mutableListOf<MonitorSnapshot>()
+    private var nextIdentity = 1L
+
+    init {
+        add(
+            name = "headless",
+            sizePx = PhysicalSize(1920, 1080),
+            scale = ScaleFactor.ONE,
+            modes = listOf(VideoMode(PhysicalSize(1920, 1080), 60_000)),
+            currentMode = VideoMode(PhysicalSize(1920, 1080), 60_000),
+        )
     }
 
-    override fun monitors(): List<Monitor> = listOf(Synthetic)
+    fun snapshot(): DisplayTopology {
+        val current = monitors.toList()
+        return object : DisplayTopology {
+            override fun monitors(): List<Monitor> = current
+            override val primary: Monitor? get() = current.firstOrNull()
+        }
+    }
 
-    override val primary: Monitor? get() = Synthetic
+    fun current(id: MonitorId): MonitorSnapshot? = monitors.firstOrNull { it.id == id }
+
+    fun add(
+        name: String?,
+        sizePx: PhysicalSize,
+        scale: ScaleFactor,
+        modes: List<VideoMode>,
+        currentMode: VideoMode?,
+    ): MonitorSnapshot {
+        val snapshot = MonitorSnapshot(
+            id = MonitorId("headless-${nextIdentity++}"),
+            name = name,
+            sizePx = sizePx,
+            scale = scale,
+            modes = modes,
+            currentMode = currentMode,
+        )
+        monitors.add(snapshot)
+        return snapshot
+    }
+
+    fun change(
+        id: MonitorId,
+        name: String?,
+        sizePx: PhysicalSize,
+        scale: ScaleFactor,
+        modes: List<VideoMode>,
+        currentMode: VideoMode?,
+    ): MonitorSnapshot {
+        val index = monitors.indexOfFirst { it.id == id }
+        require(index >= 0) { "no monitor with id ${id.value}" }
+        val existing = monitors[index]
+        val next = MonitorSnapshot(id, name, sizePx, scale, modes, currentMode)
+        if (next == existing) return existing
+        monitors[index] = next
+        return next
+    }
+
+    fun remove(id: MonitorId): MonitorSnapshot {
+        val index = monitors.indexOfFirst { it.id == id }
+        require(index >= 0) { "no monitor with id ${id.value}" }
+        return monitors.removeAt(index)
+    }
 }
