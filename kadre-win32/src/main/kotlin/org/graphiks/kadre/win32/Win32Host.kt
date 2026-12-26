@@ -33,6 +33,7 @@ internal class Win32Host(
     private val originNanos: Long = System.nanoTime()
     private val pending: ArrayDeque<Win32HostCommand> = ArrayDeque()
     private val windowRegistry: MutableList<Win32Window> = mutableListOf()
+    private val displayTopology = Win32DisplayTopology()
     private var nextWindowId: Long = 1L
     private var finished: Boolean = false
 
@@ -86,7 +87,7 @@ internal class Win32Host(
     override fun window(id: WindowId): Window? =
         windowRegistry.firstOrNull { window -> window.id == id && !window.isClosed }
 
-    override fun displays(): DisplayTopology? = null
+    override fun displays(): DisplayTopology = displayTopology
 
     override fun gamepads(): GamepadSource? = null
 
