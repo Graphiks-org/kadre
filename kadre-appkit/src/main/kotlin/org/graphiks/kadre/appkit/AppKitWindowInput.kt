@@ -11,12 +11,15 @@ import org.graphiks.kffi.objc.CGEventSourceStateID
 import org.graphiks.kffi.objc.NSEvent
 import org.graphiks.kffi.objc.NSEventType
 import org.graphiks.kffi.objc.NSView
+import org.graphiks.kffi.objc.NSWindow
 
 /**
  * The Kotlin-side input queue for one window. Native callbacks copy everything they need before
  * returning; no borrowed NSEvent or view pointer escapes this class.
  */
-internal class AppKitWindowInput {
+internal class AppKitWindowInput(
+    private var onCommandQ: (() -> Unit)? = null,
+) {
     private val state = AppKitInputState()
     private val pending = ArrayDeque<WindowEvent>()
     private var closeRequested = false
@@ -30,7 +33,12 @@ internal class AppKitWindowInput {
                 val flags = event.modifierFlags()
                 val keyCode = event.keyCode()
                 enqueue(state.key(keyCode, true, event.isARepeat(), appKitModifiers(flags)))
-                if (isCommandQ(type, flags, keyCode)) requestClose()
+                if (isCommandQ(type, flags, keyCode)) {
+                    // Cmd-Q replaces the local close with the host callback when one is wired, so
+                    // exactly one CloseRequested per open window results by construction rather
+                    // than by timing. The null fallback keeps the standalone/test local close.
+                    (onCommandQ ?: ::requestClose).invoke()
+                }
             }
 
             NSEventType.NSEventTypeKeyUp -> {
@@ -116,6 +124,10 @@ internal class AppKitWindowInput {
 
     fun close() {
         closed = true
+        // Break the strong host back-reference during teardown: a consumer retaining a closed
+        // window must not retain the host through window -> input -> callback -> host. Both the
+        // normal AppKitWindow.close() path and the creation-failure catch call this close().
+        onCommandQ = null
         pending.clear()
         closeRequested = false
         state.clear()
@@ -133,7 +145,15 @@ internal class AppKitWindowInput {
     }
 
     private fun updatePosition(event: NSEvent, view: NSView, scale: Double): PhysicalPosition {
-        val point = view.convertPoint_fromView(event.locationInWindow(), MemorySegment.NULL)
+        val location = event.locationInWindow()
+        // Only window-less SCROLL events are rerouted by AppKitEventPump, so only they report
+        // screen-space locations; convert those through the window before the view. Every other
+        // event — targeted or window-less — keeps the window-coordinate path.
+        val point = if (event.type() == NSEventType.NSEventTypeScrollWheel && event.windowNumber() == 0L) {
+            view.convertPoint_fromView(NSWindow(view.window()).convertPointFromScreen(location), MemorySegment.NULL)
+        } else {
+            view.convertPoint_fromView(location, MemorySegment.NULL)
+        }
         val bounds = view.bounds()
         return appKitPhysicalPosition(
             x = point.x,

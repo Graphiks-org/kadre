@@ -295,5 +295,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its coalescing assertions. Test harness only; production behavior is
   unchanged.
 
+- `kadre-appkit` routes a window-less scroll event to the owned window under its
+  event-time screen point, falling back to the key window when no owned window
+  is hit, instead of dropping the event or delivering it to the wrong window.
+  Scroll positions are converted from screen to view coordinates through the
+  target window, so `WindowEvent.Scroll.position` is correct for a hovered
+  window that is not key.
+- `kadre-appkit` input views answer `acceptsFirstMouse:` with `true`, so the
+  click that activates a background window is also delivered to that window as
+  `WindowEvent.PointerButton` instead of only moving focus. The AppKit native
+  scenario suite gains a `multi-window` scenario covering per-window key, mouse
+  and scroll routing, focus crossing, cursor icons, redraw coalescing and close
+  isolation across two live windows.
+- `kadre-appkit` disables AppKit window tabbing on every created window
+  (`NSWindowTabbingModeDisallowed`, applied in `AppKitWindow.create` before the
+  window is ordered front or shown), so game and debug windows stay independent
+  even when the user's global `AppleWindowTabbingMode=always` preference would
+  merge a newly shown window into an existing tab group with shared geometry and
+  a single key window. The native `tabbing-policy` scenario pins the mode
+  readback on two live windows, and the `multi-window` scenario asserts it too.
+- The AppKit native `multi-window` scenario re-fronts its windows and retries
+  activation before hit-testing because another application's window can cover
+  the sample points until this app is active. Test harness only; production
+  behavior is unchanged.
+- `kadre-appkit` routes keyboard Cmd-Q through one internal host callback
+  (`AppKitHost.requestCloseFromApplication`, the same fan-out the terminate
+  delegate already used) instead of requesting close only on the key window,
+  so every open window receives exactly one `CloseRequested` by construction.
+  `performClose`/`windowShouldClose:` stays per-window, the key window still
+  enqueues `Key(Q)` first, and a standalone input queue keeps its local close.
+  The native `multi-window` scenario pins the terminate fan-out control, the
+  Cmd-Q fan-out and the per-window `performClose` control across two live
+  windows.
+- The AppKit native `multi-window` scenario gains pointer-lock coexistence
+  characterization (explicit permission-denied preflight, second-owner
+  `Invalid`, focus-loss release within a deadline) and the suite gains a
+  separate `multi-window-fullscreen` scenario covering borderless fullscreen
+  enter/exit on one window while a second window's layer identity and Created
+  count stay stable. Test harness only; pointer-lock and fullscreen production
+  behavior is unchanged.
+
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0
