@@ -191,6 +191,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` wakes blocked event loops for accepted programmatic `createWindow`,
+  `requestRedraw` and `requestClose` calls. Off-thread redraw/close requests on open windows
+  now throw `IllegalStateException` before queue mutation instead of being accepted.
 - **Breaking ABI:** `WindowEvent.Key.logical` now accepts the intended
   `org.graphiks.kadre.Key` values (`Key.Character`, `Key.Named`, and others)
   instead of recursively referencing `WindowEvent.Key`. The constructor,
