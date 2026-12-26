@@ -555,6 +555,19 @@ public final class org/graphiks/kadre/MonitorId {
 	public final synthetic fun unbox-impl ()Ljava/lang/String;
 }
 
+public final class org/graphiks/kadre/MonitorSnapshot : org/graphiks/kadre/Monitor {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
+	public fun equals (Ljava/lang/Object;)Z
+	public synthetic fun getId-DUHcoyE ()Ljava/lang/String;
+	public fun getId-zIhw2DI ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public fun getScale-bYRMArA ()D
+	public fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun videoModes ()Ljava/util/List;
+}
+
 public final class org/graphiks/kadre/MouseButton : java/lang/Enum {
 	public static final field BACK Lorg/graphiks/kadre/MouseButton;
 	public static final field FORWARD Lorg/graphiks/kadre/MouseButton;

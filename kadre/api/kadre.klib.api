@@ -1372,6 +1372,24 @@ final class org.graphiks.kadre/LogicalSize { // org.graphiks.kadre/LogicalSize|n
     final fun toString(): kotlin/String // org.graphiks.kadre/LogicalSize.toString|toString(){}[0]
 }
 
+final class org.graphiks.kadre/MonitorSnapshot : org.graphiks.kadre/Monitor { // org.graphiks.kadre/MonitorSnapshot|null[0]
+    constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?){}[0]
+
+    final val id // org.graphiks.kadre/MonitorSnapshot.id|{}id[0]
+        final fun <get-id>(): org.graphiks.kadre/MonitorId // org.graphiks.kadre/MonitorSnapshot.id.<get-id>|<get-id>(){}[0]
+    final val name // org.graphiks.kadre/MonitorSnapshot.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // org.graphiks.kadre/MonitorSnapshot.name.<get-name>|<get-name>(){}[0]
+    final val scale // org.graphiks.kadre/MonitorSnapshot.scale|{}scale[0]
+        final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/MonitorSnapshot.scale.<get-scale>|<get-scale>(){}[0]
+    final val sizePx // org.graphiks.kadre/MonitorSnapshot.sizePx|{}sizePx[0]
+        final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/MonitorSnapshot.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+    final fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/MonitorSnapshot.currentVideoMode|currentVideoMode(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/MonitorSnapshot.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/MonitorSnapshot.hashCode|hashCode(){}[0]
+    final fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/MonitorSnapshot.videoModes|videoModes(){}[0]
+}
+
 final class org.graphiks.kadre/PhysicalPosition { // org.graphiks.kadre/PhysicalPosition|null[0]
     constructor <init>(kotlin/Int, kotlin/Int) // org.graphiks.kadre/PhysicalPosition.<init>|<init>(kotlin.Int;kotlin.Int){}[0]
 
