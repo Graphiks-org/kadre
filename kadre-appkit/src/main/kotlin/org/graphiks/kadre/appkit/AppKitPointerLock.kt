@@ -48,10 +48,9 @@ internal interface AppKitPointerNative {
  * AppKit pointer-lock owner for one event-loop host.
  *
  * CoreGraphics disassociates the mouse and cursor for the whole process, not for one NSWindow.
- * Consequently only one window can own the lock. Each AppKitHost owns one manager and hosts must not
- * overlap; AppKit's process-main-thread confinement is the guard used by this backend. Native
- * callbacks only copy deltas into a queue; application callbacks are made by the event loop on its
- * normal turn.
+ * Consequently only one window can own the lock. Each AppKitHost owns one manager, and the
+ * process-wide active-loop guard prevents hosts from overlapping. Native callbacks only copy deltas
+ * into a queue; application callbacks are made by the event loop on its normal turn.
  */
 internal class AppKitPointerLockManager(
     private val native: AppKitPointerNative = CoreGraphicsPointerNative,

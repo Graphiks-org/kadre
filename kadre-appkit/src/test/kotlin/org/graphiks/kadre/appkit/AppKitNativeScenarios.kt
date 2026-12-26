@@ -16,6 +16,7 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
@@ -112,6 +113,9 @@ fun main(args: Array<String>) {
     try {
         when (scenario) {
             "activation" -> runActivation(log)
+            "active-loop-refusal" -> runActiveLoopRefusal(log)
+            "active-loop-nested" -> runActiveLoopNested(log)
+            "active-loop-sequential" -> runActiveLoopSequential(log)
             "wake" -> runWake(log)
             "programmatic-create-wait" -> runProgrammaticCreateWait(log)
             "programmatic-create-waituntil" -> runProgrammaticCreateWaitUntil(log)
@@ -145,6 +149,9 @@ fun main(args: Array<String>) {
 
 private val SCENARIO_TIMEOUTS = mapOf(
     "activation" to 10L,
+    "active-loop-refusal" to 10L,
+    "active-loop-nested" to 10L,
+    "active-loop-sequential" to 15L,
     "wake" to 10L,
     "programmatic-create-wait" to 6L,
     "programmatic-create-waituntil" to 8L,
@@ -241,6 +248,225 @@ private fun runActivation(log: ScenarioLog) {
         loop.close()
     }
 }
+
+private const val ACTIVE_LOOP_GUARD_MESSAGE = "an AppKit event loop is already active in this process"
+private const val ACTIVE_LOOP_SEQUENTIAL_FAILURE = "expected active-loop sequential failure"
+
+private fun runActiveLoopRefusal(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val application = activeLoopImmediateExitApplication()
+    var manualAcquisitionHeld = false
+    try {
+        val initiallyLaunched = readAppKitApplicationLaunched()
+        log.verify(
+            "active-loop-refusal starts with AppKitApplication.launched=false",
+            !initiallyLaunched,
+            "launched=$initiallyLaunched",
+        )
+        if (initiallyLaunched) return
+
+        AppKitActiveLoopGuard.acquire()
+        manualAcquisitionHeld = true
+        val refusal = runCatching { loop.runBlocking(application) }.exceptionOrNull()
+        log.verify(
+            "active-loop-refusal runBlocking throws the exact guard refusal",
+            refusal is IllegalStateException && refusal.message == ACTIVE_LOOP_GUARD_MESSAGE,
+            activeLoopOutcome(refusal),
+        )
+        log.verify(
+            "active-loop-refusal delivers zero application callbacks",
+            application.callbacks.isEmpty(),
+            application.callbackDetail(),
+        )
+        val launchedAfterRefusal = readAppKitApplicationLaunched()
+        log.verify(
+            "active-loop-refusal leaves AppKitApplication.launched=false",
+            !launchedAfterRefusal,
+            "launched=$launchedAfterRefusal",
+        )
+        val secondAcquire = runCatching { AppKitActiveLoopGuard.acquire() }.exceptionOrNull()
+        log.verify(
+            "active-loop-refusal does not release the manual owner",
+            secondAcquire is IllegalStateException && secondAcquire.message == ACTIVE_LOOP_GUARD_MESSAGE,
+            activeLoopOutcome(secondAcquire),
+        )
+    } finally {
+        if (manualAcquisitionHeld) AppKitActiveLoopGuard.release()
+        loop.close()
+    }
+}
+
+private fun runActiveLoopNested(log: ScenarioLog) {
+    val outerLoop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val innerLoop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val innerApplication = activeLoopImmediateExitApplication()
+    val outerApplication = ActiveLoopRecordingApplication(
+        startAction = { outerHost ->
+            try {
+                val refusal = runCatching { innerLoop.runBlocking(innerApplication) }.exceptionOrNull()
+                log.verify(
+                    "active-loop-nested inner runBlocking throws the exact guard refusal",
+                    refusal is IllegalStateException && refusal.message == ACTIVE_LOOP_GUARD_MESSAGE,
+                    activeLoopOutcome(refusal),
+                )
+                log.verify(
+                    "active-loop-nested delivers zero inner application callbacks",
+                    innerApplication.callbacks.isEmpty(),
+                    innerApplication.callbackDetail(),
+                )
+            } finally {
+                innerLoop.close()
+                outerHost.exit()
+            }
+        },
+        aboutToWaitAction = { host -> host.exit() },
+    )
+
+    try {
+        val outerFailure = runCatching { outerLoop.runBlocking(outerApplication) }.exceptionOrNull()
+        log.verify(
+            "active-loop-nested outer runBlocking returns after bounded cleanup",
+            outerFailure == null,
+            activeLoopOutcome(outerFailure),
+        )
+        log.verify(
+            "active-loop-nested outer cleanup records one start/exit pair",
+            outerApplication.callbacks == listOf("onStart", "onExit"),
+            outerApplication.callbackDetail(),
+        )
+    } finally {
+        innerLoop.close()
+        outerLoop.close()
+    }
+}
+
+private fun runActiveLoopSequential(log: ScenarioLog) {
+    val sameLoop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val firstApplication = activeLoopImmediateExitApplication()
+    val secondApplication = activeLoopImmediateExitApplication()
+    try {
+        val firstFailure = runCatching { sameLoop.runBlocking(firstApplication) }.exceptionOrNull()
+        val secondFailure = runCatching { sameLoop.runBlocking(secondApplication) }.exceptionOrNull()
+        log.verify(
+            "active-loop-sequential same loop first normal run returns",
+            firstFailure == null,
+            activeLoopOutcome(firstFailure),
+        )
+        log.verify(
+            "active-loop-sequential same loop second normal run returns",
+            secondFailure == null,
+            activeLoopOutcome(secondFailure),
+        )
+        log.verify(
+            "active-loop-sequential same loop records one start/exit pair per run",
+            firstApplication.callbacks == listOf("onStart", "onExit") &&
+                secondApplication.callbacks == listOf("onStart", "onExit"),
+            "first=${firstApplication.callbackDetail()} second=${secondApplication.callbackDetail()}",
+        )
+    } finally {
+        sameLoop.close()
+    }
+
+    val throwingLoop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val throwingApplication = ActiveLoopRecordingApplication(
+        startAction = { throw ActiveLoopSequentialException(ACTIVE_LOOP_SEQUENTIAL_FAILURE) },
+        aboutToWaitAction = { host -> host.exit() },
+    )
+    try {
+        val applicationFailure = runCatching {
+            throwingLoop.runBlocking(throwingApplication)
+        }.exceptionOrNull()
+        log.verify(
+            "active-loop-sequential propagates the application exception",
+            applicationFailure is ActiveLoopSequentialException &&
+                applicationFailure.message == ACTIVE_LOOP_SEQUENTIAL_FAILURE,
+            activeLoopOutcome(applicationFailure),
+        )
+        log.verify(
+            "active-loop-sequential exceptional run records one start/exit pair",
+            throwingApplication.callbacks == listOf("onStart", "onExit"),
+            throwingApplication.callbackDetail(),
+        )
+    } finally {
+        throwingLoop.close()
+    }
+
+    val freshLoop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val freshApplication = activeLoopImmediateExitApplication()
+    try {
+        val freshFailure = runCatching { freshLoop.runBlocking(freshApplication) }.exceptionOrNull()
+        log.verify(
+            "active-loop-sequential fresh loop after application exception returns",
+            freshFailure == null,
+            activeLoopOutcome(freshFailure),
+        )
+        log.verify(
+            "active-loop-sequential fresh loop records one start/exit pair",
+            freshApplication.callbacks == listOf("onStart", "onExit"),
+            freshApplication.callbackDetail(),
+        )
+    } finally {
+        freshLoop.close()
+    }
+}
+
+private fun activeLoopImmediateExitApplication(): ActiveLoopRecordingApplication =
+    ActiveLoopRecordingApplication(
+        startAction = { host -> host.exit() },
+        aboutToWaitAction = { host -> host.exit() },
+    )
+
+private class ActiveLoopRecordingApplication(
+    private val startAction: (ApplicationHost) -> Unit,
+    private val aboutToWaitAction: (ApplicationHost) -> Unit,
+) : Application {
+    val callbacks = mutableListOf<String>()
+
+    override fun onStart(host: ApplicationHost) {
+        callbacks += "onStart"
+        startAction(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        callbacks += "onWindowEvent"
+    }
+
+    override fun onDeviceEvent(event: DeviceEvent) {
+        callbacks += "onDeviceEvent"
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        callbacks += "onAboutToWait"
+        aboutToWaitAction(host)
+    }
+
+    override fun onSuspended(host: ApplicationHost) {
+        callbacks += "onSuspended"
+    }
+
+    override fun onResumed(host: ApplicationHost) {
+        callbacks += "onResumed"
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        callbacks += "onExit"
+    }
+}
+
+private fun ActiveLoopRecordingApplication.callbackDetail(): String =
+    "count=${callbacks.size} callbacks=$callbacks"
+
+private fun activeLoopOutcome(failure: Throwable?): String =
+    failure?.let { "${it::class.qualifiedName}: ${it.message}" } ?: "returned normally"
+
+/** Accessibility changes only; this helper never writes AppKitApplication.launched. */
+private fun readAppKitApplicationLaunched(): Boolean {
+    val field = AppKitApplication::class.java.getDeclaredField("launched")
+    field.isAccessible = true
+    return field.getBoolean(AppKitApplication)
+}
+
+private class ActiveLoopSequentialException(message: String) : RuntimeException(message)
 
 private fun runDisplayModes(log: ScenarioLog) {
     val loop = AppKitToolkit().createEventLoop(EventLoopConfig())

@@ -180,6 +180,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` refuses nested or concurrent event loops before AppKit launch
+  and releases the process-wide guard in `finally`, allowing sequential loops
+  after normal or exceptional returns.
 - `kadre-appkit` wakes blocked event loops for accepted programmatic `createWindow`,
   `requestRedraw` and `requestClose` calls. Off-thread redraw/close requests on open windows
   now throw `IllegalStateException` before queue mutation instead of being accepted.
