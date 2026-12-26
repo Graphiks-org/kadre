@@ -8,6 +8,7 @@ import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.CursorIcon
 import org.graphiks.kadre.DesktopToolkit
 import org.graphiks.kadre.DeviceEvent
+import org.graphiks.kadre.DisplayEvent
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
@@ -70,6 +71,7 @@ public class HeadlessToolkit(
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.DISPLAY_HOTPLUG,
             Capability.POINTER_LOCK,
             Capability.CURSOR_ICON,
             Capability.CURSOR_POSITION,
@@ -187,6 +189,52 @@ public class HeadlessEventLoop internal constructor(
         val target = requireWindow(window)
         target.surfaceHost.deliverLoss()
         enqueue(window, WindowEvent.Surface(SurfaceEvent.Lost))
+    }
+
+    /**
+     * Add a monitor to the topology and queue [DisplayEvent.Added].
+     *
+     * The identifier is stable for this continuous presence; removing and re-adding the same
+     * physical display yields a new identifier. Returns the assigned [MonitorId].
+     */
+    public fun addMonitor(
+        name: String?,
+        sizePx: PhysicalSize,
+        scale: ScaleFactor = ScaleFactor.ONE,
+        modes: List<VideoMode> = listOf(VideoMode(sizePx, 60_000)),
+        currentMode: VideoMode? = modes.firstOrNull(),
+    ): MonitorId {
+        val snapshot = host.displaysState.add(name, sizePx, scale, modes, currentMode)
+        enqueue(DisplayEvent.Added(snapshot))
+        return snapshot.id
+    }
+
+    /**
+     * Replace a monitor's state, keeping its identifier.
+     *
+     * When no portable field differs from the current snapshot, the topology is left untouched
+     * and no [DisplayEvent.Changed] is queued: a refresh that changes nothing is not a change.
+     */
+    public fun changeMonitor(
+        id: MonitorId,
+        name: String?,
+        sizePx: PhysicalSize,
+        scale: ScaleFactor = ScaleFactor.ONE,
+        modes: List<VideoMode> = listOf(VideoMode(sizePx, 60_000)),
+        currentMode: VideoMode? = modes.firstOrNull(),
+    ) {
+        val previous = host.displaysState.current(id)
+            ?: throw IllegalArgumentException("no monitor with id ${id.value}")
+        val snapshot = host.displaysState.change(id, name, sizePx, scale, modes, currentMode)
+        if (snapshot != previous) {
+            enqueue(DisplayEvent.Changed(snapshot))
+        }
+    }
+
+    /** Remove a monitor and queue [DisplayEvent.Removed] carrying its last known snapshot. */
+    public fun removeMonitor(id: MonitorId) {
+        val snapshot = host.displaysState.remove(id)
+        enqueue(DisplayEvent.Removed(snapshot))
     }
 
     override fun wakeUp() {

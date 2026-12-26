@@ -1,5 +1,11 @@
 package org.graphiks.kadre.headless
 
+import org.graphiks.kadre.Application
+import org.graphiks.kadre.ApplicationHost
+import org.graphiks.kadre.Capability
+import org.graphiks.kadre.DeviceEvent
+import org.graphiks.kadre.DisplayEvent
+import org.graphiks.kadre.Monitor
 import org.graphiks.kadre.MonitorId
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
@@ -105,5 +111,150 @@ class HeadlessDisplaysTest {
 
         displays.remove(defaultId)
         assertEquals(added.id, displays.snapshot().primary?.id)
+    }
+
+    @Test
+    fun addMonitorDeliversAddedEventThroughOnDeviceEvent() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        val events = mutableListOf<DeviceEvent>()
+        val app = object : Application {
+            override fun onDeviceEvent(event: DeviceEvent) { events.add(event) }
+        }
+        loop.step(app)
+
+        val id = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+
+        assertEquals(1, events.size)
+        val added = events.first() as DisplayEvent.Added
+        assertEquals(id, added.monitor.id)
+        assertEquals("HDMI-1", added.monitor.name)
+    }
+
+    @Test
+    fun changeMonitorDeliversChangedWithSameId() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        val events = mutableListOf<DeviceEvent>()
+        val app = object : Application {
+            override fun onDeviceEvent(event: DeviceEvent) { events.add(event) }
+        }
+        loop.step(app)
+
+        val id = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+        loop.changeMonitor(id, "HDMI-1", PhysicalSize(1280, 720), ScaleFactor(2.0))
+        loop.step(app)
+
+        assertEquals(2, events.size)
+        val changed = events[1] as DisplayEvent.Changed
+        assertEquals(id, changed.monitor.id)
+        assertEquals(PhysicalSize(1280, 720), changed.monitor.sizePx)
+        assertEquals(ScaleFactor(2.0), changed.monitor.scale)
+    }
+
+    @Test
+    fun anIdenticalChangeMonitorDeliversNoEvent() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        val events = mutableListOf<DeviceEvent>()
+        val app = object : Application {
+            override fun onDeviceEvent(event: DeviceEvent) { events.add(event) }
+        }
+        loop.step(app)
+
+        val id = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+        assertEquals(1, events.size)
+
+        // Same name, size, scale, modes and current mode as the add: no portable field differs.
+        loop.changeMonitor(id, "HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+
+        assertEquals(1, events.size, "an identical change must not deliver DisplayEvent.Changed")
+    }
+
+    @Test
+    fun removeMonitorDeliversRemovedWithLastSnapshot() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        val events = mutableListOf<DeviceEvent>()
+        val app = object : Application {
+            override fun onDeviceEvent(event: DeviceEvent) { events.add(event) }
+        }
+        loop.step(app)
+
+        val id = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+        loop.changeMonitor(id, "HDMI-1", PhysicalSize(1280, 720), ScaleFactor(1.5))
+        loop.step(app)
+        loop.removeMonitor(id)
+        loop.step(app)
+
+        assertEquals(3, events.size)
+        val removed = events[2] as DisplayEvent.Removed
+        assertEquals(id, removed.monitor.id)
+        assertEquals(PhysicalSize(1280, 720), removed.monitor.sizePx)
+        assertEquals(ScaleFactor(1.5), removed.monitor.scale)
+    }
+
+    @Test
+    fun topologyIsFreshWhenEventIsDelivered() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        lateinit var hostRef: ApplicationHost
+        val topologiesAtDelivery = mutableListOf<List<MonitorId?>>()
+        val app = object : Application {
+            override fun onStart(host: ApplicationHost) { hostRef = host }
+            override fun onDeviceEvent(event: DeviceEvent) {
+                val topology = requireNotNull(hostRef.displays())
+                topologiesAtDelivery.add(topology.monitors().map { it.id })
+            }
+        }
+        loop.step(app)
+
+        val id = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+        loop.removeMonitor(id)
+        loop.step(app)
+
+        assertEquals(2, topologiesAtDelivery.size)
+        assertTrue(topologiesAtDelivery[0].contains(id))
+        assertTrue(!topologiesAtDelivery[1].contains(id))
+    }
+
+    @Test
+    fun headlessClaimsDisplayHotplug() {
+        assertTrue(HeadlessToolkit().supports(Capability.DISPLAY_HOTPLUG))
+    }
+
+    @Test
+    fun replugAfterRemoveDeliversAddedWithNewId() {
+        val clock = ManualClock()
+        val toolkit = HeadlessToolkit(clock)
+        val loop = toolkit.createEventLoop() as HeadlessEventLoop
+        val events = mutableListOf<DeviceEvent>()
+        val app = object : Application {
+            override fun onDeviceEvent(event: DeviceEvent) { events.add(event) }
+        }
+        loop.step(app)
+
+        val firstId = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+        loop.removeMonitor(firstId)
+        loop.step(app)
+        val secondId = loop.addMonitor("HDMI-1", PhysicalSize(1920, 1080))
+        loop.step(app)
+
+        assertTrue(firstId != secondId)
+        assertEquals(3, events.size)
+        val readded = events[2] as DisplayEvent.Added
+        assertEquals(secondId, readded.monitor.id)
     }
 }

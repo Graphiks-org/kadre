@@ -1444,6 +1444,10 @@ public final class org/graphiks/kadre/WindowLevel : java/lang/Enum {
 }
 
 public final class org/graphiks/kadre/headless/HeadlessEventLoop : org/graphiks/kadre/EventLoop {
+	public final fun addMonitor-UQ_zSQI (Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;)Ljava/lang/String;
+	public static synthetic fun addMonitor-UQ_zSQI$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun changeMonitor-z3tJC3c (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;)V
+	public static synthetic fun changeMonitor-z3tJC3c$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;ILjava/lang/Object;)V
 	public fun close ()V
 	public final fun createSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
 	public static synthetic fun createSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
@@ -1451,6 +1455,7 @@ public final class org/graphiks/kadre/headless/HeadlessEventLoop : org/graphiks/
 	public final fun enqueue (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/WindowEvent;)V
 	public final fun getWakeUps ()I
 	public final fun loseSurface (Lorg/graphiks/kadre/Window;)V
+	public final fun removeMonitor-nZxxr-c (Ljava/lang/String;)V
 	public final fun resizeSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
 	public static synthetic fun resizeSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
 	public fun runBlocking (Lorg/graphiks/kadre/Application;)V
