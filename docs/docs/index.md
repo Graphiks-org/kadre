@@ -37,8 +37,14 @@ Use these commands from the repository root:
 loss on disconnect. `WindowAttributes.appId` controls the Wayland `app_id`; its
 empty default leaves the identity unset.
 
-The first version keeps surface scale at 1, does not track display hotplug, and
-does not enforce `visible`, `decorations` or `level`. Logical key identity and
+The first version keeps surface scale at 1, does not track display hotplug on
+Wayland, and does not enforce `visible`, `decorations` or `level`. The portable
+contract defines `DisplayEvent` topology change notifications with stable
+`MonitorId` identity and immutable `MonitorSnapshot` readings, delivered through
+`Application.onDeviceEvent`. The headless backend delivers these events and
+claims `Capability.DISPLAY_HOTPLUG`; the Wayland backend does not claim that
+capability and reports null monitor identities.
+ Logical key identity and
 text need xkbcommon bindings that are not exposed yet. See the CHANGELOG for the
 complete limits and the README for the visible Docker/VNC preview and native
 liveness scenarios.
