@@ -50,6 +50,11 @@ class AppKitNativeScenariosTest {
         runScenario("display-modes", DISPLAY_MODES_TIMEOUT_SECONDS, "display modes")
     }
 
+    @Test
+    fun visibilityPolicyScenario() {
+        runScenario("visibility-policy", VISIBILITY_POLICY_TIMEOUT_SECONDS)
+    }
+
     private fun runScenario(scenario: String, timeoutSeconds: Long, expectedLabel: String? = null) {
         assumeTrue(
             System.getProperty("os.name")?.startsWith("Mac OS") == true,
@@ -134,6 +139,7 @@ class AppKitNativeScenariosTest {
         const val FULLSCREEN_RAPID_TIMEOUT_SECONDS: Long = 30L
         const val THREAD_TITLE_TIMEOUT_SECONDS: Long = 20L
         const val DISPLAY_MODES_TIMEOUT_SECONDS: Long = 15L
+        const val VISIBILITY_POLICY_TIMEOUT_SECONDS: Long = 15L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }
 }

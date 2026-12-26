@@ -88,6 +88,7 @@ fun main(args: Array<String>) {
             "fullscreen-rapid" -> runFullscreenRapid(log)
             "thread-title" -> runThreadTitle(log)
             "display-modes" -> runDisplayModes(log)
+            "visibility-policy" -> runVisibilityPolicy(log)
         }
     } catch (error: Throwable) {
         log.verify(
@@ -112,6 +113,7 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "fullscreen-rapid" to 25L,
     "thread-title" to 15L,
     "display-modes" to 10L,
+    "visibility-policy" to 15L,
 )
 
 private class ScenarioLog {
@@ -1541,6 +1543,125 @@ private class RapidFullscreenApplication(
             host.exit()
         }
     }
+}
+
+private fun runVisibilityPolicy(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(
+            object : Application {
+                override fun onStart(host: ApplicationHost) {
+                    try {
+                        verifyVisibilityPolicy(host, log)
+                    } finally {
+                        host.exit()
+                    }
+                }
+            },
+        )
+    } finally {
+        loop.close()
+    }
+}
+
+private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
+    val optOutTitle = "kadre visibility policy opt-out"
+    val defaultResult = host.createWindow(
+        WindowAttributes(
+            title = "kadre visibility policy default",
+            size = LogicalSize(640.0, 480.0),
+            visible = true,
+        ),
+    )
+    val defaultWindow = defaultResult.getOrNull()
+    log.verify(
+        "default policy window creation succeeds",
+        defaultWindow != null,
+        defaultResult.toString(),
+    )
+    if (defaultWindow == null) return
+    val defaultNative = onlyNativeWindow()
+    log.verify("default policy scenario has one native window", defaultNative != null)
+    if (defaultNative == null) return
+    log.verify(
+        "default policy window is visible at creation",
+        defaultNative.isVisible(),
+        "isVisible=${defaultNative.isVisible()}",
+    )
+    log.verify(
+        "default policy window is key at creation",
+        defaultNative.isKeyWindow(),
+        "isKeyWindow=${defaultNative.isKeyWindow()}",
+    )
+    val defaultChrome = requireNotNull(defaultWindow.chrome)
+    defaultChrome.visible = false
+    defaultChrome.visible = true
+    log.verify(
+        "default policy window is visible after a hide/show",
+        defaultNative.isVisible(),
+        "isVisible=${defaultNative.isVisible()}",
+    )
+    log.verify(
+        "default policy window is key after a hide/show",
+        defaultNative.isKeyWindow(),
+        "isKeyWindow=${defaultNative.isKeyWindow()}",
+    )
+    defaultWindow.close()
+
+    val optOutResult = host.createWindow(
+        WindowAttributes(
+            title = optOutTitle,
+            size = LogicalSize(640.0, 480.0),
+            visible = true,
+            activateOnShow = false,
+        ),
+    )
+    val optOutWindow = optOutResult.getOrNull()
+    log.verify(
+        "opt-out policy window creation succeeds",
+        optOutWindow != null,
+        optOutResult.toString(),
+    )
+    if (optOutWindow == null) return
+    // The closed default window can still appear in NSApplication.windows() within the same turn of
+    // the loop, so the opt-out window is identified by its title rather than by window count.
+    val optOutNative = nativeWindowTitled(optOutTitle)
+    log.verify("opt-out policy scenario finds its native window", optOutNative != null)
+    if (optOutNative == null) return
+    log.verify(
+        "opt-out policy window is visible at creation",
+        optOutNative.isVisible(),
+        "isVisible=${optOutNative.isVisible()}",
+    )
+    log.verify(
+        "opt-out policy window is not key at creation",
+        !optOutNative.isKeyWindow(),
+        "isKeyWindow=${optOutNative.isKeyWindow()}",
+    )
+    val optOutChrome = requireNotNull(optOutWindow.chrome)
+    optOutChrome.visible = false
+    optOutChrome.visible = true
+    log.verify(
+        "opt-out policy window is visible after a hide/show",
+        optOutNative.isVisible(),
+        "isVisible=${optOutNative.isVisible()}",
+    )
+    log.verify(
+        "opt-out policy window is not key after a hide/show",
+        !optOutNative.isKeyWindow(),
+        "isKeyWindow=${optOutNative.isKeyWindow()}",
+    )
+    optOutWindow.close()
+}
+
+/** Finds a live window by title: a closed window can linger in `NSApplication.windows()` for a turn. */
+private fun nativeWindowTitled(title: String): NSWindow? {
+    val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
+    for (index in 0L until windows.count()) {
+        val window = NSWindow(windows.objectAtIndex(index))
+        if (autoreleasePool { window.titleAsString() } == title) return window
+    }
+    return null
 }
 
 private fun NSWindow.fullScreenMask(): Boolean =
