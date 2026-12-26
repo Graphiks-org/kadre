@@ -59,10 +59,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repeat and focus-loss releases; logical keys stay null and no committed text
   is emitted. Pointer input covers movement, buttons, entry/leave, multi-button
   drag capture and line/pixel scrolling. Cursor icons use exact system resources
-  and visibility uses an independent per-window transparent cursor. Cursor
-  positioning, pointer lock and exclusive fullscreen remain unimplemented;
-  window chrome, positioning, decorations, display topology, keyboard, pointer
-  and cursor icon capabilities are advertised.
+  and visibility uses an independent per-window transparent cursor. Pointer lock
+  combines foreground Raw Input with owner-scoped cursor confinement, emits
+  coalesced raw motion, updates confinement on geometry changes, and releases
+  on unlock, focus loss, hide and close; foreign cursor clips and raw-input
+  registrations are refused. Cursor
+  positioning and exclusive fullscreen remain unimplemented; window chrome,
+  positioning, decorations, display topology, keyboard, pointer, cursor icon and
+  pointer lock capabilities are advertised.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.

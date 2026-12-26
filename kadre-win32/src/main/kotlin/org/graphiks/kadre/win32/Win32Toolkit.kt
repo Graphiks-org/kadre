@@ -17,7 +17,9 @@ import org.graphiks.kadre.PlatformName
  * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null
  * and no committed text is emitted. Pointer input covers movement, buttons, entry/leave,
  * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
- * per window, while positioning, pointer lock and exclusive fullscreen remain unimplemented.
+ * per window. Pointer lock combines foreground raw input with owner-scoped cursor confinement,
+ * coalesced raw motion and focus/close restoration. Cursor positioning and exclusive fullscreen
+ * remain unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -40,6 +42,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,
+            Capability.POINTER_LOCK,
         )
     }
 }

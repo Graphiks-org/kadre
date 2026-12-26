@@ -29,6 +29,9 @@ val win32DisplaysScenario = providers.gradleProperty("win32DisplaysScenario").or
 val win32KeyboardScenario = providers.gradleProperty("win32KeyboardScenario").orElse("posted-input").get()
 val win32PointerScenario = providers.gradleProperty("win32PointerScenario").orElse("posted-pointer").get()
 val win32CursorScenario = providers.gradleProperty("win32CursorScenario").orElse("cursor-state").get()
+val win32PointerLockScenario = providers.gradleProperty("win32PointerLockScenario")
+    .orElse("pointer-lock-state")
+    .get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -146,5 +149,23 @@ tasks.register<JavaExec>("win32Cursor") {
     onlyIf("Win32 cursor scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32PointerLock") {
+    group = "verification"
+    description = "Drives the explicitly authorized interactive Win32 pointer-lock scenario."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32PointerLockDriverKt")
+    args(win32PointerLockScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Interactive pointer lock requires Windows and both explicit integration gates") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1" &&
+            System.getenv("KADRE_WIN32_POINTER_LOCK_INTERACTIVE") == "1"
     }
 }

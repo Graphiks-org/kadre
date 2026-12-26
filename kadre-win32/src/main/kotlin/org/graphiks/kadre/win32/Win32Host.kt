@@ -34,6 +34,7 @@ internal class Win32Host(
     private val pending: ArrayDeque<Win32HostCommand> = ArrayDeque()
     private val windowRegistry: MutableList<Win32Window> = mutableListOf()
     private val displayTopology = Win32DisplayTopology()
+    private val pointerLocks = Win32PointerLockManager()
     private var nextWindowId: Long = 1L
     private var finished: Boolean = false
 
@@ -58,6 +59,7 @@ internal class Win32Host(
             attributes = attributes,
             deliver = ::enqueueWindow,
             wakeUp = onWakeUp,
+            pointerLocks = pointerLocks,
         )
         when (created) {
             is RequestResult.Failure -> return created
@@ -120,6 +122,9 @@ internal class Win32Host(
 
     /** Drain commands on the loop thread, never from the native callback that produced them. */
     internal fun dispatchPending(application: Application, includeExiting: Boolean = false) {
+        if (includeExiting || !exitRequested) {
+            pointerLocks.drain().forEach { pending.addLast(Win32HostCommand.Device(it)) }
+        }
         while (pending.isNotEmpty() && (includeExiting || !exitRequested)) {
             when (val command = pending.removeFirst()) {
                 Win32HostCommand.Wake -> Unit
@@ -157,6 +162,11 @@ internal class Win32Host(
             } catch (error: Throwable) {
                 capture(error)
             }
+        }
+        try {
+            pointerLocks.close()
+        } catch (error: Throwable) {
+            capture(error)
         }
         acceptingRequests = false
         if (application != null) {

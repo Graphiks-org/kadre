@@ -28,6 +28,7 @@ import org.graphiks.kffi.win32.generated.tagRECT
 import org.graphiks.kffi.win32.managed.Win32Keyboard
 import org.graphiks.kffi.win32.managed.Win32ManagedWindow
 import org.graphiks.kffi.win32.managed.Win32WindowOperations
+import org.graphiks.kffi.win32.managed.Win32RawInputFlags
 import org.graphiks.kffi.win32.managed.Win32WindowProperties
 
 /** An owned HWND and the lifecycle of its NativeSurface.Win32. */
@@ -37,6 +38,7 @@ internal class Win32Window private constructor(
     private val ownerThread: Thread,
     private val deliver: (Win32Window, WindowEvent) -> Unit,
     private val wakeUp: () -> Unit,
+    private val pointerLocks: Win32PointerLockManager,
 ) : Window {
     private lateinit var native: Win32ManagedWindow
     private var surfaceHost: Win32SurfaceHost? = null
@@ -45,13 +47,15 @@ internal class Win32Window private constructor(
     private val keyboardInput = Win32KeyboardInput()
     private var pointerInput: Win32PointerInput? = null
     private var cursorControl: Win32CursorControl? = null
+    private var pointerLockControl: Win32WindowPointerLock? = null
 
     override val surface: SurfaceHost
         get() = checkNotNull(surfaceHost) { "the Win32 surface is not initialized" }
 
     override val chrome: WindowChrome get() = windowChrome
 
-    override val pointerLock: PointerLock? = null
+    override val pointerLock: PointerLock?
+        get() = pointerLockControl
 
     override val cursor: CursorControl?
         get() = cursorControl
@@ -124,6 +128,7 @@ internal class Win32Window private constructor(
                 if (previous == null) failure = error else previous.addSuppressed(error)
             }
         }
+        cleanup { pointerLockControl?.markClosed() }
         cleanup { pointerInput?.close() }
         cleanup { native.close() }
         cleanup { cursorControl?.close() }
@@ -138,6 +143,7 @@ internal class Win32Window private constructor(
 
     internal fun setNativeVisible(visible: Boolean) {
         checkOwnerThread()
+        if (!visible) pointerLockControl?.onVisibilityChanged(false)
         native.setVisible(visible)
     }
 
@@ -246,6 +252,7 @@ internal class Win32Window private constructor(
         native = created
         pointerInput = Win32PointerInput(created.hwnd)
         cursorControl = Win32CursorControl(created.hwnd, ownerThread) { isClosed }
+        pointerLockControl = pointerLocks.forWindow(id, created.hwnd)
         val initial = Win32WindowProperties.read(created.hwnd)
         currentDpi = initial.dpi
         val initialScale = currentScale
@@ -335,6 +342,11 @@ internal class Win32Window private constructor(
                 if (!isClosed) applyTrackLimits(hwnd, lParam)
                 0L
             }
+            WM_MOVE -> {
+                val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                reconcileGeometry()
+                result
+            }
             WM_SIZE -> {
                 val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
                 reconcileGeometry()
@@ -361,6 +373,10 @@ internal class Win32Window private constructor(
             }
             WIN32_WM_CAPTURECHANGED -> {
                 pointerInput?.onCaptureChanged(lParam)
+                DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
+            Win32RawInputFlags.WM_INPUT -> {
+                if (!isClosed) pointerLockControl?.onRawInput(lParam)
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             WIN32_WM_MOUSEMOVE -> {
@@ -402,11 +418,15 @@ internal class Win32Window private constructor(
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             WIN32_WM_SETFOCUS -> {
-                if (!isClosed) keyboardInput.onFocus(true).forEach(::enqueue)
+                if (!isClosed) {
+                    pointerLockControl?.onFocus(true)
+                    keyboardInput.onFocus(true).forEach(::enqueue)
+                }
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             WIN32_WM_KILLFOCUS -> {
                 if (!isClosed) {
+                    pointerLockControl?.onFocus(false)
                     keyboardInput.onFocus(false).forEach(::enqueue)
                     pointerInput?.onFocusLost()
                 }
@@ -419,7 +439,11 @@ internal class Win32Window private constructor(
         val host = surfaceHost ?: return
         if (isClosed) return
         val snapshot = Win32WindowProperties.read(hwnd)
-        if (snapshot.minimized) return
+        if (snapshot.minimized) {
+            pointerLockControl?.onVisibilityChanged(false)
+            return
+        }
+        pointerLockControl?.onGeometryChanged()
         val sizePx = PhysicalSize(snapshot.clientWidth, snapshot.clientHeight)
         val scale = currentScale
         val events = win32GeometryEvents(host.sizePx, host.scale, sizePx, scale)
@@ -554,6 +578,7 @@ internal class Win32Window private constructor(
 
     internal companion object {
         private const val WM_DESTROY: Int = 0x0002
+        private const val WM_MOVE: Int = 0x0003
         private const val WM_SIZE: Int = 0x0005
         private const val WM_PAINT: Int = 0x000F
         private const val WM_GETMINMAXINFO: Int = 0x0024
@@ -571,6 +596,7 @@ internal class Win32Window private constructor(
             attributes: WindowAttributes,
             deliver: (Win32Window, WindowEvent) -> Unit,
             wakeUp: () -> Unit,
+            pointerLocks: Win32PointerLockManager,
         ): RequestResult<Win32Window> {
             validateAttributes(attributes)?.let { error ->
                 return RequestResult.Failure(error)
@@ -587,6 +613,7 @@ internal class Win32Window private constructor(
                 ownerThread = Thread.currentThread(),
                 deliver = deliver,
                 wakeUp = wakeUp,
+                pointerLocks = pointerLocks,
             )
             var native: Win32ManagedWindow? = null
             try {
