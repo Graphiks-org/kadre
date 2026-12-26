@@ -65,6 +65,7 @@ public final class org/graphiks/kadre/Capability : java/lang/Enum {
 	public static final field CURSOR_ICON Lorg/graphiks/kadre/Capability;
 	public static final field CURSOR_POSITION Lorg/graphiks/kadre/Capability;
 	public static final field DECORATIONS Lorg/graphiks/kadre/Capability;
+	public static final field DISPLAY_HOTPLUG Lorg/graphiks/kadre/Capability;
 	public static final field DISPLAY_TOPOLOGY Lorg/graphiks/kadre/Capability;
 	public static final field EXCLUSIVE_FULLSCREEN Lorg/graphiks/kadre/Capability;
 	public static final field EXTERNAL_SURFACE Lorg/graphiks/kadre/Capability;

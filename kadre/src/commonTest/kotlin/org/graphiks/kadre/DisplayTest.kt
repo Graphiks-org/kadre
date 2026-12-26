@@ -171,4 +171,10 @@ class DisplayTest {
         assertTrue(DisplayEvent.Added(snapshot) != DisplayEvent.Changed(snapshot))
         assertEquals(DisplayEvent.Added(snapshot), DisplayEvent.Added(snapshot))
     }
+
+    @Test
+    fun displayHotplugCapabilityExists() {
+        assertEquals("DISPLAY_HOTPLUG", Capability.DISPLAY_HOTPLUG.name)
+        assertTrue(Capability.entries.contains(Capability.DISPLAY_HOTPLUG))
+    }
 }

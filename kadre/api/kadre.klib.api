@@ -38,6 +38,7 @@ final enum class org.graphiks.kadre/Capability : kotlin/Enum<org.graphiks.kadre/
     enum entry CURSOR_ICON // org.graphiks.kadre/Capability.CURSOR_ICON|null[0]
     enum entry CURSOR_POSITION // org.graphiks.kadre/Capability.CURSOR_POSITION|null[0]
     enum entry DECORATIONS // org.graphiks.kadre/Capability.DECORATIONS|null[0]
+    enum entry DISPLAY_HOTPLUG // org.graphiks.kadre/Capability.DISPLAY_HOTPLUG|null[0]
     enum entry DISPLAY_TOPOLOGY // org.graphiks.kadre/Capability.DISPLAY_TOPOLOGY|null[0]
     enum entry EXCLUSIVE_FULLSCREEN // org.graphiks.kadre/Capability.EXCLUSIVE_FULLSCREEN|null[0]
     enum entry EXTERNAL_SURFACE // org.graphiks.kadre/Capability.EXTERNAL_SURFACE|null[0]
