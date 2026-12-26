@@ -30,6 +30,11 @@ class AppKitLifecycleProcessTest {
         runScenario("exception-with-cleanup-failure")
     }
 
+    @Test
+    fun preStartObserverFailureIsSuppressedIntoTheStartupFailure() {
+        runScenario("pre-start-observer-failure")
+    }
+
     private fun runScenario(scenario: String) {
         assumeTrue(
             System.getProperty("os.name")?.startsWith("Mac OS") == true,

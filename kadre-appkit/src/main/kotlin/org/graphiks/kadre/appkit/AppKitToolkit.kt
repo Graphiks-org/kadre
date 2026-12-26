@@ -89,7 +89,10 @@ public class AppKitToolkit() : DesktopToolkit {
  * AppKit's event loop. At most one loop may be active in this process. Nested or concurrent
  * `runBlocking` calls are refused before AppKit launch. The outer `finally` releases ownership
  * after teardown, including exceptional unwind, so sequential loops may run afterward. Native
- * AppKit modal run loops are distinct and are not covered by this guard.
+ * AppKit modal run loops are distinct and are not covered by this guard. The internal
+ * `preStartHook` constructor seam runs on the loop thread after suspend-observer registration and
+ * before `startAttempted`; production constructors pass a no-op, and it exists only to drive the
+ * pre-start cleanup path deterministically in tests.
  *
  * [ControlFlow.Poll] drains pending events without blocking, [ControlFlow.WaitUntil] waits until its
  * deadline or the next event, and [ControlFlow.Wait] blocks until the next event. [wakeUp] posts an
@@ -104,11 +107,18 @@ public class AppKitToolkit() : DesktopToolkit {
 public class AppKitEventLoop internal constructor(
     private val pointerNative: AppKitPointerNative,
     private val eventMask: NSEventMask,
+    private val preStartHook: (AppKitSuspendController) -> Unit,
 ) : EventLoop {
     internal constructor(pointerNative: AppKitPointerNative) : this(
         pointerNative,
         NSEventMask.NSEventMaskAny,
+        {},
     )
+
+    internal constructor(
+        pointerNative: AppKitPointerNative,
+        eventMask: NSEventMask,
+    ) : this(pointerNative, eventMask, {})
 
     @Volatile
     private var closed: Boolean = false
@@ -160,6 +170,11 @@ public class AppKitEventLoop internal constructor(
                 )
                 suspendController = controller
                 suspendNotifications = AppKitSuspendNotifications(controller)
+                // Test-only seam: invoked after observer registration and before delegate creation
+                // and startAttempted, so the pre-start cleanup path can be driven deterministically.
+                // Production constructors delegate with a no-op; the hook has no default argument,
+                // which would synthesize a public ABI constructor.
+                preStartHook(controller)
                 applicationDelegate = AppKitApplicationDelegate(
                     nsApplication,
                     onTerminate = host::requestCloseFromApplication,
@@ -185,6 +200,11 @@ public class AppKitEventLoop internal constructor(
                 // synthetic RESUMED — and only when onStart was attempted.
                 if (startAttempted) {
                     cleanup { suspendController?.let { drainSuspend(it, application, host) } }
+                } else {
+                    // Before start no edge may be delivered, but a failure recorded after observer
+                    // registration must not be cleared without rethrow: propagate it failure-only
+                    // through the same accumulator, preserving primary-then-suppressed ordering.
+                    cleanup { suspendController?.rethrowFailure() }
                 }
                 // Defensive: nothing may stay queued once the loop is returning.
                 cleanup { suspendController?.clear() }

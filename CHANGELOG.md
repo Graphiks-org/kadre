@@ -364,6 +364,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   enter/exit on one window while a second window's layer identity and Created
   count stay stable. Test harness only; pointer-lock and fullscreen production
   behavior is unchanged.
+- `kadre-appkit` no longer drops a suspend-observer failure recorded after
+  observer registration but before `onStart`: pre-start cleanup rethrows it
+  failure-only through the existing cleanup accumulator, so the startup failure
+  stays primary with the recorded failure suppressed, and no suspend/resume edge
+  or application callback is delivered before start.
+- `kadre-appkit` wakes a blocked event loop when an occlusion reader failure or
+  a negative occlusion sentinel is recorded while the suspend controller is
+  still open. The record decision is atomic under one lock, the wake runs
+  outside all locks, close winning first means no record and no wake, an
+  already-earned wake still fires when close races in afterward, and the
+  original failure stays primary with any wake failure suppressed.
+- The AppKit conformance driver now has a single entry point: the JUnit fork in
+  `AppKitConformanceProcessTest` under `:kadre-appkit:test`, after removing the
+  dead `appKitConformance` Gradle task. The fork gains hardened process cleanup
+  (synchronized output, supervised drain, destroy/reap and an exact `RESULT ok`
+  line), the driver resolves its window by exactly-one title match instead of
+  array index, and `setPosition` readback is polled under a bounded ~2 s timeout
+  against the strict <1.0-point predicate, with timeout never reported as
+  success.
+- The AppKit suspend/resume conformance harness now rejects `<record-error>`
+  notification markers and asserts main-thread delivery for every notification
+  and application suspend/resume callback record. The long-wait phase snapshots
+  notifications immutably at first pump return, and the wrapper requires stable
+  PASS labels for specific at-wake `NSApplicationDidHideNotification` plus exact
+  `[SUSPENDED]` callback evidence, worded noncausally: the evidence co-occurs
+  with the early return without claiming DidHide or a production wake caused it.
+  Test harness only; production behavior is unchanged.
 
 ### Built with
 - Kotlin 2.5.0, Gradle 9.6.1, AGP 9.0.0

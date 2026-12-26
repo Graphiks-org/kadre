@@ -38,11 +38,13 @@ import org.graphiks.kffi.objc.managed.observe
 import org.graphiks.kffi.objc.nextEventMatchingMask_untilDate_inMode_dequeue
 
 /**
- * PR 7 Phase A: isolated native characterization of the application notifications a future
- * suspend/resume delivery would rely on. Test-only: no production observer, callback or KDoc is
- * added here, and the scenario asserts harness validity only. Notification order, duplication,
- * occlusion values, callback-thread flags and latencies are reported as MEASURE evidence for
- * controller review, not asserted prematurely.
+ * Native characterization of the application notifications behind suspend/resume delivery, now
+ * wired in production (PR 7+). Test-only harness: per-phase callback edges are asserted exactly,
+ * every notification and application callback record is asserted main-thread with no
+ * <record-error> marker, and the long-wait phase asserts noncausal at-wake evidence (elapsed
+ * <500ms, DidHide present in the immutable at-wake snapshot, exact [SUSPENDED]) without claiming
+ * what ended the wait. Notification order, duplication and occlusion values remain MEASURE
+ * evidence for controller review, not asserted.
  */
 private const val PHASE_TIMEOUT_NANOS: Long = 5_000_000_000L
 private const val SETTLE_NANOS: Long = 300_000_000L
@@ -205,6 +207,7 @@ private class SuspendResumeScenarioApplication(
     private var longWaitRequestedAt = 0L
     private var longWaitElapsedNanos = -1L
     private var longWaitNotificationCount = -1
+    private var longWaitNotificationsAtWake: List<NotificationRecord> = emptyList()
     private var launched = false
     private var initialHiddenState = false
     private var initialOcclusionState = -1L
@@ -362,9 +365,15 @@ private class SuspendResumeScenarioApplication(
             "hide-2-long-wait" -> {
                 verifyCallbackEdges(label, listOf(AppKitSuspendTransition.SUSPENDED))
                 log.verify(
-                    "long-wait hide wakes the loop early (<500ms)",
+                    "long wait returned early within 500ms (noncausal timing; no cause claimed)",
                     longWaitElapsedNanos >= 0L && longWaitElapsedNanos < 500_000_000L,
                     "actualMillis=${formatMillis(longWaitElapsedNanos)}",
+                )
+                log.verify(
+                    "long wait returned early with DidHide and SUSPENDED evidence present",
+                    longWaitNotificationsAtWake.any { it.name == "NSApplicationDidHideNotification" },
+                    "atWake=${longWaitNotificationsAtWake.map { it.name }} " +
+                        "elapsedMillis=${formatMillis(longWaitElapsedNanos)}",
                 )
             }
             "unhide-2" -> verifyCallbackEdges(label, listOf(AppKitSuspendTransition.RESUMED))
@@ -528,9 +537,12 @@ private class SuspendResumeScenarioApplication(
     }
 
     /**
-     * Second hide cycle under one long but bounded [ControlFlow.WaitUntil], with no production
-     * wake: characterizes whether the notifications arrive promptly on their own. The wait is
-     * bounded by [LONG_WAIT] and backed by the outer watchdog, so it cannot hang the run.
+     * Second hide cycle under one long but bounded [ControlFlow.WaitUntil]. Production suspend
+     * delivery and its wake are wired (PR 7+), so the pump may return early on a native event, on
+     * the production wake, or at the deadline; this scenario asserts only noncausal at-wake
+     * evidence — elapsed time, the DidHide notification present in the at-wake snapshot, and the
+     * exact SUSPENDED callback — never which of those ended the wait. The wait is bounded by
+     * [LONG_WAIT] and backed by the outer watchdog, so it cannot hang the run.
      */
     private fun advanceHideTwoLongWait(host: ApplicationHost) {
         if (!actionTaken) {
@@ -542,11 +554,13 @@ private class SuspendResumeScenarioApplication(
             host.controlFlow = ControlFlow.WaitUntil(host.now() + LONG_WAIT)
             return
         }
-        // The pump returned: either a native event ended the wait early or the deadline expired.
+        // The pump returned: a native event, the production wake or the deadline may have ended the
+        // wait; only the co-occurring evidence is snapshotted immutably, never a cause.
         longWaitElapsedNanos = System.nanoTime() - longWaitRequestedAt
-        longWaitNotificationCount = synchronized(notifications) {
-            notifications.count { it.phase == phase.label }
+        longWaitNotificationsAtWake = synchronized(notifications) {
+            notifications.filter { it.phase == phase.label }.toList()
         }
+        longWaitNotificationCount = longWaitNotificationsAtWake.size
         val hidden = nsApplication.isHidden()
         log.verify(
             "${phase.label} drives the application visibility transition",
@@ -779,6 +793,24 @@ private class SuspendResumeScenarioApplication(
         println("MEASURE summary notificationsTotal=${allNotifications.size} focusEventsTotal=${allFocus.size}")
         println("MEASURE summary notificationOrder=[${allNotifications.joinToString { "${it.sequence}:${it.phase}:${it.name}:main=${it.mainThread}:occ=${it.occlusionState}:t=${it.timestampNanos}" }}]")
         println("MEASURE summary focusOrder=[${allFocus.joinToString { "${it.sequence}:${it.phase}:${it.window.raw}:focused=${it.focused}:t=${it.timestampNanos}" }}]")
+        // F3 global final-snapshot assertions: no <record-error> marker, and every notification
+        // (startup/exit/cleanup included) and every application callback record is main-thread.
+        // Empty startup/cleanup groups are allowed; nothing here asserts counts or order.
+        log.verify(
+            "no notification record contains a <record-error: marker",
+            allNotifications.none { "<record-error:" in it.name },
+            "offenders=${allNotifications.filter { "<record-error:" in it.name }.map { it.name }}",
+        )
+        log.verify(
+            "every notification record is main-thread (startup/exit/cleanup included)",
+            allNotifications.all { it.mainThread },
+            "offenders=${allNotifications.filter { !it.mainThread }.map { "${it.sequence}:${it.phase}:${it.name}" }}",
+        )
+        log.verify(
+            "every application suspend/resume callback record is main-thread",
+            journal.all { it.mainThread },
+            "offenders=${journal.filter { !it.mainThread }.map { "${it.edge}:${it.phase}" }}",
+        )
         System.out.flush()
     }
 }
