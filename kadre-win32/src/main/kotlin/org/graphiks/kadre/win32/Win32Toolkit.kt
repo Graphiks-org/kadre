@@ -15,7 +15,8 @@ import org.graphiks.kadre.PlatformName
  * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
  * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
  * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null
- * and no committed text is emitted. Pointer input, cursor control, pointer lock and exclusive
+ * and no committed text is emitted. Pointer input covers movement, buttons, entry/leave,
+ * multi-button drag capture and line/pixel scrolling. Cursor control, pointer lock and exclusive
  * fullscreen remain unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
@@ -37,6 +38,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
             Capability.KEYBOARD,
+            Capability.POINTER,
         )
     }
 }
