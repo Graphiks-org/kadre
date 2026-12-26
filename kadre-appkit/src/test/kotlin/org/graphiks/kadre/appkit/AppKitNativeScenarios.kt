@@ -4,9 +4,11 @@ package org.graphiks.kadre.appkit
 
 import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
@@ -2627,9 +2629,10 @@ private fun runMultiWindow(log: ScenarioLog) {
     // Only the stable process identifier is retained; the autoreleased NSRunningApplication is
     // re-acquired by pid during restore instead of being held across the scenario.
     val previousFrontmostPid = frontmostApplicationPid()
-    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val pointerNative = MultiWindowPointerNative(MULTI_WINDOW_MARKER)
+    val loop = AppKitToolkit(pointerNative).createEventLoop(EventLoopConfig())
     try {
-        loop.runBlocking(MultiWindowApplication(log, previousFrontmostPid))
+        loop.runBlocking(MultiWindowApplication(log, previousFrontmostPid, pointerNative))
     } finally {
         loop.close()
     }
@@ -2660,7 +2663,10 @@ private enum class MultiWindowPhase {
     POINTER_LOCK_PREFLIGHT,
     POINTER_LOCK_B_OWNS,
     POINTER_LOCK_A_DENIED,
+    POINTER_LOCK_B_MOTION,
     POINTER_LOCK_FOCUS_RELEASE,
+    POINTER_LOCK_RELEASE_SENTINEL,
+    POINTER_LOCK_A_RELOCK_MOTION,
     POINTER_LOCK_A_CLEANUP,
     POINTER_LOCK_RESTORE_FOCUS,
     CLOSE_ISOLATION,
@@ -2677,8 +2683,10 @@ private enum class MultiWindowPhase {
 private class MultiWindowApplication(
     private val log: ScenarioLog,
     private val previousFrontmostPid: Int,
+    private val pointerNative: MultiWindowPointerNative,
 ) : Application {
     private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private val rawMotionEvents = mutableListOf<DeviceEvent.RawPointerMotion>()
     private var windowA: Window? = null
     private var windowB: Window? = null
     private var idA: WindowId? = null
@@ -2815,7 +2823,12 @@ private class MultiWindowApplication(
         if (window == idB) createdB = created
     }
 
+    override fun onDeviceEvent(event: DeviceEvent) {
+        if (event is DeviceEvent.RawPointerMotion) rawMotionEvents += event
+    }
+
     override fun onExit(host: ApplicationHost) {
+        pointerNative.closeObserving()
         restoreGlobalState()
     }
 
@@ -2852,7 +2865,10 @@ private class MultiWindowApplication(
             MultiWindowPhase.POINTER_LOCK_PREFLIGHT -> advancePointerLockPreflight(host)
             MultiWindowPhase.POINTER_LOCK_B_OWNS -> advancePointerLockBOwns(host)
             MultiWindowPhase.POINTER_LOCK_A_DENIED -> advancePointerLockADenied(host)
+            MultiWindowPhase.POINTER_LOCK_B_MOTION -> advancePointerLockBMotion(host)
             MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE -> advancePointerLockFocusRelease(host)
+            MultiWindowPhase.POINTER_LOCK_RELEASE_SENTINEL -> advancePointerLockReleaseSentinel(host)
+            MultiWindowPhase.POINTER_LOCK_A_RELOCK_MOTION -> advancePointerLockARelockMotion(host)
             MultiWindowPhase.POINTER_LOCK_A_CLEANUP -> advancePointerLockACleanup(host)
             MultiWindowPhase.POINTER_LOCK_RESTORE_FOCUS -> advancePointerLockRestoreFocus(host)
             MultiWindowPhase.CLOSE_ISOLATION -> advanceCloseIsolation(host)
@@ -3647,6 +3663,7 @@ private class MultiWindowApplication(
             return
         }
         log.verify("multi-window pointer-lock preflight reports Input Monitoring granted", true)
+        pointerNative.startObserving()
         beginPhase(MultiWindowPhase.POINTER_LOCK_B_OWNS, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
     }
 
@@ -3686,7 +3703,7 @@ private class MultiWindowApplication(
                 !lockA.isLocked && lockB.isLocked,
             "result=$second isLockedA=${lockA.isLocked} isLockedB=${lockB.isLocked}",
         )
-        beginPhase(MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+        beginPhase(MultiWindowPhase.POINTER_LOCK_B_MOTION, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
     }
 
     /**
@@ -3754,7 +3771,7 @@ private class MultiWindowApplication(
                 !lockA.isLocked && !lockB.isLocked,
                 "isLockedA=${lockA.isLocked} isLockedB=${lockB.isLocked}",
             )
-            beginPhase(MultiWindowPhase.POINTER_LOCK_A_CLEANUP, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            beginPhase(MultiWindowPhase.POINTER_LOCK_RELEASE_SENTINEL, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
             return
         }
         if (observedAt < phaseDeadline) return
@@ -3790,6 +3807,182 @@ private class MultiWindowApplication(
                 "events=${since.map { it.second }}",
         )
         abort(host)
+    }
+
+    /**
+     * While the debug window B owns the lock, marked raw-motion injections must reach the
+     * application with the expected summed deltas. The marker-filtering [MultiWindowPointerNative]
+     * keeps the proof deterministic even if real hardware moves during the run.
+     */
+    private fun advancePointerLockBMotion(host: ApplicationHost) {
+        val lockB = windowB?.pointerLock
+        if (lockB == null) {
+            log.verify("multi-window pointer-lock B-motion phase has a live B lock", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            if (!lockB.isLocked) {
+                // Environmental focus theft already released B; the focus-release phase owns the
+                // invalidation reporting, so this proof stops with an honest failure instead of
+                // being skipped silently.
+                log.verify(
+                    "multi-window pointer-lock B-motion precondition: B still owns the lock",
+                    false,
+                    "isLockedB=${lockB.isLocked} environmental focus theft before the motion proof",
+                )
+                beginPhase(MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+                return
+            }
+            actionTaken = true
+            rawMotionEvents.clear()
+            pointerNative.clearObservations()
+            postMarkedRawMotion(7L, -3L)
+            postMarkedRawMotion(-2L, 5L)
+            return
+        }
+        val dx = rawMotionEvents.sumOf { it.dx }
+        val dy = rawMotionEvents.sumOf { it.dy }
+        val delivered = rawMotionEvents.isNotEmpty() &&
+            abs(dx - 5.0) < 0.0001 && abs(dy - 2.0) < 0.0001
+        val observedAt = System.nanoTime()
+        if (delivered && observedWithinDeadline(observedAt, phaseDeadline)) {
+            log.verify(
+                "multi-window pointer lock B delivers marked raw motion with the expected sum",
+                true,
+                "events=${rawMotionEvents.size} dx=$dx dy=$dy raw=$rawMotionEvents",
+            )
+            beginPhase(MultiWindowPhase.POINTER_LOCK_FOCUS_RELEASE, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            return
+        }
+        if (observedAt < phaseDeadline) return
+        log.verify(
+            "multi-window pointer lock B delivers marked raw motion with the expected sum",
+            false,
+            "timeout events=${rawMotionEvents.size} dx=$dx dy=$dy raw=$rawMotionEvents",
+        )
+        abort(host)
+    }
+
+    /**
+     * After the focus-loss release, a marked sentinel must round-trip through the independent
+     * observer tap while the application receives no [DeviceEvent.RawPointerMotion] across a
+     * bounded settling window. The observer proof is required: an empty application queue alone
+     * would not show the sentinel actually occurred.
+     */
+    private fun advancePointerLockReleaseSentinel(host: ApplicationHost) {
+        if (!actionTaken) {
+            actionTaken = true
+            rawMotionEvents.clear()
+            pointerNative.clearObservations()
+            postMarkedRawMotion(100L, 100L)
+            return
+        }
+        if (!pointerNative.hasObserved(100L, 100L)) {
+            if (System.nanoTime() < phaseDeadline) return
+            log.verify(
+                "multi-window pointer-lock post-release sentinel reaches the independent observer",
+                false,
+                "timeout; the marked sentinel never round-tripped through the independent tap",
+            )
+            abort(host)
+            return
+        }
+        if (subStep == 0) {
+            subStep = 1
+            subDeadline = System.nanoTime() + POINTER_MOTION_SETTLE_NANOS
+            return
+        }
+        if (System.nanoTime() < subDeadline) return
+        log.verify(
+            "multi-window pointer-lock post-release sentinel reaches the independent observer",
+            true,
+        )
+        log.verify(
+            "multi-window pointer-lock post-release sentinel produces no application raw motion",
+            rawMotionEvents.isEmpty(),
+            "raw=$rawMotionEvents",
+        )
+        beginPhase(MultiWindowPhase.POINTER_LOCK_A_RELOCK_MOTION, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+    }
+
+    /**
+     * After the other window A explicitly relocks, fresh marked injections must deliver fresh
+     * sums. The exact totals prove no pre-relock leakage: the released sentinel (100,100) or the
+     * B-era motion (5,2) would change them if any pending state had survived the release.
+     */
+    private fun advancePointerLockARelockMotion(host: ApplicationHost) {
+        val lockA = windowA?.pointerLock
+        if (lockA == null) {
+            log.verify("multi-window pointer-lock A-relock-motion phase has a live A lock", false)
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            val relocked = lockA.setLocked(true)
+            log.verify(
+                "multi-window pointer lock A explicitly relocks after the focus release",
+                relocked is RequestResult.Success && lockA.isLocked,
+                "result=$relocked isLocked=${lockA.isLocked}",
+            )
+            if (relocked is RequestResult.Failure || !lockA.isLocked) {
+                abort(host)
+                return
+            }
+            actionTaken = true
+            rawMotionEvents.clear()
+            pointerNative.clearObservations()
+            postMarkedRawMotion(6L, -8L)
+            postMarkedRawMotion(-1L, 3L)
+            return
+        }
+        val dx = rawMotionEvents.sumOf { it.dx }
+        val dy = rawMotionEvents.sumOf { it.dy }
+        val delivered = rawMotionEvents.isNotEmpty() &&
+            abs(dx - 5.0) < 0.0001 && abs(dy + 5.0) < 0.0001
+        val observedAt = System.nanoTime()
+        if (delivered && observedWithinDeadline(observedAt, phaseDeadline)) {
+            log.verify(
+                "multi-window pointer lock A delivers fresh marked raw motion after relock without leakage",
+                true,
+                "events=${rawMotionEvents.size} dx=$dx dy=$dy raw=$rawMotionEvents",
+            )
+            beginPhase(MultiWindowPhase.POINTER_LOCK_A_CLEANUP, MULTI_WINDOW_PHASE_TIMEOUT_SECONDS)
+            return
+        }
+        if (observedAt < phaseDeadline) return
+        log.verify(
+            "multi-window pointer lock A delivers fresh marked raw motion after relock without leakage",
+            false,
+            "timeout events=${rawMotionEvents.size} dx=$dx dy=$dy raw=$rawMotionEvents",
+        )
+        abort(host)
+    }
+
+    /** Posts a marked mouse-moved at the current cursor location with preset unaccelerated deltas. */
+    private fun postMarkedRawMotion(dx: Long, dy: Long) {
+        val location = appKitScreenToCg(NSEvent.mouseLocation())
+        val source = CGEventSourceCreate(CGEventSourceStateID.kCGEventSourceStatePrivate)
+        check(source != MemorySegment.NULL) { "CGEventSourceCreate returned null" }
+        val event = try {
+            CGEventCreateMouseEvent(
+                source,
+                CGEventType.kCGEventMouseMoved,
+                location,
+                CGMouseButton.kCGMouseButtonLeft,
+            )
+        } finally {
+            CFRelease(source)
+        }
+        check(event != MemorySegment.NULL) { "CGEventCreateMouseEvent returned null" }
+        try {
+            CGEventSetIntegerValueField(event, CGEventField.kCGEventSourceUserData, MULTI_WINDOW_MARKER)
+            CGEventSetIntegerValueField(event, CGEventField.kCGEventUnacceleratedPointerMovementX, dx)
+            CGEventSetIntegerValueField(event, CGEventField.kCGEventUnacceleratedPointerMovementY, dy)
+            CGEventPost(CGEventTapLocation.kCGHIDEventTap, event)
+        } finally {
+            CFRelease(event)
+        }
     }
 
     private fun advancePointerLockACleanup(host: ApplicationHost) {
@@ -4096,6 +4289,69 @@ private class MultiWindowApplication(
         return NSRunningApplication(running).activateWithOptions(
             NSApplicationActivationOptions.NSApplicationActivateAllWindows,
         )
+    }
+}
+
+private val MULTI_WINDOW_POINTER_TYPES: Set<CGEventType> = setOf(
+    CGEventType.kCGEventMouseMoved,
+    CGEventType.kCGEventLeftMouseDragged,
+    CGEventType.kCGEventRightMouseDragged,
+    CGEventType.kCGEventOtherMouseDragged,
+)
+private val MULTI_WINDOW_POINTER_MASK: Long = MULTI_WINDOW_POINTER_TYPES.fold(0L) { mask, type ->
+    mask or (1L shl type.value.toInt())
+}
+
+/**
+ * Production pointer native with scenario-only marker filtering, mirroring the standalone pointer
+ * scenario: the production adapter and manager stay under test, but only marked injections (and
+ * tap lifecycle notifications) reach the manager, so the raw-motion proofs stay deterministic even
+ * if real hardware moves during a run. A second listen-only tap acts as the independent observer
+ * for the post-release sentinel round-trip proof.
+ */
+private class MultiWindowPointerNative(
+    private val marker: Long,
+) : AppKitPointerNative {
+    private val observations = Collections.synchronizedList(mutableListOf<AppKitPointerNativeEvent>())
+    private var observer: AppKitPointerTap? = null
+
+    override fun permissionGranted(): Boolean = CoreGraphicsPointerNative.permissionGranted()
+
+    override fun setAssociation(associated: Boolean): CGError =
+        CoreGraphicsPointerNative.setAssociation(associated)
+
+    override fun install(
+        mask: Long,
+        handler: (AppKitPointerNativeEvent) -> Unit,
+    ): AppKitPointerTap = CoreGraphicsPointerNative.install(mask) { event ->
+        if (event.sourceUserData == marker ||
+            event.type == CGEventType.kCGEventTapDisabledByTimeout ||
+            event.type == CGEventType.kCGEventTapDisabledByUserInput
+        ) {
+            handler(event)
+        }
+    }
+
+    /** Keeps a second listen-only tap alive after the manager closes its own tap on release. */
+    fun startObserving() {
+        check(observer == null) { "the multi-window observer is already installed" }
+        observer = CoreGraphicsPointerNative.install(MULTI_WINDOW_POINTER_MASK) { event ->
+            if (event.sourceUserData == marker) observations += event
+        }
+    }
+
+    fun closeObserving() {
+        val current = observer ?: return
+        observer = null
+        current.close()
+    }
+
+    fun hasObserved(dx: Long, dy: Long): Boolean = synchronized(observations) {
+        observations.any { it.sourceUserData == marker && it.dx == dx && it.dy == dy }
+    }
+
+    fun clearObservations() = synchronized(observations) {
+        observations.clear()
     }
 }
 
@@ -5555,6 +5811,7 @@ private const val SCROLL_HOVER_DELTA_Y: Double = -7.0
 private const val SCROLL_FALLBACK_DELTA_X: Double = 5.0
 private const val SCROLL_FALLBACK_DELTA_Y: Double = 11.0
 private const val FOCUS_CLICK_SETTLE_NANOS: Long = 1_500_000_000L
+private const val POINTER_MOTION_SETTLE_NANOS: Long = 100_000_000L
 private const val REDRAW_SETTLE_NANOS: Long = 300_000_000L
 private const val CLOSE_FANOUT_SETTLE_NANOS: Long = 300_000_000L
 private const val COMMAND_Q_KEY_CODE: Short = 12

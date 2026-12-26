@@ -100,8 +100,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   unaccelerated pointer deltas as `DeviceEvent.RawPointerMotion`. Focus loss and
   window close release the lock; focus return does not relock automatically. Failures from native
   focus or tap callbacks are reported on the next event-loop turn, not thrown through AppKit.
-  CoreGraphics supplies the delta values, while the contract does not yet define
-  their physical units or sign convention. Cursor warping remains unsupported.
+  Raw motion is relative and unaccelerated: positive `dx` points right, positive `dy`
+  points down, and a delivered value coalesces native events into sums since the previous drain
+  rather than per-event or fixed-per-frame quantities. Units stay backend-native unaccelerated
+  values, summed without scaling or sign inversion; no portable physical-pixel/point conversion
+  or cross-backend magnitude equality is implied. The stream carries no `WindowId` because it
+  belongs to the one process-wide lock owner. Cursor warping remains unsupported.
 - `kadre-appkit` activates an unbundled JVM and delivers keyboard, pointer,
   scroll, focus and close-request input through a real `NSEvent` pump and a
   managed content view. The red window button and Cmd-Q emit `CloseRequested`
