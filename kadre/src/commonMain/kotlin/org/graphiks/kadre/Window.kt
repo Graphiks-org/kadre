@@ -153,10 +153,26 @@ public interface Window : AutoCloseable {
     /** `null` when cursor control is not available. */
     public val cursor: CursorControl?
 
-    /** Ask for a [WindowEvent.RedrawRequested]. Coalesced; calling it twice is harmless. */
+    /**
+     * Ask for a [WindowEvent.RedrawRequested]. Coalesced; calling it twice is harmless.
+     *
+     * On AppKit, an open window requires the process main thread. An off-thread call throws
+     * [IllegalStateException]; a closed-window call is a no-op and takes precedence over that check.
+     *
+     * A secondary thread must call [EventLoop.wakeUp], then issue the request on the loop thread from
+     * [Application.onAboutToWait] or [Application.onWindowEvent].
+     */
     public fun requestRedraw()
 
-    /** Ask the platform to close the window, delivering [WindowEvent.CloseRequested]. */
+    /**
+     * Ask the platform to close the window, delivering [WindowEvent.CloseRequested].
+     *
+     * On AppKit, an open window requires the process main thread. An off-thread call throws
+     * [IllegalStateException]; a closed-window call is a no-op and takes precedence over that check.
+     *
+     * A secondary thread must call [EventLoop.wakeUp], then issue the request on the loop thread from
+     * [Application.onAboutToWait] or [Application.onWindowEvent].
+     */
     public fun requestClose()
 
     /**
