@@ -39,8 +39,14 @@ import org.graphiks.kadre.WindowId
  * The macOS backend: real `NSWindow`s, each hosting a `CAMetalLayer`.
  *
  * Keyboard, pointer, scroll, focus and close-request events are delivered through a managed content
- * view and an application event pump. Text/IME composition is not implemented: raw responder strings
- * are not exposed as `WindowEvent.Text`.
+ * view and an application event pump. Text arrives as `WindowEvent.Text` whose immediate native-string
+ * commits come only from the focused view's `NSTextInputClient` `insertText:` callback, plus at most
+ * one deferred newline `Text` per outermost interpretation chain when Return is interpreted as only
+ * `insertNewline:` with no commit anywhere in that chain. Marked (IME) text is tracked per window
+ * but never emitted, raw `NSEvent` responder strings are never exposed as text, and focus loss or
+ * close cancels the composition without a stale commit. Inline marked-text display, per-character
+ * candidate geometry and real
+ * input-source validation remain out of scope.
  *
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * cursor icons and visibility are installed through each content view's cursor rects. Pointer

@@ -22,7 +22,6 @@ import org.graphiks.kffi.objc.CGEventCreate
 import org.graphiks.kffi.objc.CGEventGetLocationTyped
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGWarpMouseCursorPosition
-import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSCursor
 import org.graphiks.kffi.objc.NSData
@@ -339,7 +338,7 @@ private class CursorApplication(
     }
 
     private fun advanceMapping(host: ApplicationHost) {
-        val native = onlyNativeWindow()
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
         if (native != null && native.isVisible()) {
             nativeWindow = native
             targets = computeCursorTargets(native)
@@ -373,11 +372,6 @@ private data class CursorScenarioTargets(
     val inside: CGPoint,
     val outside: CGPoint,
 )
-
-private fun onlyNativeWindow(): NSWindow? = autoreleasePool {
-    val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
-    if (windows.count() == 0L) null else NSWindow(windows.objectAtIndex(0L))
-}
 
 private fun computeCursorTargets(window: NSWindow): CursorScenarioTargets = autoreleasePool {
     val view = NSView(window.contentView())

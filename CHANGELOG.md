@@ -53,6 +53,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The AppKit backend now emits `WindowEvent.Text` for committed text. The managed
+  content view adopts `NSTextInputClient` (all 11 required selectors) and funnels
+  immediate native-string commits only from `insertText:` — NSString and
+  NSAttributedString, copied immediately, ASCII/accents/emoji UTF-16 ranges — into
+  exactly one `Text` event per call, never from raw `NSEvent` responder strings,
+  plus at most one deferred newline `Text` per outermost interpretation chain after
+  normal completion when Return is interpreted as only `insertNewline:` with no
+  `insertText:` commit anywhere in that chain. Inner frames never emit the fallback;
+  immediate commits propagate on every frame exit, while newline intent propagates
+  only on normal completion, so nested callback orders and caught exceptions cannot
+  emit a duplicate newline. Marked IME text is tracked per window without emitting; eligible
+  non-Command keyDowns are interpreted exactly once after the physical Key,
+  Command shortcuts including Cmd-Q skip interpretation, focus loss or close
+  cancels the composition without a stale commit or replay, and late text callbacks
+  after focus loss are rejected. Returned attributed strings and the empty
+  marked-text attributes array are owned per view until close; unknown text
+  geometry answers NSNotFound rather than a fabricated zero. Inline marked-text
+  display, per-character candidate geometry and real input-source dead-key/IME
+  validation remain out of scope (manual opt-in, not claimed from synthetic
+  events).
 - `Monitor.bounds` (`LogicalBounds?`, default `null`) and the new
   `LogicalBounds(origin, size)` value expose a display's full bounds in the global,
   primary-relative, top-left logical point space that `WindowChrome.setPosition` consumes.
@@ -154,8 +174,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scroll, focus and close-request input through a real `NSEvent` pump and a
   managed content view. The red window button and Cmd-Q emit `CloseRequested`
   without terminating the host, and `wakeUp` interrupts `Wait`/`WaitUntil` from
-  a secondary thread. Text/IME composition remains unimplemented, so
-  `WindowEvent.Key.logical` is `null` and `WindowEvent.Text` is not produced.
+  a secondary thread. `WindowEvent.Key.logical` remains `null`; logical key mapping is separate
+  from this commit-only text work. Inline marked-text display, per-character candidate geometry
+  and real input-source dead-key/IME validation remain out of scope (manual opt-in).
 - `kadre-appkit` completes real borderless fullscreen transitions in an
   unbundled JVM. Native scenarios verify the enter/exit notifications and the
   style mask, including a window that becomes resizable after its creation.

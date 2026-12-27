@@ -2055,7 +2055,7 @@ private class InputApplication(
     }
 
     private fun advanceMapping(host: ApplicationHost) {
-        val native = onlyNativeWindow()
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
         val number = native?.windowNumber() ?: 0L
         val visible = native?.isVisible() == true
         if (surfaceCreated && visible && number != 0L) {
@@ -2558,7 +2558,7 @@ private class FullscreenApplication(
     }
 
     private fun advanceMapping(host: ApplicationHost) {
-        val native = onlyNativeWindow()
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
         val number = native?.windowNumber() ?: 0L
         val visible = native?.isVisible() == true
         if (surfaceCreated && visible && number != 0L) {
@@ -2746,7 +2746,7 @@ private class InputBurstApplication(
     override fun onAboutToWait(host: ApplicationHost) {
         if (finished) return
         pace(host)
-        val native = onlyNativeWindow()
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
         val number = native?.windowNumber() ?: 0L
         val mapped = surfaceCreated && native?.isVisible() == true && number != 0L
         val withinDeadline = System.nanoTime() < deadline
@@ -2880,7 +2880,7 @@ private class ThreadTitleApplication(
             host.exit()
             return
         }
-        val native = onlyNativeWindow()
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
         if (native == null) {
             log.verify("thread/title scenario has one native window", false)
             host.exit()
@@ -3022,7 +3022,7 @@ private class RapidFullscreenApplication(
             return
         }
         window = created
-        nativeWindow = onlyNativeWindow()
+        nativeWindow = AppKitNativeWindowLookup.onlyKadreWindow()
         if (nativeWindow == null) {
             log.verify("rapid fullscreen starts with one native window", false)
             finished = true
@@ -3214,7 +3214,7 @@ private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
         defaultHandle != null,
         "current=$defaultHandle",
     )
-    val defaultNative = onlyNativeWindow()
+    val defaultNative = AppKitNativeWindowLookup.onlyKadreWindow()
     log.verify("default policy scenario has one native window", defaultNative != null)
     if (defaultNative == null) return
     log.verify(
@@ -6533,12 +6533,6 @@ private const val MWFS_INTERACTIVE_TIMEOUT_SECONDS: Long = 5L
 
 private const val BURST_EVENT_COUNT: Int = 256
 private const val THREAD_JOIN_MILLIS: Long = 5_000L
-
-private fun onlyNativeWindow(): NSWindow? {
-    val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
-    if (windows.count() != 1L) return null
-    return NSWindow(windows.objectAtIndex(0L))
-}
 
 private fun pace(host: ApplicationHost) {
     host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_PACE)

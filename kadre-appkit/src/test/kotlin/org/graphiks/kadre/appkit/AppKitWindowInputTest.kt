@@ -5,6 +5,8 @@ package org.graphiks.kadre.appkit
 import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -294,10 +296,453 @@ class AppKitWindowInputTest {
         )
         assertEquals(1, callbackCount)
     }
+
+    @Test
+    fun keyDownInterpretsAfterThePhysicalKeyAndKeyUpDoesNotInterpret() {
+        val input = AppKitWindowInput()
+        val interpreted = mutableListOf<Short>()
+        input.interpreter = { event ->
+            interpreted += event.keyCode()
+            // Simulates the synchronous insertText: callback interpretKeyEvents produces.
+            input.onInsertText("a", TextRange(0L, 0L))
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        input.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        assertEquals(listOf(A_KEY), interpreted)
+        val events = input.drain()
+        assertEquals(3, events.size)
+        val press = events[0] as WindowEvent.Key
+        assertEquals(ButtonState.PRESSED, press.state)
+        assertEquals(WindowEvent.Text("a"), events[1])
+        val release = events[2] as WindowEvent.Key
+        assertEquals(ButtonState.RELEASED, release.state)
+    }
+
+    @Test
+    fun commandKeyDownSkipsInterpretationAndCommandQKeepsExactlyOneClose() {
+        var interpretations = 0
+        val input = AppKitWindowInput()
+        input.interpreter = {
+            interpretations++
+            input.onInsertText("a", TextRange(0L, 0L))
+        }
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = A_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(0, interpretations)
+        val events = input.drain()
+        assertEquals(2, events.filterIsInstance<WindowEvent.Key>().size)
+        assertEquals(1, events.count { it == WindowEvent.CloseRequested })
+        assertTrue(events.none { it is WindowEvent.Text })
+    }
+
+    @Test
+    fun repeatedIdenticalCommitsRemainTwoEvents() {
+        val input = AppKitWindowInput()
+        input.interpreter = { input.onInsertText("a", TextRange(0L, 0L)) }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        input.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("a"), WindowEvent.Text("a")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun throwingInterpretationKeepsThePhysicalKeyAndRestoresState() {
+        val input = AppKitWindowInput()
+        input.interpreter = { throw IllegalStateException("interpretation failed") }
+
+        val failure = assertFailsWith<IllegalStateException> {
+            input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        }
+        assertEquals("interpretation failed", failure.message)
+
+        // The physical Key was preserved before interpretation ran.
+        val events = input.drain()
+        assertEquals(1, events.size)
+        assertTrue(events[0] is WindowEvent.Key)
+
+        // State stays coherent: the key still releases and a working interpreter commits after it.
+        input.interpreter = { input.onInsertText("b", TextRange(0L, 0L)) }
+        input.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        val after = input.drain()
+        assertEquals(3, after.size)
+        assertEquals(WindowEvent.Text("b"), after[2])
+        assertFalse(input.hasMarkedText())
+    }
+
+    @Test
+    fun nestedInterpretationCallbacksKeepCompositionCoherent() {
+        val input = AppKitWindowInput()
+        input.interpreter = {
+            // Simulates AppKit's synchronous callback sequence inside interpretKeyEvents: marked
+            // text first, then the commit that replaces it.
+            input.onSetMarkedText("x", TextRange(1L, 0L), TextRange(0L, 0L))
+            assertTrue(input.hasMarkedText())
+            input.onInsertText("y", TextRange(0L, 0L))
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        val events = input.drain()
+        assertEquals(listOf(WindowEvent.Text("y")), events.filterIsInstance<WindowEvent.Text>())
+        assertFalse(input.hasMarkedText())
+    }
+
+    @Test
+    fun newlineIsNotDuplicatedWhenInsertTextAndInsertNewlineBothOccur() {
+        val input = AppKitWindowInput()
+        input.interpreter = {
+            input.onInsertText("\n", TextRange(0L, 0L))
+            input.onDoCommand("insertNewline:")
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun keyDownAfterFocusLossSkipsInterpretationButKeepsThePhysicalKey() {
+        var interpretations = 0
+        val input = AppKitWindowInput()
+        input.interpreter = {
+            interpretations++
+            input.onInsertText("a", TextRange(0L, 0L))
+        }
+        input.onFocus(true)
+        input.onFocus(false)
+        input.drain()
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        assertEquals(0, interpretations)
+        val events = input.drain()
+        assertEquals(1, events.filterIsInstance<WindowEvent.Key>().size)
+        assertTrue(events.none { it is WindowEvent.Text })
+    }
+
+    @Test
+    fun newlineFallbackEmitsOneTextWhenOnlyInsertNewlineArrives() {
+        val input = AppKitWindowInput()
+        // AppKit interprets Return as only doCommandBySelector("insertNewline:") with no
+        // insertText: commit; the interpretation frame must still deliver one newline Text.
+        input.interpreter = { input.onDoCommand("insertNewline:") }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        val events = input.drain()
+        assertEquals(1, events.filterIsInstance<WindowEvent.Key>().size)
+        assertEquals(listOf(WindowEvent.Text("\n")), events.filterIsInstance<WindowEvent.Text>())
+    }
+
+    @Test
+    fun newlineFallbackDoesNotDuplicateWhenCommandPrecedesInsert() {
+        val input = AppKitWindowInput()
+        // Callback order B: the command arrives before the insertText: commit in the same frame.
+        input.interpreter = {
+            input.onDoCommand("insertNewline:")
+            input.onInsertText("\n", TextRange(0L, 0L))
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun newlineCommandOutsideInterpretationEmitsNothing() {
+        val input = AppKitWindowInput()
+
+        input.onDoCommand("insertNewline:")
+
+        assertTrue(input.drain().isEmpty())
+    }
+
+    @Test
+    fun newlineFallbackIsSuppressedWhenFocusIsLostBeforeTheFrameEnds() {
+        val input = AppKitWindowInput()
+        input.onFocus(true)
+        input.interpreter = {
+            input.onDoCommand("insertNewline:")
+            // Focus is lost after the command was recorded but before the frame ends.
+            input.onFocus(false)
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertTrue(input.drain().none { it is WindowEvent.Text })
+    }
+
+    @Test
+    fun newlineFallbackIsSuppressedWhenInterpretationThrows() {
+        val input = AppKitWindowInput()
+        input.interpreter = {
+            input.onDoCommand("insertNewline:")
+            throw IllegalStateException("interpretation failed")
+        }
+
+        assertFailsWith<IllegalStateException> {
+            input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+        }
+
+        // Exceptional completion emits no deferred newline; the physical Key is still preserved.
+        val events = input.drain()
+        assertEquals(1, events.filterIsInstance<WindowEvent.Key>().size)
+        assertTrue(events.none { it is WindowEvent.Text })
+
+        // The frame is clean afterwards: a later normal interpretation emits exactly one newline.
+        input.interpreter = { input.onDoCommand("insertNewline:") }
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun nestedFrameCommitSuppressesParentDeferredNewline() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        input.interpreter = {
+            depth++
+            if (depth == 1) {
+                // Outer frame requests a newline, then triggers a nested interpretation whose
+                // insertText commit must mark the parent committed.
+                input.onDoCommand("insertNewline:")
+                input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+            } else {
+                input.onInsertText("a", TextRange(0L, 0L))
+            }
+            depth--
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("a")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun nestedFrameNewlineIntentEmitsOnceAtOutermostFrame() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        input.interpreter = {
+            depth++
+            if (depth == 1) {
+                input.onDoCommand("insertNewline:")
+                input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+            } else {
+                // The inner frame only propagates intent; the outermost frame emits one newline.
+                input.onDoCommand("insertNewline:")
+            }
+            depth--
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun outerCommitSuppressesNestedDeferredNewline() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        input.interpreter = {
+            depth++
+            try {
+                if (depth == 1) {
+                    input.onInsertText("a", TextRange(0L, 0L))
+                    input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+                } else {
+                    input.onDoCommand("insertNewline:")
+                }
+            } finally {
+                depth--
+            }
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(
+            listOf(WindowEvent.Text("a")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun deepNestedNewlineIntentIsSuppressedByLaterOutermostCommit() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        var maximumDepth = 0
+        input.interpreter = {
+            depth++
+            maximumDepth = maxOf(maximumDepth, depth)
+            try {
+                when (depth) {
+                    1 -> {
+                        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+                        input.onInsertText("a", TextRange(0L, 0L))
+                    }
+                    2 -> input.send(
+                        NSEventType.NSEventTypeKeyDown,
+                        x = 0.0,
+                        y = 0.0,
+                        keyCode = A_KEY,
+                    )
+                    else -> input.onDoCommand("insertNewline:")
+                }
+            } finally {
+                depth--
+            }
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals(3, maximumDepth)
+        assertEquals(
+            listOf(WindowEvent.Text("a")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun caughtInnerExceptionPropagatesImmediateCommitToOutermostFrame() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        var failure: IllegalStateException? = null
+        input.interpreter = {
+            depth++
+            try {
+                if (depth == 1) {
+                    input.onDoCommand("insertNewline:")
+                    try {
+                        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+                    } catch (expected: IllegalStateException) {
+                        failure = expected
+                    }
+                } else {
+                    input.onInsertText("a", TextRange(0L, 0L))
+                    input.onDoCommand("insertNewline:")
+                    throw IllegalStateException("nested interpretation failed")
+                }
+            } finally {
+                depth--
+            }
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals("nested interpretation failed", failure?.message)
+        assertEquals(
+            listOf(WindowEvent.Text("a")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun caughtInnerExceptionDropsNewlineIntentAndLeavesCleanFrame() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        var failure: IllegalStateException? = null
+        input.interpreter = {
+            depth++
+            try {
+                if (depth == 1) {
+                    try {
+                        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+                    } catch (expected: IllegalStateException) {
+                        failure = expected
+                    }
+                } else {
+                    input.onDoCommand("insertNewline:")
+                    throw IllegalStateException("nested interpretation failed")
+                }
+            } finally {
+                depth--
+            }
+        }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+
+        assertEquals("nested interpretation failed", failure?.message)
+        assertTrue(input.drain().none { it is WindowEvent.Text })
+
+        input.interpreter = { input.onDoCommand("insertNewline:") }
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun nestedFrameExceptionEmitsNothingAndLeavesCleanState() {
+        val input = AppKitWindowInput()
+        var depth = 0
+        input.interpreter = {
+            depth++
+            if (depth == 1) {
+                input.onDoCommand("insertNewline:")
+                input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+            } else {
+                throw IllegalStateException("nested interpretation failed")
+            }
+            depth--
+        }
+
+        assertFailsWith<IllegalStateException> {
+            input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+        }
+
+        // Neither frame emits a deferred newline on exceptional completion.
+        assertTrue(input.drain().none { it is WindowEvent.Text })
+
+        // The frame stack is clean: a later normal interpretation emits exactly one newline.
+        input.interpreter = { input.onDoCommand("insertNewline:") }
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = ENTER_KEY)
+        assertEquals(
+            listOf(WindowEvent.Text("\n")),
+            input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
 }
 
 private const val COMMAND_Q_KEY: Short = 12
 private const val A_KEY: Short = 0
+private const val ENTER_KEY: Short = 0x24
 
 private fun AppKitWindowInput.send(
     type: NSEventType,
