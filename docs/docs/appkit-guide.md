@@ -349,6 +349,46 @@ typed `RequestError.Platform` failure, not an exception:
     }
 ```
 
+## Gamepads
+
+Gamepads are available on macOS 13 and later only. `Capability.GAMEPAD` and a
+non-null `ApplicationHost.gamepads()` follow that gate; pre-13 systems get
+`false`/`null` and no native GameController factory is opened. There is no
+silent pre-13 fallback.
+
+A connected pad emits `DeviceEvent.GamepadConnected` followed by a complete
+initial button/axis snapshot — neutral values included — during the first loop
+turns. These are snapshot notifications, not physical transitions during
+launch: a fully mapped standard pad reports 17 buttons and 6 axes, and
+`gamepads()` already lists its `GamepadInfo` (with recognized button/axis
+counts) during `onStart`. Standard controls are mapped from the actual
+GameController element names: A/B/X/Y become SOUTH/EAST/WEST/NORTH, shoulders
+become bumpers, stick clicks become LEFT/RIGHT_STICK, triggers produce both a
+digital button and an analog axis (clamped to `0.0..1.0`), Menu/Options/Home
+become START/SELECT/HOME, the dpad becomes four digital buttons (up=+Y,
+down=-Y, left=-X, right=+X, with a 0.5 press threshold), and the thumbsticks
+become four axes with Y positive up, clamped to `-1.0..1.0`. Unknown,
+ambiguous, changed-alias, kind-mismatched or non-finite inputs are ignored
+without changing the recognized counts.
+
+Portable `GamepadId`s are allocated by the backend, never derived from the
+native identity: a reconnect gets a fresh id and a fresh snapshot, a
+disconnect emits exactly one `GamepadDisconnected`, removes the info and drops
+late input. Native callbacks only append detached events to a lock-protected
+FIFO and wake the loop (so `ControlFlow.Wait` and `WaitUntil` both wake);
+delivery happens on the loop thread after pointer events, preserving per-source
+FIFO and button press/release pairs, with duplicate samples suppressed. At
+teardown the gamepad observations and then the session close before window
+teardown, so no synthetic disconnect storm occurs and no callback arrives after
+`onExit`.
+
+Rumble is intentionally not implemented: `GamepadSource.setRumble` returns
+`RequestError.Unsupported` while the source is active and `RequestError.Invalid`
+after close, and makes no haptics calls. Real-hardware validation is manual
+opt-in (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`, see Verification); the fake-native
+tests do not prove hardware behavior, and the stick/dpad sign conventions follow
+the documented GameController positive-up/positive-right axes.
+
 ## Fullscreen
 
 The F shortcut is routed by the `WindowId` of the key event — it toggles the
@@ -518,6 +558,10 @@ backend, documented rather than hidden:
 7. Display geometry is sampled, not streamed: `Monitor.bounds` reflects the last query,
    there is no hotplug notification, and multi-monitor placement is validated with fake
    sources only (single-display development machine), not on real two-display hardware.
+8. Gamepad rumble (`GamepadSource.setRumble`) reports `RequestError.Unsupported` while the
+   source is active and `RequestError.Invalid` after close; no haptics calls are made.
+   Gamepad support itself requires macOS 13+, and hardware validation is manual opt-in
+   (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), not claimed from the fake-native tests.
 
 ## Verification
 
@@ -545,7 +589,12 @@ Real Gradle tasks only; the docs task name was confirmed with
 Behavioral acceptance remains the existing native scenarios, cited by name:
 `multi-window`, `waituntil-deadline-wake`, `programmatic-request-thread` and
 `surface-loss`, plus the suspend/resume and pointer-lock drivers. They run under
-`:kadre-appkit:test` on a macOS host.
+`:kadre-appkit:test` on a macOS host. Gamepad behavior is accepted by the
+fake-native unit tests plus the forked `AppKitGamepadLoopProcessTest` scenarios
+(`wiring`, `gate-pre13`, `wait-wake`, `waituntil-wake`); real-hardware
+validation is the manual opt-in `AppKitGamepadHardwareScenarioTest`
+(`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), which prints what the backend observes for
+a human to compare with physical presses and never claims proof from fakes.
 
 ## The complete snippet
 

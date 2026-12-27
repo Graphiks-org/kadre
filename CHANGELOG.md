@@ -53,6 +53,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The AppKit backend now supports gamepads on macOS 13 and later through the
+  GameController framework (`Capability.GAMEPAD` and a non-null
+  `ApplicationHost.gamepads()` follow that gate; pre-13 opens no native
+  factory). A connected pad emits `GamepadConnected` followed by a complete
+  initial button/axis snapshot (neutral values included, delivered as snapshot
+  notifications rather than physical transitions; a fully mapped standard pad
+  reports 17 buttons and 6 axes, visible in `gamepads()` during `onStart`).
+  Standard controls map from the actual GameController element names — A/B/X/Y
+  to SOUTH/EAST/WEST/NORTH, shoulders to bumpers, stick clicks to
+  LEFT/RIGHT_STICK, triggers to both digital button and analog axis,
+  Menu/Options/Home to START/SELECT/HOME, dpad to four digital buttons, and
+  thumbsticks to four axes with Y positive up, clamped to the contract ranges —
+  while unknown, ambiguous, changed-alias, kind-mismatched or non-finite inputs
+  are ignored without changing the recognized counts. Portable `GamepadId`s are
+  allocated by the backend and a reconnect gets a fresh id and snapshot.
+  Native callbacks only append detached events to a lock-protected FIFO and
+  wake the loop; delivery runs on the loop thread after pointer events with
+  per-source FIFO, press/release pairs and duplicate suppression, and teardown
+  closes observations then session before window teardown with no synthetic
+  disconnect and no callback after `onExit`. Rumble is intentionally not
+  implemented (`RequestError.Unsupported` while active, `RequestError.Invalid`
+  after close, no haptics calls). No common ABI change; hardware validation is
+  manual opt-in (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`) and is not claimed from the
+  fake-native tests.
 - The AppKit backend now emits `WindowEvent.Text` for committed text. The managed
   content view adopts `NSTextInputClient` (all 11 required selectors) and funnels
   immediate native-string commits only from `insertText:` — NSString and
