@@ -171,6 +171,12 @@ class AppKitNativeScenariosTest {
         }
 
         val text = output.text()
+        val failed = !output.hasResultOk() ||
+            (reaped && !process.isAlive && process.exitValue() != 0)
+        if (failed) {
+            println("--- scenario $scenario driver output ---")
+            println(text)
+        }
         assertTrue(reaped && !process.isAlive, "could not reap the $scenario scenario:\n$text")
         assertTrue(drain.isAlive.not(), "the $scenario output drain did not finish:\n$text")
         assertTrue(finished, "the $scenario scenario exceeded ${timeoutSeconds}s:\n$text")
