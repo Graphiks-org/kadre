@@ -273,6 +273,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes
+  key, so icon/visibility state is not lost across a resign/regain cycle and the stale
+  default arrow does not reappear; focus-invalidation failures are deferred to the loop
+  thread rather than escaping the native delegate.
 - `kadre-appkit` delivers exactly one `SurfaceEvent.Lost` per closed window, with
   `SurfaceHost.current == null` inside the callback and no input, redraw or close events
   after it; a second `close()` is a no-op. Final cleanup now closes the windows still open

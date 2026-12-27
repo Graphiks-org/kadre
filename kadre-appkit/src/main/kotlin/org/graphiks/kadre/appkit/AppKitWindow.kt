@@ -99,6 +99,8 @@ internal class AppKitWindow(
      */
     fun pollEvents(): List<WindowEvent> {
         if (isClosed) return emptyList()
+        // Focus invalidation failures are reported here, never through windowDidBecomeKey:.
+        cursorControl.rethrowFocusInvalidationFailure()
         val inputEvents = input.drain()
 
         // The mask is the only place a transition driven by the system UI shows up, and it is read on
@@ -316,6 +318,7 @@ internal class AppKitWindow(
                         onClose = newInput::requestClose,
                         onFocus = { focused ->
                             newInput.onFocus(focused)
+                            if (focused) cursor.onFocus(focused)
                             // onFocus(false) already cancelled the local composition; the native
                             // cancel runs after it so any callback it triggers finds cleared state
                             // and emits no stale commit, and focus regain has nothing to replay.
