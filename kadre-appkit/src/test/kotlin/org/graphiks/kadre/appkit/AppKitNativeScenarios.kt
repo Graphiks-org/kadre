@@ -24,6 +24,7 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.NativeAddress
@@ -3498,17 +3499,38 @@ private class MultiWindowApplication(
         }
         this.nativeB = nativeB
 
-        // Placements use the contract's global top-left point space; the REGISTRY phase verifies
-        // the actual native frames instead of assuming this geometry.
-        val margin = 40.0
-        val rightX = margin + 640.0 + 60.0
-        val positionB = if (rightX + 320.0 + margin <= displayWidth) {
-            LogicalPosition(rightX, margin)
-        } else {
-            LogicalPosition(margin, margin + 480.0 + 120.0)
+        // setPosition addresses the native frame's top-left, so budget the actual frames
+        // (including title bars) rather than the requested content sizes.
+        val frameA = nativeA.frame()
+        val frameB = nativeB.frame()
+        val placement = try {
+            placeMultiWindowFrames(
+                display = LogicalBounds(
+                    origin = LogicalPosition(displayOriginX, displayOriginY),
+                    size = LogicalSize(displayWidth, displayHeight),
+                ),
+                frameSizeA = LogicalSize(frameA.size.width, frameA.size.height),
+                frameSizeB = LogicalSize(frameB.size.width, frameB.size.height),
+            )
+        } catch (error: IllegalArgumentException) {
+            log.verify(
+                "multi-window geometry precondition fits actual native frames on the main display",
+                false,
+                error.message.orEmpty(),
+            )
+            abort(host)
+            return
         }
-        val moveA = createdA.chrome?.setPosition(LogicalPosition(margin, margin))
-        val moveB = createdB.chrome?.setPosition(positionB)
+        log.verify(
+            "multi-window geometry precondition fits actual native frames on the main display",
+            true,
+            "displayOrigin=$displayOriginX,$displayOriginY " +
+                "displaySize=${displayWidth}x$displayHeight " +
+                "frameA=${frameA.numeric()} frameB=${frameB.numeric()} " +
+                "positionA=${placement.positionA} positionB=${placement.positionB}",
+        )
+        val moveA = createdA.chrome?.setPosition(placement.positionA)
+        val moveB = createdB.chrome?.setPosition(placement.positionB)
         log.verify(
             "multi-window main A positioning succeeds",
             moveA is RequestResult.Success,
