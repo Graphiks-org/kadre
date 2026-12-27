@@ -51,3 +51,12 @@ jobs:
       - name: Run Deep Tests (JVM, Android & iOS Simulator)
         if: steps.test-strategy.outputs.strategy == 'deep'
         run: ./gradlew check --no-daemon --stacktrace
+
+      - name: Upload AppKit test results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: appkit-test-results-${{ github.run_attempt }}
+          path: kadre-appkit/build/test-results/test/*.xml
+          if-no-files-found: warn
+          retention-days: 7
