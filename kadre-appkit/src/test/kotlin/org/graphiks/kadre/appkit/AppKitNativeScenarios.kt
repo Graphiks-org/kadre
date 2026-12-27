@@ -99,8 +99,11 @@ import org.graphiks.kffi.objc.CGEventType
 import org.graphiks.kffi.objc.CGMainDisplayID
 import org.graphiks.kffi.objc.CGMouseButton
 import org.graphiks.kffi.objc.NSCursor
+import org.graphiks.kffi.objc.NSData
+import org.graphiks.kffi.objc.NSImage
 import org.graphiks.kffi.objc.NSRect
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.isEqualToData
 
 /** Run one native scenario per process, on AppKit's required first thread. */
 fun main(args: Array<String>) {
@@ -2440,6 +2443,54 @@ private fun currentCursorPosition(): CGPoint {
     }
 }
 
+private data class CursorAppearanceComparison(
+    val imageSizeMatches: Boolean,
+    val hotSpotMatches: Boolean,
+    val tiffMatches: Boolean,
+    val firstImageSize: String,
+    val secondImageSize: String,
+    val firstHotSpot: String,
+    val secondHotSpot: String,
+    val firstTiffLength: Long,
+    val secondTiffLength: Long,
+) {
+    val matches: Boolean
+        get() = imageSizeMatches && hotSpotMatches && tiffMatches
+
+    override fun toString(): String =
+        "imageSize=$firstImageSize/$secondImageSize hotSpot=$firstHotSpot/$secondHotSpot " +
+            "tiffLength=$firstTiffLength/$secondTiffLength " +
+            "imageSizeMatches=$imageSizeMatches hotSpotMatches=$hotSpotMatches tiffMatches=$tiffMatches"
+}
+
+private fun compareCursorAppearance(
+    first: NSCursor,
+    second: NSCursor,
+): CursorAppearanceComparison = autoreleasePool {
+    val firstImage = NSImage(first.image())
+    val secondImage = NSImage(second.image())
+    val firstSize = firstImage.size()
+    val secondSize = secondImage.size()
+    val firstHotSpot = first.hotSpot()
+    val secondHotSpot = second.hotSpot()
+    val firstTiff = firstImage.TIFFRepresentation()
+    val secondTiff = secondImage.TIFFRepresentation()
+    val firstData = NSData(firstTiff)
+    val secondData = NSData(secondTiff)
+    CursorAppearanceComparison(
+        imageSizeMatches = firstSize.width == secondSize.width && firstSize.height == secondSize.height,
+        hotSpotMatches = firstHotSpot.x == secondHotSpot.x && firstHotSpot.y == secondHotSpot.y,
+        tiffMatches = firstTiff.address() != 0L && secondTiff.address() != 0L &&
+            firstData.isEqualToData(secondTiff),
+        firstImageSize = "${firstSize.width}x${firstSize.height}",
+        secondImageSize = "${secondSize.width}x${secondSize.height}",
+        firstHotSpot = "${firstHotSpot.x},${firstHotSpot.y}",
+        secondHotSpot = "${secondHotSpot.x},${secondHotSpot.y}",
+        firstTiffLength = if (firstTiff.address() == 0L) 0L else firstData.length(),
+        secondTiffLength = if (secondTiff.address() == 0L) 0L else secondData.length(),
+    )
+}
+
 private fun warpCursor(point: CGPoint) {
     val error = CGWarpMouseCursorPosition(point)
     check(error == CGError.kCGErrorSuccess) { "CGWarpMouseCursorPosition failed: $error" }
@@ -4107,7 +4158,38 @@ private class MultiWindowApplication(
             return
         }
         if (System.nanoTime() >= phaseDeadline) {
-            log.verify(label, false, "current=$current expected=$expected")
+            val currentCursor = NSCursor(MemorySegment.ofAddress(current))
+            val expectedCursor = NSCursor(MemorySegment.ofAddress(expected))
+            val expectedAgain = expectedAddress()
+            val appearance = compareCursorAppearance(currentCursor, expectedCursor)
+            val repeatedFactory = compareCursorAppearance(
+                expectedCursor,
+                NSCursor(MemorySegment.ofAddress(expectedAgain)),
+            )
+            val matchingSystemIcons = listOf(
+                "arrow" to NSCursor.arrowCursor(),
+                "crosshair" to NSCursor.crosshairCursor(),
+                "pointingHand" to NSCursor.pointingHandCursor(),
+                "IBeam" to NSCursor.IBeamCursor(),
+                "operationNotAllowed" to NSCursor.operationNotAllowedCursor(),
+                "openHand" to NSCursor.openHandCursor(),
+                "closedHand" to NSCursor.closedHandCursor(),
+            ).mapNotNull { (name, pointer) ->
+                name.takeIf { compareCursorAppearance(currentCursor, NSCursor(pointer)).matches }
+            }
+            val mouse = NSEvent.mouseLocation()
+            val hit = NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0L)
+            log.verify(
+                label,
+                false,
+                "current=$current expected=$expected expectedAgain=$expectedAgain " +
+                    "sameAppearance=${appearance.matches} $appearance " +
+                    "factorySameAddress=${expected == expectedAgain} " +
+                    "factorySameAppearance=${repeatedFactory.matches} " +
+                    "matchingSystemIcons=$matchingSystemIcons mouse=$mouse hit=$hit " +
+                    "keyA=${nativeA?.isKeyWindow()} keyB=${nativeB?.isKeyWindow()} " +
+                    "numberA=${nativeA?.windowNumber()} numberB=${nativeB?.windowNumber()}",
+            )
             abort(host)
         }
     }
