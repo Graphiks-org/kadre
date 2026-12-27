@@ -186,6 +186,49 @@ window's rendering:
     }
 ```
 
+## Display geometry
+
+`ApplicationHost.displays()` answers the current display topology. A `Monitor` can expose its
+full bounds in the same global, primary-relative, top-left logical point space that
+`WindowChrome.setPosition` consumes: the primary display's top-left corner is the origin,
+other displays keep positive or negative coordinates, and backing scale factors do not
+rescale the space. `Monitor.bounds` is `null` when the backend cannot honestly provide that
+space — never substitute a fabricated `(0, 0)` origin — and its size is the exact logical
+size of the native sample, not a value derived back from the rounded `sizePx`, which would
+lose fractional points at non-integer scales. The example places the debug window 24/32
+points inside the first secondary display that reports bounds:
+
+```kotlin
+        // Display geometry: Monitor.bounds is the full display bounds in the same global,
+        // primary-relative, top-left logical point space that WindowChrome.setPosition
+        // consumes, so a debug window can be placed inside a secondary display. bounds is
+        // null when the backend cannot honestly provide that space; never substitute a
+        // fabricated (0, 0) origin.
+        val topology = host.displays()
+        if (topology != null) {
+            val secondaryBounds = topology.monitors()
+                .firstOrNull { it !== topology.primary }
+                ?.bounds
+            if (secondaryBounds != null) {
+                val target = LogicalPosition(
+                    secondaryBounds.origin.x + 24.0,
+                    secondaryBounds.origin.y + 32.0,
+                )
+                createdDebug.chrome?.setPosition(target)
+            }
+        }
+```
+
+Bounds are a sample taken at query time, not a streamed topology: there is no hotplug
+notification, and full `frame` bounds are not `visibleFrame` (menu bar, Dock and usable-area
+behavior stay outside this contract).
+
+Validation status: the conversions and the second-monitor placement above are proved by
+deterministic fake-source tests (right/above/left arrangements, negative origins, fractional
+sizes, mixed scales, and an independent raw-frame round-trip). They have not been validated
+on real multi-monitor hardware — the implementing machine has a single display — so a real
+two-display run remains a manual follow-up.
+
 ## Secondary-thread requests
 
 `Window.requestRedraw` and `Window.requestClose` must run on the loop thread: on
@@ -461,6 +504,9 @@ backend, documented rather than hidden:
    `RequestError.Unsupported`.
 6. No display-link or vsync-driven redraw: `WindowEvent.RedrawRequested`
    originates only from `Window.requestRedraw()`.
+7. Display geometry is sampled, not streamed: `Monitor.bounds` reflects the last query,
+   there is no hotplug notification, and multi-monitor placement is validated with fake
+   sources only (single-display development machine), not on real two-display hardware.
 
 ## Verification
 
@@ -537,6 +583,7 @@ import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalKey
@@ -652,6 +699,25 @@ private class GuideApplication(
             return
         }
         windows[createdDebug.id] = createdDebug
+
+        // Display geometry: Monitor.bounds is the full display bounds in the same global,
+        // primary-relative, top-left logical point space that WindowChrome.setPosition
+        // consumes, so a debug window can be placed inside a secondary display. bounds is
+        // null when the backend cannot honestly provide that space; never substitute a
+        // fabricated (0, 0) origin.
+        val topology = host.displays()
+        if (topology != null) {
+            val secondaryBounds = topology.monitors()
+                .firstOrNull { it !== topology.primary }
+                ?.bounds
+            if (secondaryBounds != null) {
+                val target = LogicalPosition(
+                    secondaryBounds.origin.x + 24.0,
+                    secondaryBounds.origin.y + 32.0,
+                )
+                createdDebug.chrome?.setPosition(target)
+            }
+        }
 
         // Pointer lock is an optional capability: null when the platform has
         // none. It is process-wide state with one owner — the game window

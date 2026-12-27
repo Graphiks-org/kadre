@@ -455,6 +455,19 @@ public final class org/graphiks/kadre/Key$Unidentified : org/graphiks/kadre/Key 
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class org/graphiks/kadre/LogicalBounds {
+	public fun <init> (Lorg/graphiks/kadre/LogicalPosition;Lorg/graphiks/kadre/LogicalSize;)V
+	public final fun component1 ()Lorg/graphiks/kadre/LogicalPosition;
+	public final fun component2 ()Lorg/graphiks/kadre/LogicalSize;
+	public final fun copy (Lorg/graphiks/kadre/LogicalPosition;Lorg/graphiks/kadre/LogicalSize;)Lorg/graphiks/kadre/LogicalBounds;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/LogicalBounds;Lorg/graphiks/kadre/LogicalPosition;Lorg/graphiks/kadre/LogicalSize;ILjava/lang/Object;)Lorg/graphiks/kadre/LogicalBounds;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOrigin ()Lorg/graphiks/kadre/LogicalPosition;
+	public final fun getSize ()Lorg/graphiks/kadre/LogicalSize;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class org/graphiks/kadre/LogicalPosition {
 	public fun <init> (DD)V
 	public final fun component1 ()D
@@ -515,10 +528,15 @@ public final class org/graphiks/kadre/Modifiers$Companion {
 
 public abstract interface class org/graphiks/kadre/Monitor {
 	public abstract fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
+	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
 	public abstract fun getName ()Ljava/lang/String;
 	public abstract fun getScale-bYRMArA ()D
 	public abstract fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
 	public abstract fun videoModes ()Ljava/util/List;
+}
+
+public final class org/graphiks/kadre/Monitor$DefaultImpls {
+	public static fun getBounds (Lorg/graphiks/kadre/Monitor;)Lorg/graphiks/kadre/LogicalBounds;
 }
 
 public final class org/graphiks/kadre/MouseButton : java/lang/Enum {

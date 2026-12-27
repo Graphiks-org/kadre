@@ -589,6 +589,7 @@ internal class AppKitChrome(
     initialActivateOnShow: Boolean = true,
     private val exclusiveServices: AppKitExclusiveServices,
     private val isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
+    private val mainDisplayHeight: () -> Double = ::readMainDisplayHeight,
 ) : WindowChrome {
     private var titleText: String = initialTitle
     private var decorated: Boolean = initialDecorations
@@ -727,7 +728,7 @@ internal class AppKitChrome(
         if (exclusiveControlled) {
             return RequestResult.Failure(RequestError.Invalid(EXCLUSIVE_GEOMETRY_ACTIVE))
         }
-        val point = appKitTopLeft(position, readMainDisplayHeight())
+        val point = appKitTopLeft(position, mainDisplayHeight())
             ?: return RequestResult.Failure(
                 RequestError.Invalid("position must be finite and the main display height must be positive"),
             )

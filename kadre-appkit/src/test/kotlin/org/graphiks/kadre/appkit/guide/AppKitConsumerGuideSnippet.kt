@@ -40,6 +40,7 @@ import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalKey
@@ -155,6 +156,25 @@ private class GuideApplication(
             return
         }
         windows[createdDebug.id] = createdDebug
+
+        // Display geometry: Monitor.bounds is the full display bounds in the same global,
+        // primary-relative, top-left logical point space that WindowChrome.setPosition
+        // consumes, so a debug window can be placed inside a secondary display. bounds is
+        // null when the backend cannot honestly provide that space; never substitute a
+        // fabricated (0, 0) origin.
+        val topology = host.displays()
+        if (topology != null) {
+            val secondaryBounds = topology.monitors()
+                .firstOrNull { it !== topology.primary }
+                ?.bounds
+            if (secondaryBounds != null) {
+                val target = LogicalPosition(
+                    secondaryBounds.origin.x + 24.0,
+                    secondaryBounds.origin.y + 32.0,
+                )
+                createdDebug.chrome?.setPosition(target)
+            }
+        }
 
         // Pointer lock is an optional capability: null when the platform has
         // none. It is process-wide state with one owner — the game window

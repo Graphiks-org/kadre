@@ -23,3 +23,24 @@ internal fun appKitTopLeft(position: LogicalPosition, mainDisplayHeight: Double)
 internal fun readMainDisplayHeight(): Double = Arena.ofConfined().use { arena ->
     CGDisplayBoundsTyped(arena, CGMainDisplayID()).size.height
 }
+
+/**
+ * Converts an AppKit bottom-left frame origin back into the contract's global top-left point
+ * space: the inverse of [appKitTopLeft]. For a frame whose bottom-left origin is
+ * `(frameOriginX, frameOriginY)` and whose height is [frameHeight], the frame's top-left corner
+ * sits at `(frameOriginX, mainDisplayHeight - frameOriginY - frameHeight)` in the global space.
+ *
+ * Returns `null` when any input is non-finite, the frame height is negative, or the main display
+ * height is not strictly positive: invalid geometry must never fabricate an origin.
+ */
+internal fun appKitFrameOriginToLogicalTopLeft(
+    frameOriginX: Double,
+    frameOriginY: Double,
+    frameHeight: Double,
+    mainDisplayHeight: Double,
+): LogicalPosition? {
+    if (!frameOriginX.isFinite() || !frameOriginY.isFinite() || !frameHeight.isFinite()) return null
+    if (frameHeight < 0.0) return null
+    if (!mainDisplayHeight.isFinite() || mainDisplayHeight <= 0.0) return null
+    return LogicalPosition(frameOriginX, mainDisplayHeight - frameOriginY - frameHeight)
+}

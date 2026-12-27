@@ -53,6 +53,20 @@ public data class PhysicalPosition(public val x: Int, public val y: Int)
 public data class LogicalPosition(public val x: Double, public val y: Double)
 
 /**
+ * Full bounds of a display in the global, primary-relative, top-left logical point space.
+ *
+ * The space is the one [LogicalPosition] uses: the primary display's top-left corner is the
+ * origin, other displays keep positive or negative coordinates, and backing scale factors do
+ * not rescale it. [size] is the exact logical size of the native sample, not a value derived
+ * back from the rounded [PhysicalSize], which would lose fractional points at non-integer
+ * scales.
+ */
+public data class LogicalBounds(
+    public val origin: LogicalPosition,
+    public val size: LogicalSize,
+)
+
+/**
  * System-owned margins that reduce the usable area of a surface: status bar, navigation bar,
  * display cutout, keyboard area.
  *
