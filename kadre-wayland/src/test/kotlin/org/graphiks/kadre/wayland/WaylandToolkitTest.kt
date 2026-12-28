@@ -2,66 +2,46 @@ package org.graphiks.kadre.wayland
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import org.graphiks.kffi.wayland.managed.WaylandWindowingException
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import org.graphiks.kadre.Capability
 
 class WaylandToolkitTest {
 
     @Test
-    fun outputBindingClampsVersionsAndKeepsEveryOutput() {
+    fun missingRequiredGlobalsReportsEveryAbsentGlobal() {
         val globals = listOf(
-            AdvertisedGlobal(name = 7, interfaceName = "wl_output", version = 3),
-            AdvertisedGlobal(name = 8, interfaceName = "wl_seat", version = 9),
-            AdvertisedGlobal(name = 9, interfaceName = "wl_output", version = 4),
-            AdvertisedGlobal(name = 10, interfaceName = "wl_output", version = 2),
-        )
-        val bindings = mutableListOf<Pair<Int, Int>>()
-        var roundtrips = 0
-
-        val monitors = bindOutputs<Any>(
-            globals = globals,
-            bind = { name, version ->
-                bindings += (name to version)
-                Any()
-            },
-            createMonitor = { WaylandMonitor() },
-            roundtrip = { roundtrips++; true },
+            AdvertisedGlobal(name = 7, interfaceName = "wl_compositor", version = 4),
+            AdvertisedGlobal(name = 8, interfaceName = "wl_output", version = 4),
         )
 
-        assertEquals(listOf(7 to 3, 9 to 4, 10 to 2), bindings)
-        assertEquals(3, monitors.size)
-        assertEquals(1, roundtrips)
+        assertEquals(listOf("wl_shm", "xdg_wm_base"), missingRequiredGlobals(globals))
+        assertEquals(
+            emptyList(),
+            missingRequiredGlobals(
+                globals + AdvertisedGlobal(name = 9, interfaceName = "wl_shm", version = 1) +
+                    AdvertisedGlobal(name = 10, interfaceName = "xdg_wm_base", version = 1),
+            ),
+        )
     }
 
     @Test
-    fun outputRoundtripFailureIsNotIgnored() {
-        val failure = assertFailsWith<WaylandWindowingException> {
-            bindOutputs<Any>(
-                globals = listOf(AdvertisedGlobal(name = 7, interfaceName = "wl_output", version = 4)),
-                bind = { _, _ -> Any() },
-                createMonitor = { WaylandMonitor() },
-                roundtrip = { false },
-            )
-        }
+    fun theSeatIsOptionalAndTheFirstAdvertisedOneWins() {
+        assertNull(emptyList<AdvertisedGlobal>().seatGlobal())
+        assertNull(listOf(AdvertisedGlobal(name = 7, interfaceName = "wl_output", version = 4)).seatGlobal())
 
-        assertEquals("wl_display roundtrip failed while resolving 'wl_output'", failure.message)
+        val first = AdvertisedGlobal(name = 3, interfaceName = "wl_seat", version = 7)
+        val second = AdvertisedGlobal(name = 4, interfaceName = "wl_seat", version = 5)
+        assertEquals(first, listOf(first, second).seatGlobal())
     }
 
     @Test
-    fun missingOutputBindingIsNotSilentlySkipped() {
-        var roundtripCalled = false
-
-        val failure = assertFailsWith<WaylandWindowingException> {
-            bindOutputs<Any>(
-                globals = listOf(AdvertisedGlobal(name = 7, interfaceName = "wl_output", version = 4)),
-                bind = { _, _ -> null },
-                createMonitor = { WaylandMonitor() },
-                roundtrip = { roundtripCalled = true; true },
-            )
-        }
-
-        assertEquals("failed to bind 'wl_output' global 7", failure.message)
-        assertFalse(roundtripCalled)
+    fun theClaimedCapabilitiesAreExactlyWhatTheBackendEnforces() {
+        assertTrue(Capability.DISPLAY_TOPOLOGY in WaylandToolkit.SUPPORTED_CAPABILITIES)
+        assertTrue(Capability.DISPLAY_HOTPLUG in WaylandToolkit.SUPPORTED_CAPABILITIES)
+        assertFalse(Capability.WINDOW_CHROME in WaylandToolkit.SUPPORTED_CAPABILITIES)
+        assertFalse(Capability.DECORATIONS in WaylandToolkit.SUPPORTED_CAPABILITIES)
+        assertFalse(Capability.WINDOW_POSITION in WaylandToolkit.SUPPORTED_CAPABILITIES)
     }
 }

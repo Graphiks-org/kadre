@@ -49,6 +49,10 @@ public fun main(): Unit {
                 "toolkit does not claim chrome properties it does not enforce",
                 !toolkit.supports(Capability.WINDOW_CHROME),
             )
+            verify(
+                "toolkit claims display hotplug with stable monitor identities",
+                toolkit.supports(Capability.DISPLAY_HOTPLUG),
+            )
             val driver = ConformanceDriver()
             val loop = toolkit.createEventLoop()
             try {
@@ -71,6 +75,10 @@ private class ConformanceDriver : Application {
 
     override fun onStart(host: ApplicationHost) {
         this.host = host
+        verify(
+            "every monitor carries a non-null identity",
+            host.displays()?.monitors()?.all { it.id != null } == true,
+        )
         deadline = host.now() + CONFIGURE_TIMEOUT
         host.controlFlow = ControlFlow.WaitUntil(host.now() + FRAME_BUDGET)
 

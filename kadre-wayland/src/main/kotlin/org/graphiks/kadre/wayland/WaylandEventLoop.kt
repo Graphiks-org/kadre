@@ -3,6 +3,7 @@ package org.graphiks.kadre.wayland
 import kotlin.time.Duration
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.DisplayEvent
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.posix.PosixWakeup
 import org.graphiks.kffi.wayland.managed.WaylandClient
@@ -16,7 +17,7 @@ import org.graphiks.kffi.wayland.managed.WaylandSeat
  */
 internal class WaylandEventLoop(
     private val client: WaylandClient,
-    displays: WaylandDisplays,
+    private val tracker: WaylandOutputTracker,
     seat: WaylandSeat?,
     capabilities: SeatCapabilities,
 ) : EventLoop {
@@ -29,7 +30,14 @@ internal class WaylandEventLoop(
         drainWake = { wakeup.drain() },
     )
 
-    private val host: WaylandHost = WaylandHost(client, displays, wakeup, seat, capabilities)
+    private val host: WaylandHost = WaylandHost(client, tracker, wakeup, seat, capabilities)
+
+    init {
+        // Output upcalls only record raw events and wake the loop; the drain happens here, on
+        // this thread, outside native dispatch. Lambda rather than a callable reference:
+        // PosixWakeup.signal() returns Boolean and the port takes () -> Unit.
+        tracker.installWakeUp { wakeup.signal() }
+    }
 
     private var closed: Boolean = false
 
@@ -84,7 +92,14 @@ internal class WaylandEventLoop(
                 return
             }
 
-            val delivered = host.dispatchQueued(application) + host.dispatchRequests(application)
+            // The dispatch above ran every pending upcall, which only recorded raw events; the
+            // drain below binds, publishes and coalesces on this thread, outside native dispatch.
+            val displayEvents = tracker.drainBatch()
+            val delivered = deliverBatch(
+                displayEvents,
+                deliverDisplay = { application.onDeviceEvent(it) },
+                deliverWindows = { host.dispatchQueued(application) + host.dispatchRequests(application) },
+            )
             if (host.exitRequested) return
             // A bare wakeup is application-observable even when it carried no Wayland event:
             // returning here is what allows onAboutToWait to run under Wait and WaitUntil.
@@ -124,6 +139,24 @@ internal class WaylandEventLoop(
         }
     }
 
+}
+
+/**
+ * Delivers one drained batch: every display event first, then the window events the same dispatch
+ * produced, so an application always sees a topology change before the window events that follow
+ * it. Returns the total number of delivered events.
+ */
+internal fun deliverBatch(
+    displayEvents: List<DisplayEvent>,
+    deliverDisplay: (DisplayEvent) -> Unit,
+    deliverWindows: () -> Int,
+): Int {
+    var delivered = 0
+    for (event in displayEvents) {
+        deliverDisplay(event)
+        delivered++
+    }
+    return delivered + deliverWindows()
 }
 
 /** Roughly 24 days; `poll` takes an `Int` and the contract allows any deadline. */
