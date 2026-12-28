@@ -32,6 +32,7 @@ class WaylandOutputTrackerTest {
 
     private class Fixture(
         private val bindResult: (Int, Int) -> BoundOutput? = { _, _ -> FakeBoundOutput() },
+        private val installWakeUp: Boolean = true,
     ) {
         val bindCalls = mutableListOf<Pair<Int, Int>>()
         val bindings = mutableListOf<Pair<Int, FakeBoundOutput>>()
@@ -57,7 +58,7 @@ class WaylandOutputTrackerTest {
                 },
                 reportFailure = { failures += it },
             )
-            tracker.installWakeUp { wakeCalls++ }
+            if (installWakeUp) tracker.installWakeUp { wakeCalls++ }
         }
 
         fun binding(name: Int, index: Int = 0): FakeBoundOutput =
@@ -521,5 +522,28 @@ class WaylandOutputTrackerTest {
         assertEquals(1, retried.size)
         val added = retried.single() as DisplayEvent.Added
         assertEquals(MonitorId("wayland-output-1"), added.monitor.id)
+    }
+
+    @Test
+    fun additionsClampBindsToTheirAdvertisedGlobalVersions() {
+        val fixture = Fixture()
+        fixture.tracker.enqueueGlobalAdded(7, advertisedVersion = 2)
+        fixture.tracker.enqueueGlobalAdded(8, advertisedVersion = 3)
+        fixture.tracker.enqueueGlobalAdded(9, advertisedVersion = 5)
+
+        fixture.tracker.drainBatch()
+
+        assertEquals(listOf(7 to 2, 8 to 3, 9 to 4), fixture.bindCalls)
+    }
+
+    @Test
+    fun installingWakeUpAfterAnUpcallWakesForTheQueuedEvent() {
+        val fixture = Fixture(installWakeUp = false)
+        fixture.tracker.enqueueGlobalAdded(7)
+
+        assertEquals(0, fixture.wakeCalls)
+        fixture.tracker.installWakeUp { fixture.wakeCalls++ }
+
+        assertEquals(1, fixture.wakeCalls)
     }
 }

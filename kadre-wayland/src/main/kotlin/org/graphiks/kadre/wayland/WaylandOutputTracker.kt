@@ -19,14 +19,15 @@ internal enum class RawOutputEventKind {
 }
 
 /**
- * One raw output event. Registry upcalls record only the numeric global name and the kind; the
- * state upcall additionally carries the immutable snapshot kffi builds inside its own upcall.
- * Nothing here ever binds, roundtrips or closes a native object.
+ * One raw output event. Registry upcalls record the numeric global name, the kind, and for an
+ * addition its advertised version; the state upcall additionally carries the immutable snapshot
+ * kffi builds inside its own upcall. Nothing here ever binds, roundtrips or closes a native object.
  */
 internal class RawOutputEvent(
     val kind: RawOutputEventKind,
     val globalName: Int,
     val state: WaylandOutputState?,
+    val advertisedVersion: Int? = null,
 )
 
 /** A revocable registration, adapted from the kffi listener handles. */
@@ -83,8 +84,8 @@ internal class WaylandOutputTracker(
     private var registryListener: WaylandRegistryListener? = null
 
     /** Records an announced output global. Called from the registry upcall: enqueue and wake only. */
-    internal fun enqueueGlobalAdded(globalName: Int) {
-        queue.add(RawOutputEvent(RawOutputEventKind.GLOBAL_ADDED, globalName, null))
+    internal fun enqueueGlobalAdded(globalName: Int, advertisedVersion: Int = MAX_OUTPUT_VERSION) {
+        queue.add(RawOutputEvent(RawOutputEventKind.GLOBAL_ADDED, globalName, null, advertisedVersion))
         wakeUp()
     }
 
@@ -103,6 +104,7 @@ internal class WaylandOutputTracker(
     /** Installs the loop's wakeup; the upcalls call it on every recorded event. */
     internal fun installWakeUp(wakeUp: () -> Unit) {
         this.wakeUp = wakeUp
+        if (queue.isNotEmpty()) wakeUp()
     }
 
     /**
@@ -112,8 +114,8 @@ internal class WaylandOutputTracker(
      */
     internal fun installRegistryListener(registry: WaylandRegistry) {
         registryListener = registry.addGlobalsListener(
-            onGlobal = { name, interfaceName, _ ->
-                if (interfaceName == "wl_output") enqueueGlobalAdded(name)
+            onGlobal = { name, interfaceName, version ->
+                if (interfaceName == "wl_output") enqueueGlobalAdded(name, version)
             },
             onGlobalRemove = { name -> enqueueGlobalRemoved(name) },
             onFailure = { throwable ->
@@ -170,7 +172,10 @@ internal class WaylandOutputTracker(
         while (true) {
             val event = queue.poll() ?: break
             when (event.kind) {
-                RawOutputEventKind.GLOBAL_ADDED -> processAdded(event.globalName)
+                RawOutputEventKind.GLOBAL_ADDED -> processAdded(
+                    event.globalName,
+                    event.advertisedVersion ?: MAX_OUTPUT_VERSION,
+                )
                 RawOutputEventKind.GLOBAL_REMOVED -> processRemoved(event.globalName)
                 RawOutputEventKind.STATE_DELIVERED -> {
                     val state = event.state
@@ -181,7 +186,7 @@ internal class WaylandOutputTracker(
         publish()
     }
 
-    private fun processAdded(globalName: Int) {
+    private fun processAdded(globalName: Int, advertisedVersion: Int) {
         if (entries.containsKey(globalName)) return
         // A removal still queued behind this addition retracts it: the global went away before
         // it was ever bound, and binding a name the compositor already dropped would either
@@ -189,7 +194,7 @@ internal class WaylandOutputTracker(
         if (queue.any { it.kind == RawOutputEventKind.GLOBAL_REMOVED && it.globalName == globalName }) return
 
         val output = try {
-            bindOutput(globalName, MAX_OUTPUT_VERSION)
+            bindOutput(globalName, minOf(advertisedVersion, MAX_OUTPUT_VERSION))
         } catch (failure: WaylandWindowingException) {
             reportFailure(failure.message ?: "failed to bind 'wl_output' global $globalName")
             hadFailure = true
