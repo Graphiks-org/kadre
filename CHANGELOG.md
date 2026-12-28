@@ -266,9 +266,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Known limitation of that backend: size, min-size and max-size requests are
   asynchronous. The kffi setters have no error channel, so the compositor's
   answer arrives through a later `configure`, not through the creation result.
-- Known limitation of that backend: surface scale remains fixed at `1` and
-  outputs are bound only when the toolkit connects. Scaled outputs and display
-  hotplug are outside this first version's supported envelope.
+- Known limitation of that backend: surface scale remains fixed at `1`.
+  Display hotplug is tracked for the lifetime of the connection; scaled outputs
+  remain outside this first version's supported envelope.
 - `Capability.KEYBOARD` and `Capability.POINTER` answer "does this toolkit
   deliver input at all". Both are reported from what the compositor or the
   platform announced rather than from the platform name: a headless Wayland
@@ -293,9 +293,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   field delivers no `Changed`. `Capability.DISPLAY_HOTPLUG` is claimed only by
   backends that deliver these events, guarantee non-null identifiers and publish
   a fresh immutable topology from `displays()` after each event. The headless
-  backend claims it; the Wayland and AppKit backends do not. Adding `Monitor.id`
+  and Wayland backends claim it; the AppKit backend does not. Adding `Monitor.id`
   to the interface and the new public types regenerates all `kadre` ABI dumps;
   no AppKit source or dump changes.
+- The Wayland backend tracks output hotplug for the lifetime of the connection: outputs
+  are added, changed and removed at runtime and delivered as `DisplayEvent` values through
+  `Application.onDeviceEvent`, `ApplicationHost.displays()` always returns the current
+  immutable topology, and every monitor carries a stable `Monitor.id` (a replugged output
+  receives a fresh identity). The backend now claims `Capability.DISPLAY_HOTPLUG`.
 
 ### Fixed
 - `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes
