@@ -60,6 +60,8 @@ internal class AppKitWindow(
     private val pointerTracking: ObjCPointerTracking,
     private val surfaceHost: AppKitSurfaceHost,
     override val chrome: AppKitChrome,
+    private val isMainThread: () -> Boolean,
+    private val onWakeUp: () -> Unit,
 ) : Window {
     override val surface: SurfaceHost get() = surfaceHost
 
@@ -114,11 +116,17 @@ internal class AppKitWindow(
     }
 
     override fun requestRedraw() {
-        if (!isClosed) redrawRequested = true
+        if (isClosed) return
+        check(isMainThread()) { WINDOW_REQUEST_WRONG_THREAD }
+        redrawRequested = true
+        onWakeUp()
     }
 
     override fun requestClose() {
-        if (!isClosed) input.requestClose()
+        if (isClosed) return
+        check(isMainThread()) { WINDOW_REQUEST_WRONG_THREAD }
+        input.requestClose()
+        onWakeUp()
     }
 
     fun consumeRedrawRequest(): Boolean {
@@ -184,6 +192,7 @@ internal class AppKitWindow(
             isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
             allocateWindow: () -> MemorySegment = { ObjCRuntime.allocate("NSWindow") },
             onCommandQ: (() -> Unit)? = null,
+            onWakeUp: () -> Unit = {},
         ): RequestResult<AppKitWindow> {
             if (!isMainThread()) {
                 return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
@@ -320,6 +329,8 @@ internal class AppKitWindow(
                         pointerTracking = tracking,
                         surfaceHost = surface,
                         chrome = chrome,
+                        isMainThread = isMainThread,
+                        onWakeUp = onWakeUp,
                     )
                     createdWindow = created
 

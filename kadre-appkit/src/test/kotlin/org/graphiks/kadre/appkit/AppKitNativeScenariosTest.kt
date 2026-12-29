@@ -21,6 +21,31 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun programmaticCreateWaitScenario() {
+        runScenario("programmatic-create-wait", PROGRAMMATIC_CREATE_WAIT_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun programmaticCreateWaitUntilScenario() {
+        runScenario("programmatic-create-waituntil", PROGRAMMATIC_CREATE_WAITUNTIL_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun programmaticWakeWaitScenario() {
+        runScenario("programmatic-wake-wait", PROGRAMMATIC_WAKE_WAIT_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun programmaticWakeWaitUntilScenario() {
+        runScenario("programmatic-wake-waituntil", PROGRAMMATIC_WAKE_WAITUNTIL_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun programmaticRequestThreadScenario() {
+        runScenario("programmatic-request-thread", PROGRAMMATIC_REQUEST_THREAD_TIMEOUT_SECONDS)
+    }
+
+    @Test
     fun inputScenario() {
         runScenario("input", INPUT_TIMEOUT_SECONDS)
     }
@@ -148,6 +173,11 @@ class AppKitNativeScenariosTest {
     private companion object {
         const val ACTIVATION_TIMEOUT_SECONDS: Long = 15L
         const val WAKE_TIMEOUT_SECONDS: Long = 15L
+        const val PROGRAMMATIC_CREATE_WAIT_TIMEOUT_SECONDS: Long = 11L
+        const val PROGRAMMATIC_CREATE_WAITUNTIL_TIMEOUT_SECONDS: Long = 13L
+        const val PROGRAMMATIC_WAKE_WAIT_TIMEOUT_SECONDS: Long = 11L
+        const val PROGRAMMATIC_WAKE_WAITUNTIL_TIMEOUT_SECONDS: Long = 13L
+        const val PROGRAMMATIC_REQUEST_THREAD_TIMEOUT_SECONDS: Long = 15L
         const val INPUT_TIMEOUT_SECONDS: Long = 40L
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
         const val INPUT_BURST_TIMEOUT_SECONDS: Long = 20L

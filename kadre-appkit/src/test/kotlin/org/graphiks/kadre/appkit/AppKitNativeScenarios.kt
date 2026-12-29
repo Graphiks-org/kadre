@@ -10,11 +10,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.FullscreenMode
@@ -111,6 +113,11 @@ fun main(args: Array<String>) {
         when (scenario) {
             "activation" -> runActivation(log)
             "wake" -> runWake(log)
+            "programmatic-create-wait" -> runProgrammaticCreateWait(log)
+            "programmatic-create-waituntil" -> runProgrammaticCreateWaitUntil(log)
+            "programmatic-wake-wait" -> runProgrammaticWakeWait(log)
+            "programmatic-wake-waituntil" -> runProgrammaticWakeWaitUntil(log)
+            "programmatic-request-thread" -> runProgrammaticRequestThread(log)
             "input" -> runInput(log)
             "input-burst" -> runInputBurst(log)
             "fullscreen" -> runFullscreen(log)
@@ -139,6 +146,11 @@ fun main(args: Array<String>) {
 private val SCENARIO_TIMEOUTS = mapOf(
     "activation" to 10L,
     "wake" to 10L,
+    "programmatic-create-wait" to 6L,
+    "programmatic-create-waituntil" to 8L,
+    "programmatic-wake-wait" to 6L,
+    "programmatic-wake-waituntil" to 8L,
+    "programmatic-request-thread" to 10L,
     "input" to 30L,
     "input-burst" to 15L,
     "fullscreen" to 35L,
@@ -394,6 +406,592 @@ private fun runWake(log: ScenarioLog) {
     } finally {
         pump.close()
     }
+}
+
+private fun runProgrammaticCreateWait(log: ScenarioLog) {
+    runProgrammaticTemporal(log, ProgrammaticKind.CREATE, waitUntil = false)
+}
+
+private fun runProgrammaticCreateWaitUntil(log: ScenarioLog) {
+    runProgrammaticTemporal(log, ProgrammaticKind.CREATE, waitUntil = true)
+}
+
+private fun runProgrammaticWakeWait(log: ScenarioLog) {
+    runProgrammaticTemporal(log, ProgrammaticKind.WAKE, waitUntil = false)
+}
+
+private fun runProgrammaticWakeWaitUntil(log: ScenarioLog) {
+    runProgrammaticTemporal(log, ProgrammaticKind.WAKE, waitUntil = true)
+}
+
+private fun runProgrammaticTemporal(
+    log: ScenarioLog,
+    kind: ProgrammaticKind,
+    waitUntil: Boolean,
+) {
+    val loop = AppKitEventLoop(CoreGraphicsPointerNative, PROGRAMMATIC_EVENT_MASK)
+    try {
+        loop.runBlocking(ProgrammaticTemporalApplication(log, kind, waitUntil))
+    } finally {
+        loop.close()
+    }
+}
+
+private enum class ProgrammaticKind {
+    CREATE,
+    WAKE,
+}
+
+private enum class ProgrammaticTemporalPhase {
+    PREPARE,
+    POLL_CREATED,
+    CREATE_DELIVERY,
+    REQUEST_PREPARE,
+    REQUEST_DELIVERY,
+}
+
+private class ProgrammaticTemporalApplication(
+    private val log: ScenarioLog,
+    private val kind: ProgrammaticKind,
+    private val waitUntil: Boolean,
+) : Application {
+    private val scenarioLabel = when (kind) {
+        ProgrammaticKind.CREATE -> if (waitUntil) {
+            "programmatic-create-waituntil"
+        } else {
+            "programmatic-create-wait"
+        }
+        ProgrammaticKind.WAKE -> if (waitUntil) {
+            "programmatic-wake-waituntil"
+        } else {
+            "programmatic-wake-wait"
+        }
+    }
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowA: Window? = null
+    private var windowB: Window? = null
+    private var idA: WindowId? = null
+    private var idB: WindowId? = null
+    private var nativePump: AppKitEventPump? = null
+    private var nativePollCount = 0
+    private var phase = ProgrammaticTemporalPhase.PREPARE
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var done = false
+
+    override fun onStart(host: ApplicationHost) {
+        nativePump = AppKitEventPump()
+        host.controlFlow = ControlFlow.Poll
+        beginPhase(ProgrammaticTemporalPhase.PREPARE)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (done) return
+        when (phase) {
+            ProgrammaticTemporalPhase.PREPARE -> advancePrepare(host)
+            ProgrammaticTemporalPhase.POLL_CREATED -> advancePollCreated(host)
+            ProgrammaticTemporalPhase.CREATE_DELIVERY -> advanceCreateDelivery(host)
+            ProgrammaticTemporalPhase.REQUEST_PREPARE -> advanceRequestPrepare(host)
+            ProgrammaticTemporalPhase.REQUEST_DELIVERY -> advanceRequestDelivery(host)
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        nativePump?.close()
+        nativePump = null
+    }
+
+    private fun beginPhase(next: ProgrammaticTemporalPhase) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + PROGRAMMATIC_PHASE_DEADLINE_NANOS
+        nativePollCount = 0
+    }
+
+    private fun advancePrepare(host: ApplicationHost) {
+        if (!reachMaskedQuiescence("masked quiescence before creation", host)) return
+        when (kind) {
+            ProgrammaticKind.CREATE -> {
+                beginPhase(ProgrammaticTemporalPhase.CREATE_DELIVERY)
+                arm(host)
+                createAAndB(host)
+            }
+            ProgrammaticKind.WAKE -> {
+                beginPhase(ProgrammaticTemporalPhase.POLL_CREATED)
+                createAAndB(host)
+            }
+        }
+    }
+
+    private fun createAAndB(host: ApplicationHost) {
+        val a = createWindow(host, "A")
+        if (a == null) {
+            abort(host)
+            return
+        }
+        windowA = a
+        idA = a.id
+        val b = createWindow(host, "B")
+        if (b == null) {
+            abort(host)
+            return
+        }
+        windowB = b
+        idB = b.id
+    }
+
+    private fun createWindow(host: ApplicationHost, label: String): Window? {
+        val result = host.createWindow(programmaticWindowAttributes(label))
+        val created = result.getOrNull()
+        log.verify("$scenarioLabel $label creation succeeds", created != null, result.toString())
+        return created
+    }
+
+    private fun reachMaskedQuiescence(label: String, host: ApplicationHost): Boolean {
+        val pump = nativePump
+        if (pump == null) {
+            log.verify("$scenarioLabel $label has a native pump", false)
+            abort(host)
+            return false
+        }
+        val result = pump.pump(0.0, PROGRAMMATIC_EVENT_MASK)
+        nativePollCount++
+        val observedAt = System.nanoTime()
+        if (result != AppKitPumpResult.TIMEOUT && observedAt < phaseDeadline) return false
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val quiescent = result == AppKitPumpResult.TIMEOUT && withinDeadline
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " mask=NSEventMaskApplicationDefined result=$result polls=$nativePollCount"
+        log.verify("$scenarioLabel $label reaches zero-second TIMEOUT", quiescent, detail)
+        if (!quiescent) {
+            abort(host)
+            return false
+        }
+        return true
+    }
+
+    private fun advancePollCreated(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel Poll setup has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = programmaticCreatedCount(events, a)
+        val createdB = programmaticCreatedCount(events, b)
+        val arrived = createdA > 0 && createdB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val exact = createdA == 1 && createdB == 1
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " createdA=$createdA createdB=$createdB events=$events"
+        log.verify(
+            "$scenarioLabel Poll setup Created A/B arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify("$scenarioLabel Poll setup Created A/B occur exactly once", exact, detail)
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        beginPhase(ProgrammaticTemporalPhase.REQUEST_PREPARE)
+    }
+
+    private fun advanceCreateDelivery(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel creation delivery has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = programmaticCreatedCount(events, a)
+        val createdB = programmaticCreatedCount(events, b)
+        val arrived = createdA > 0 && createdB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val exact = createdA == 1 && createdB == 1
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " createdA=$createdA createdB=$createdB events=$events"
+        log.verify(
+            "$scenarioLabel Created A/B arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify("$scenarioLabel Created A/B occur exactly once", exact, detail)
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        done = true
+        host.exit()
+    }
+
+    private fun advanceRequestPrepare(host: ApplicationHost) {
+        if (!reachMaskedQuiescence("masked quiescence before redraw/close", host)) return
+        beginPhase(ProgrammaticTemporalPhase.REQUEST_DELIVERY)
+        arm(host)
+        issueRequests(host)
+    }
+
+    private fun issueRequests(host: ApplicationHost) {
+        val a = windowA
+        val b = windowB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel request phase has open A/B windows", false)
+            abort(host)
+            return
+        }
+        a.requestRedraw()
+        a.requestRedraw()
+        b.requestRedraw()
+        b.requestClose()
+    }
+
+    private fun advanceRequestDelivery(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel request delivery has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = programmaticCreatedCount(events, a)
+        val createdB = programmaticCreatedCount(events, b)
+        val redrawA = programmaticRedrawCount(events, a)
+        val redrawB = programmaticRedrawCount(events, b)
+        val closeA = programmaticCloseCount(events, a)
+        val closeB = programmaticCloseCount(events, b)
+        val arrived = createdA > 0 && createdB > 0 && redrawA > 0 && redrawB > 0 && closeB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val bOpen = host.window(b) != null
+        val exact = createdA == 1 && createdB == 1 &&
+            redrawA == 1 && redrawB == 1 && closeA == 0 && closeB == 1 && bOpen
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " createdA=$createdA createdB=$createdB redrawA=$redrawA redrawB=$redrawB" +
+            " closeA=$closeA closeB=$closeB bOpen=$bOpen events=$events"
+        log.verify(
+            "$scenarioLabel programmatic requests arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel Created/redraw/close counts are exact and B remains open",
+            exact,
+            detail,
+        )
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        done = true
+        host.exit()
+    }
+
+    private fun arm(host: ApplicationHost) {
+        host.controlFlow = if (waitUntil) {
+            ControlFlow.WaitUntil(host.now() + PROGRAMMATIC_WAKE_HORIZON)
+        } else {
+            ControlFlow.Wait
+        }
+    }
+
+    private fun abort(host: ApplicationHost) {
+        done = true
+        host.exit()
+    }
+}
+
+private fun runProgrammaticRequestThread(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val wakeSignal = programmaticThreadWakeSignal(loop)
+    try {
+        loop.runBlocking(ProgrammaticRequestThreadApplication(log, wakeSignal))
+    } finally {
+        loop.close()
+    }
+}
+
+private fun programmaticThreadWakeSignal(loop: EventLoop): AtomicBoolean {
+    val field = AppKitEventLoop::class.java.getDeclaredField("wakeUpRequested")
+    field.isAccessible = true
+    return field.get(loop) as AtomicBoolean
+}
+
+private class ProgrammaticRequestThreadApplication(
+    private val log: ScenarioLog,
+    private val wakeSignal: AtomicBoolean,
+) : Application {
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowId: WindowId? = null
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var redrawIssued = false
+    private var closeIssued = false
+    private var done = false
+
+    override fun onStart(host: ApplicationHost) {
+        host.controlFlow = ControlFlow.Poll
+        val result = host.createWindow(programmaticWindowAttributes("thread"))
+        val created = result.getOrNull()
+        log.verify("programmatic-request-thread window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            abort(host)
+            return
+        }
+        windowId = created.id
+        if (!verifyOffThreadRejection(host, created)) {
+            abort(host)
+            return
+        }
+        val appKitWindow = created as AppKitWindow
+        val redrawMutation = appKitWindow.consumeRedrawRequest()
+        log.verify(
+            "programmatic-request-thread off-thread requestRedraw leaves consumeRedrawRequest false",
+            !redrawMutation,
+            "consumeRedrawRequest=$redrawMutation",
+        )
+        if (redrawMutation) {
+            abort(host)
+            return
+        }
+        resetPhase()
+        wakeSignal.set(false)
+        appKitWindow.requestRedraw()
+        val redrawWoke = wakeSignal.get()
+        log.verify(
+            "programmatic-request-thread valid main-thread requestRedraw wakes",
+            redrawWoke,
+            "wakeUpRequested=$redrawWoke",
+        )
+        if (!redrawWoke) {
+            abort(host)
+            return
+        }
+        redrawIssued = true
+    }
+
+    private fun resetPhase() {
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + PROGRAMMATIC_PHASE_DEADLINE_NANOS
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (done || !redrawIssued) return
+        val id = windowId
+        if (id == null) {
+            log.verify("programmatic-request-thread delivery phase has a window ID", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val created = programmaticCreatedCount(events, id)
+        val redraw = programmaticRedrawCount(events, id)
+        val close = programmaticCloseCount(events, id)
+        if (!closeIssued) {
+            val arrived = created > 0 && redraw > 0
+            if (!arrived && close == 0 && observedAt < phaseDeadline) return
+            val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+            val open = (host.window(id) as? AppKitWindow)?.isClosed == false
+            val exact = created == 1 && redraw == 1 && close == 0 &&
+                events.all { it.first == id } && open
+            val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+                " phase=redraw created=$created redraw=$redraw close=$close open=$open events=$events"
+            log.verify(
+                "programmatic-request-thread valid main-thread requestRedraw arrives by the phase deadline",
+                arrived && withinDeadline,
+                detail,
+            )
+            log.verify(
+                "programmatic-request-thread redraw phase rejects off-thread mutation and phantom CloseRequested",
+                exact,
+                detail,
+            )
+            if (!arrived || !exact || !withinDeadline) {
+                abort(host)
+                return
+            }
+            issueValidClose(host, id)
+            return
+        }
+        val arrived = created > 0 && redraw > 0 && close > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val open = (host.window(id) as? AppKitWindow)?.isClosed == false
+        val exact = created == 1 && redraw == 1 && close == 1 &&
+            events.all { it.first == id } && open
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " phase=close created=$created redraw=$redraw close=$close open=$open events=$events"
+        log.verify(
+            "programmatic-request-thread valid main-thread requests arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify(
+            "programmatic-request-thread rejected calls leave no lost or phantom queue entries",
+            exact,
+            detail,
+        )
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        done = true
+        host.exit()
+    }
+
+    private fun issueValidClose(host: ApplicationHost, id: WindowId) {
+        val appKitWindow = host.window(id) as? AppKitWindow
+        if (appKitWindow == null || appKitWindow.isClosed) {
+            log.verify(
+                "programmatic-request-thread valid close phase has an open AppKitWindow",
+                false,
+                "window=${host.window(id)}",
+            )
+            abort(host)
+            return
+        }
+        resetPhase()
+        wakeSignal.set(false)
+        appKitWindow.requestClose()
+        val closeWoke = wakeSignal.get()
+        log.verify(
+            "programmatic-request-thread valid main-thread requestClose wakes",
+            closeWoke,
+            "wakeUpRequested=$closeWoke",
+        )
+        if (!closeWoke) {
+            abort(host)
+            return
+        }
+        closeIssued = true
+    }
+
+    private fun verifyOffThreadRejection(host: ApplicationHost, created: Window): Boolean {
+        val redrawOutcome = AtomicReference<Result<Unit>?>(null)
+        val closeOutcome = AtomicReference<Result<Unit>?>(null)
+        val creationOutcome = AtomicReference<RequestResult<Window>?>(null)
+        val redrawWakeObserved = AtomicBoolean(true)
+        val closeWakeObserved = AtomicBoolean(true)
+        val creationWakeObserved = AtomicBoolean(true)
+        val joinDeadline = System.nanoTime() + THREAD_JOIN_MILLIS * NANOS_PER_MILLI
+        val thread = Thread {
+            wakeSignal.set(false)
+            redrawOutcome.set(runCatching { created.requestRedraw() })
+            redrawWakeObserved.set(wakeSignal.get())
+            wakeSignal.set(false)
+            closeOutcome.set(runCatching { created.requestClose() })
+            closeWakeObserved.set(wakeSignal.get())
+            wakeSignal.set(false)
+            creationOutcome.set(host.createWindow(programmaticWindowAttributes("off-thread-control")))
+            creationWakeObserved.set(wakeSignal.get())
+        }.apply {
+            name = "appkit-programmatic-request-thread"
+            isDaemon = true
+            start()
+        }
+        thread.join(THREAD_JOIN_MILLIS)
+        val observedAt = System.nanoTime()
+        val withinDeadline = observedWithinDeadline(observedAt, joinDeadline)
+        val finished = !thread.isAlive
+        log.verify(
+            "programmatic-request-thread off-thread caller finishes within the bounded join",
+            finished && withinDeadline,
+            "alive=${thread.isAlive} observedAt=$observedAt joinDeadline=$joinDeadline",
+        )
+        if (!finished || !withinDeadline) return false
+
+        val creation = creationOutcome.get()
+        val creationRejected = creation is RequestResult.Failure &&
+            creation.error is RequestError.Invalid &&
+            creation.error.message == WINDOW_REQUEST_WRONG_THREAD
+        val redrawRejected = isProgrammaticWrongThreadFailure(redrawOutcome.get())
+        val closeRejected = isProgrammaticWrongThreadFailure(closeOutcome.get())
+        val creationWakeFree = !creationWakeObserved.get()
+        val redrawWakeFree = !redrawWakeObserved.get()
+        val closeWakeFree = !closeWakeObserved.get()
+        log.verify(
+            "programmatic-request-thread off-thread createWindow reports Invalid as a control",
+            creationRejected,
+            "outcome=$creation",
+        )
+        log.verify(
+            "programmatic-request-thread off-thread requestRedraw throws WINDOW_REQUEST_WRONG_THREAD",
+            redrawRejected,
+            "outcome=${redrawOutcome.get()}",
+        )
+        log.verify(
+            "programmatic-request-thread off-thread requestClose throws WINDOW_REQUEST_WRONG_THREAD",
+            closeRejected,
+            "outcome=${closeOutcome.get()}",
+        )
+        log.verify(
+            "programmatic-request-thread off-thread createWindow does not wake",
+            creationWakeFree,
+            "wakeUpRequested=${creationWakeObserved.get()}",
+        )
+        log.verify(
+            "programmatic-request-thread off-thread requestRedraw does not wake",
+            redrawWakeFree,
+            "wakeUpRequested=${redrawWakeObserved.get()}",
+        )
+        log.verify(
+            "programmatic-request-thread off-thread requestClose does not wake",
+            closeWakeFree,
+            "wakeUpRequested=${closeWakeObserved.get()}",
+        )
+        return creationRejected && redrawRejected && closeRejected &&
+            creationWakeFree && redrawWakeFree && closeWakeFree
+    }
+
+    private fun abort(host: ApplicationHost) {
+        done = true
+        host.exit()
+    }
+}
+
+private fun programmaticWindowAttributes(label: String): WindowAttributes = WindowAttributes(
+    title = "kadre programmatic request $label",
+    size = LogicalSize(320.0, 240.0),
+    visible = false,
+)
+
+private fun programmaticCreatedCount(
+    events: List<Pair<WindowId, WindowEvent>>,
+    id: WindowId,
+): Int = events.count {
+    it.first == id && (it.second as? WindowEvent.Surface)?.event is SurfaceEvent.Created
+}
+
+private fun programmaticRedrawCount(events: List<Pair<WindowId, WindowEvent>>, id: WindowId): Int =
+    events.count { it.first == id && it.second == WindowEvent.RedrawRequested }
+
+private fun programmaticCloseCount(events: List<Pair<WindowId, WindowEvent>>, id: WindowId): Int =
+    events.count { it.first == id && it.second == WindowEvent.CloseRequested }
+
+private fun isProgrammaticWrongThreadFailure(outcome: Result<Unit>?): Boolean {
+    val failure = outcome?.exceptionOrNull()
+    return failure is IllegalStateException && failure.message == WINDOW_REQUEST_WRONG_THREAD
+}
+
+private fun programmaticTimingDetail(startedAt: Long, deadline: Long, observedAt: Long): String {
+    val elapsedMs = (observedAt - startedAt) / NANOS_PER_MILLI
+    val lateByMs = (observedAt - deadline).coerceAtLeast(0L) / NANOS_PER_MILLI
+    return "elapsedMs=$elapsedMs observedAt=$observedAt phaseDeadline=$deadline lateByMs=$lateByMs"
 }
 
 private fun postForeignApplicationDefinedEvent(application: NSApplication) {
@@ -4145,6 +4743,9 @@ private fun pace(host: ApplicationHost) {
 
 private val NO_MODIFIERS = NSEventModifierFlags(0L)
 private val FRAME_PACE = 16.milliseconds
+private val PROGRAMMATIC_WAKE_HORIZON = 4.seconds
+private val PROGRAMMATIC_EVENT_MASK = NSEventMask.NSEventMaskApplicationDefined
+private const val PROGRAMMATIC_PHASE_DEADLINE_NANOS: Long = 2_000_000_000L
 private const val WAKE_DELAY_MILLIS: Long = 700L
 private const val MIN_WAKE_ELAPSED_MILLIS: Long = 600L
 private const val WAKE_PUMP_TIMEOUT_SECONDS: Double = 5.0

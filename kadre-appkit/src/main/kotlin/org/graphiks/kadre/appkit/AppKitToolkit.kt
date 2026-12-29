@@ -10,6 +10,7 @@ import kotlin.time.toDuration
 import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSApplicationActivationOptions
 import org.graphiks.kffi.objc.NSApplicationActivationPolicy
+import org.graphiks.kffi.objc.NSEventMask
 import org.graphiks.kffi.objc.NSRunningApplication
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.appkit.AppKitProcessActivation
@@ -93,7 +94,13 @@ public class AppKitToolkit() : DesktopToolkit {
  */
 public class AppKitEventLoop internal constructor(
     private val pointerNative: AppKitPointerNative,
+    private val eventMask: NSEventMask,
 ) : EventLoop {
+    internal constructor(pointerNative: AppKitPointerNative) : this(
+        pointerNative,
+        NSEventMask.NSEventMaskAny,
+    )
+
     @Volatile
     private var closed: Boolean = false
     private val wakeUpRequested: AtomicBoolean = AtomicBoolean(false)
@@ -166,7 +173,7 @@ public class AppKitEventLoop internal constructor(
 
     private fun step(host: AppKitHost, application: Application, eventPump: AppKitEventPump) {
         host.retryExclusiveRecoveries()
-        eventPump.pump(waitSeconds(host))
+        eventPump.pump(waitSeconds(host), eventMask)
         // A wake that races this reset still has its event queued, so the next pump cannot sleep
         // through it even when the flag was consumed here.
         wakeUpRequested.set(false)
@@ -285,11 +292,13 @@ private class AppKitHost(
             pointerLocks,
             exclusiveServices,
             onCommandQ = ::requestCloseFromApplication,
+            onWakeUp = onWakeUp,
         )
         if (created is RequestResult.Failure) return created
         val window = (created as RequestResult.Success).value
         windows.add(window)
         pending.addLast(id to window.createdEvent())
+        onWakeUp()
         return created
     }
 
