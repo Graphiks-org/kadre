@@ -291,6 +291,7 @@ internal class AppKitWindow(
                         initialResizable = attributes.resizable,
                         initialVisible = attributes.visible,
                         initialFullscreen = requestedFullscreen is FullscreenMode.Borderless,
+                        initialActivateOnShow = attributes.activateOnShow,
                         exclusiveServices = exclusiveServices,
                         isMainThread = isMainThread,
                     )
@@ -320,10 +321,16 @@ internal class AppKitWindow(
                         chrome.level = attributes.level
                     }
                     if (attributes.visible) {
-                        nativeWindow.makeKeyAndOrderFront(MemorySegment.NULL)
-                        nativeWindow.orderFrontRegardless()
-                        check(nativeWindow.makeFirstResponder(contentView.ptr)) {
-                            "AppKit refused the managed content view as first responder"
+                        if (attributes.activateOnShow) {
+                            nativeWindow.makeKeyAndOrderFront(MemorySegment.NULL)
+                            nativeWindow.orderFrontRegardless()
+                            check(nativeWindow.makeFirstResponder(contentView.ptr)) {
+                                "AppKit refused the managed content view as first responder"
+                            }
+                        } else {
+                            // Shown without being made key; setInitialFirstResponder still lets a
+                            // later native click focus the interactive view.
+                            nativeWindow.orderFrontRegardless()
                         }
                     }
                     when (requestedFullscreen) {
@@ -537,6 +544,7 @@ internal class AppKitChrome(
     initialResizable: Boolean,
     initialVisible: Boolean,
     initialFullscreen: Boolean,
+    initialActivateOnShow: Boolean = true,
     private val exclusiveServices: AppKitExclusiveServices,
     private val isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
 ) : WindowChrome {
@@ -544,6 +552,7 @@ internal class AppKitChrome(
     private var decorated: Boolean = initialDecorations
     private var resizeable: Boolean = initialResizable
     private var visibleNow: Boolean = initialVisible
+    private val activateOnShow: Boolean = initialActivateOnShow
     private val fullscreen: FullscreenIntent = FullscreenIntent(initialFullscreen)
     private val exclusiveController = AppKitExclusiveController(
         window = native,
@@ -786,7 +795,9 @@ internal class AppKitChrome(
 
     private fun setNativeVisible(value: Boolean) {
         if (value) {
-            native.makeKeyAndOrderFront(MemorySegment.NULL)
+            if (activateOnShow) {
+                native.makeKeyAndOrderFront(MemorySegment.NULL)
+            }
             native.orderFrontRegardless()
         } else {
             native.orderOut(MemorySegment.NULL)

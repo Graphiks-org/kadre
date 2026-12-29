@@ -47,6 +47,14 @@ public data class WindowAttributes(
      * imposing one on every consumer.
      */
     public val appId: String = "",
+    /**
+     * Whether showing the window also activates (focuses) it.
+     *
+     * The default `true` preserves current behavior. AppKit honors `false` by showing the window
+     * without making it key; a later native click may still focus an interactive window. Other
+     * backends currently ignore this AppKit-specific policy and keep their existing behavior.
+     */
+    public val activateOnShow: Boolean = true,
 )
 
 /**
@@ -70,7 +78,12 @@ public data class WindowAttributes(
 public interface WindowChrome {
     public var title: String
 
-    /** Show or hide the window. Hiding must not destroy the surface. */
+    /**
+     * Show or hide the window. Hiding must not destroy the surface.
+     *
+     * On AppKit, whether showing also makes the window key is governed by
+     * [WindowAttributes.activateOnShow].
+     */
     public var visible: Boolean
 
     public var resizable: Boolean
