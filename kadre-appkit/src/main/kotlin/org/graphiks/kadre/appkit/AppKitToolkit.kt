@@ -50,8 +50,11 @@ import org.graphiks.kadre.WindowId
  * outermost interpretation chain when Return is interpreted as only `insertNewline:` with no commit
  * anywhere in that chain. Marked (IME) text is tracked per window but never emitted, raw `NSEvent`
  * responder strings are never exposed as text, and focus loss or close cancels the composition without
- * a stale commit. Inline marked-text display, per-character candidate geometry, real IME composition
- * validation and layout-dependent Command+Q remain out of scope.
+ * a stale commit. Inline marked-text display, per-character candidate geometry and real IME
+ * composition validation remain out of scope. Command+Q is detected from the logical `q`/`Q` produced
+ * by the active layout: shortcut detection translates with Command alone, so Shift, Option, Control
+ * and Caps Lock do not disable it, while the delivered Key event keeps its real modifiers and logical
+ * value. If no logical q/Q can be translated, the backend does not fall back to a physical keycode.
  *
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * cursor icons and visibility are installed through each content view's cursor rects. Pointer

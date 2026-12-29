@@ -59,8 +59,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   loop turn and revalidated when the input source changes; releases reuse their
   press value. `null` means no translation was attempted, while
   `Key.Unidentified` reports an unrepresentable result. Dead-key text
-  composition remains owned by AppKit, layout-dependent Command+Q is unchanged,
-  and there is no public ABI change.
+  composition remains owned by AppKit, and there is no public ABI change.
 - The AppKit backend now supports gamepads on macOS 13 and later through the
   GameController framework (`Capability.GAMEPAD` and a non-null
   `ApplicationHost.gamepads()` follow that gate; pre-13 opens no native
@@ -311,6 +310,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   receives a fresh identity). The backend now claims `Capability.DISPLAY_HOTPLUG`.
 
 ### Fixed
+- `kadre-appkit` detects Command+Q from the logical `q`/`Q` produced by the
+  active keyboard layout instead of the US physical keycode `0x0C`. Shortcut
+  detection translates with Command alone, preserving CloseRequested with
+  Shift, Option, Control and Caps Lock as well as the existing close fan-out;
+  the delivered Key event keeps its real modifiers and logical value. Unknown
+  or unrepresentable translations never fall back to a physical keycode. No
+  public ABI changes.
 - `kadre-appkit` preserves events beyond the 256-event pump limit. The pump
   previously dequeued one additional event before stopping, dropping it; it now
   leaves the next event queued for the following turn, preserving FIFO order.

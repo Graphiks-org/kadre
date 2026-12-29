@@ -4,6 +4,7 @@ package org.graphiks.kadre.appkit
 
 import java.lang.foreign.MemorySegment
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kffi.objc.CGEventSourceKeyState
@@ -27,7 +28,7 @@ import org.graphiks.kffi.objc.NSWindow
  */
 internal class AppKitWindowInput(
     private var onCommandQ: (() -> Unit)? = null,
-    logicalKey: AppKitLogicalKey = { _, _ -> null },
+    private val logicalKey: AppKitLogicalKey = { _, _ -> null },
 ) {
     private val state = AppKitInputState(logicalKey)
     private val composition = AppKitTextComposition()
@@ -58,8 +59,14 @@ internal class AppKitWindowInput(
             NSEventType.NSEventTypeKeyDown -> {
                 val flags = event.modifierFlags()
                 val keyCode = event.keyCode()
-                enqueue(state.key(keyCode, true, event.isARepeat(), appKitModifiers(flags)))
-                if (isCommandQ(type, flags, keyCode)) {
+                val keyEvent = state.key(keyCode, true, event.isARepeat(), appKitModifiers(flags))
+                enqueue(keyEvent)
+                val shortcutLogical = if (flags.contains(NSEventModifierFlags.NSEventModifierFlagCommand)) {
+                    logicalKey(keyCode, Modifiers(Modifiers.META))
+                } else {
+                    null
+                }
+                if (isCommandQ(type, flags, shortcutLogical)) {
                     // Cmd-Q replaces the local close with the host callback when one is wired, so
                     // exactly one CloseRequested per open window results by construction rather
                     // than by timing. The null fallback keeps the standalone/test local close.

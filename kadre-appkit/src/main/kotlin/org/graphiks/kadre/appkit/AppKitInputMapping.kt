@@ -249,10 +249,10 @@ internal fun appKitScrollDelta(
 internal fun isCommandQ(
     type: NSEventType,
     modifiers: NSEventModifierFlags,
-    keyCode: Short,
+    logical: Key?,
 ): Boolean = type == NSEventType.NSEventTypeKeyDown &&
-    keyCode == COMMAND_Q_KEY_CODE &&
-    modifiers.contains(NSEventModifierFlags.NSEventModifierFlagCommand)
+    modifiers.contains(NSEventModifierFlags.NSEventModifierFlagCommand) &&
+    (logical == Key.Character('q') || logical == Key.Character('Q'))
 
 /**
  * Keyboard state for one window. Regular keyDown/keyUp events carry an explicit direction. A keyDown
@@ -330,5 +330,4 @@ internal class AppKitInputState(
     )
 }
 
-private const val COMMAND_Q_KEY_CODE: Short = 0x0C
 private const val FN_KEY_CODE: Short = 0x3F

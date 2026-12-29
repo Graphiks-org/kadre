@@ -12,6 +12,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.Key
+import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
@@ -206,7 +207,7 @@ class AppKitWindowInputTest {
     @Test
     fun commandQWithHostCallbackFiresItOnceAndKeepsKeyQWithoutLocalClose() {
         var callbackCount = 0
-        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ }, logicalKey = US_LOGICAL_KEYS)
 
         input.send(
             NSEventType.NSEventTypeKeyDown,
@@ -227,7 +228,7 @@ class AppKitWindowInputTest {
 
     @Test
     fun commandQWithoutHostCallbackFallsBackToExactlyOneLocalCloseAfterKeyQ() {
-        val input = AppKitWindowInput()
+        val input = AppKitWindowInput(logicalKey = US_LOGICAL_KEYS)
 
         input.send(
             NSEventType.NSEventTypeKeyDown,
@@ -246,7 +247,7 @@ class AppKitWindowInputTest {
     @Test
     fun qWithoutCommandAndCommandWithAnotherKeyDoNotRequestClose() {
         var callbackCount = 0
-        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ }, logicalKey = US_LOGICAL_KEYS)
 
         input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = COMMAND_Q_KEY)
         input.send(
@@ -264,7 +265,7 @@ class AppKitWindowInputTest {
     @Test
     fun closeClearsTheHostCallbackEdgeAndCmdQBeforeCloseIsUnchanged() {
         var callbackCount = 0
-        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ }, logicalKey = US_LOGICAL_KEYS)
         // Reflection on the internal field avoids adding a production test API; no GC is involved,
         // so the retention proof is deterministic.
         val callbackField = AppKitWindowInput::class.java.getDeclaredField("onCommandQ").apply {
@@ -299,6 +300,130 @@ class AppKitWindowInputTest {
     }
 
     @Test
+    fun commandQUsesTheLogicalFrenchPositionAndPreservesTheRealEvent() {
+        var callbackCount = 0
+        val providerCalls = mutableListOf<Modifiers>()
+        val input = AppKitWindowInput(
+            onCommandQ = { callbackCount++ },
+            logicalKey = { _, modifiers ->
+                providerCalls += modifiers
+                if (modifiers == Modifiers(Modifiers.META)) {
+                    Key.Character('q')
+                } else {
+                    Key.Character('œ')
+                }
+            },
+        )
+        val realModifiers = NSEventModifierFlags.NSEventModifierFlagCommand +
+            NSEventModifierFlags.NSEventModifierFlagOption
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = A_KEY,
+            modifiers = realModifiers,
+        )
+
+        assertEquals(1, callbackCount)
+        val events = input.drain()
+        val key = events.filterIsInstance<WindowEvent.Key>().single()
+        assertEquals(Key.Character('œ'), key.logical)
+        assertEquals(Modifiers(Modifiers.META or Modifiers.ALT), key.modifiers)
+        assertEquals(
+            listOf(Modifiers(Modifiers.META or Modifiers.ALT), Modifiers(Modifiers.META)),
+            providerCalls,
+        )
+        assertEquals(1, events.size)
+    }
+
+    @Test
+    fun commandQDoesNotCloseWhenThePhysicalQPositionProducesAnotherLogicalKey() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(
+            onCommandQ = { callbackCount++ },
+            logicalKey = { _, _ -> Key.Character('a') },
+        )
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(0, callbackCount)
+        assertTrue(input.drain().none { it == WindowEvent.CloseRequested })
+    }
+
+    @Test
+    fun commandQDoesNotFallBackToThePhysicalQPositionWhenTranslationIsUnavailable() {
+        listOf<Key?>(null, Key.Unidentified).forEach { logical ->
+            var callbackCount = 0
+            val input = AppKitWindowInput(
+                onCommandQ = { callbackCount++ },
+                logicalKey = { _, _ -> logical },
+            )
+
+            input.send(
+                NSEventType.NSEventTypeKeyDown,
+                x = 0.0,
+                y = 0.0,
+                keyCode = COMMAND_Q_KEY,
+                modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+            )
+
+            assertEquals(0, callbackCount, "logical=$logical")
+            assertTrue(input.drain().none { it == WindowEvent.CloseRequested })
+        }
+    }
+
+    @Test
+    fun commandQIgnoresExtraModifiersOnlyForShortcutDetection() {
+        val command = NSEventModifierFlags.NSEventModifierFlagCommand
+        val cases = listOf(
+            Modifiers(Modifiers.META) to command,
+            Modifiers(Modifiers.META or Modifiers.SHIFT) to
+                (command + NSEventModifierFlags.NSEventModifierFlagShift),
+            Modifiers(Modifiers.META or Modifiers.ALT) to
+                (command + NSEventModifierFlags.NSEventModifierFlagOption),
+            Modifiers(Modifiers.META or Modifiers.CONTROL) to
+                (command + NSEventModifierFlags.NSEventModifierFlagControl),
+            Modifiers(Modifiers.META or Modifiers.CAPS_LOCK) to
+                (command + NSEventModifierFlags.NSEventModifierFlagCapsLock),
+        )
+
+        cases.forEach { (expectedModifiers, flags) ->
+            var callbackCount = 0
+            val input = AppKitWindowInput(
+                onCommandQ = { callbackCount++ },
+                logicalKey = { _, modifiers ->
+                    if (modifiers == Modifiers(Modifiers.META)) {
+                        Key.Character('q')
+                    } else {
+                        Key.Character('x')
+                    }
+                },
+            )
+
+            input.send(
+                NSEventType.NSEventTypeKeyDown,
+                x = 0.0,
+                y = 0.0,
+                keyCode = A_KEY,
+                modifiers = flags,
+            )
+
+            assertEquals(1, callbackCount, "modifiers=$expectedModifiers")
+            val events = input.drain()
+            val key = events.filterIsInstance<WindowEvent.Key>().single()
+            assertEquals(expectedModifiers, key.modifiers)
+            assertEquals(1, events.size)
+        }
+    }
+
+    @Test
     fun keyDownInterpretsAfterThePhysicalKeyAndKeyUpDoesNotInterpret() {
         val input = AppKitWindowInput()
         val interpreted = mutableListOf<Short>()
@@ -324,7 +449,7 @@ class AppKitWindowInputTest {
     @Test
     fun commandKeyDownSkipsInterpretationAndCommandQKeepsExactlyOneClose() {
         var interpretations = 0
-        val input = AppKitWindowInput()
+        val input = AppKitWindowInput(logicalKey = US_LOGICAL_KEYS)
         input.interpreter = {
             interpretations++
             input.onInsertText("a", TextRange(0L, 0L))
@@ -805,6 +930,10 @@ class AppKitWindowInputTest {
 private const val COMMAND_Q_KEY: Short = 12
 private const val A_KEY: Short = 0
 private const val ENTER_KEY: Short = 0x24
+
+private val US_LOGICAL_KEYS: AppKitLogicalKey = { keyCode, _ ->
+    if (keyCode == COMMAND_Q_KEY) Key.Character('q') else Key.Character('a')
+}
 
 private fun AppKitWindowInput.send(
     type: NSEventType,
