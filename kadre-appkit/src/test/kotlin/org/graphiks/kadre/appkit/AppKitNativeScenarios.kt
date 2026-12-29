@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.system.exitProcess
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import org.graphiks.kadre.Application
@@ -124,6 +125,8 @@ fun main(args: Array<String>) {
             "programmatic-wake-wait" -> runProgrammaticWakeWait(log)
             "programmatic-wake-waituntil" -> runProgrammaticWakeWaitUntil(log)
             "programmatic-request-thread" -> runProgrammaticRequestThread(log)
+            "wait-no-spin-redraw" -> runWaitNoSpinRedraw(log)
+            "waituntil-deadline-wake" -> runWaitUntilDeadlineWake(log)
             "input" -> runInput(log)
             "input-burst" -> runInputBurst(log)
             "fullscreen" -> runFullscreen(log)
@@ -161,6 +164,8 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "programmatic-wake-wait" to 6L,
     "programmatic-wake-waituntil" to 8L,
     "programmatic-request-thread" to 10L,
+    "wait-no-spin-redraw" to 10L,
+    "waituntil-deadline-wake" to 15L,
     "input" to 30L,
     "input-burst" to 15L,
     "fullscreen" to 35L,
@@ -1239,6 +1244,709 @@ private fun postForeignApplicationDefinedEvent(application: NSApplication) {
         )
         check(event != MemorySegment.NULL) { "AppKit could not create the foreign event" }
         application.postEvent_atStart(event, false)
+    }
+}
+
+private fun runWaitNoSpinRedraw(log: ScenarioLog) {
+    val loop = AppKitEventLoop(CoreGraphicsPointerNative, PROGRAMMATIC_EVENT_MASK)
+    try {
+        loop.runBlocking(WaitNoSpinRedrawApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private fun runWaitUntilDeadlineWake(log: ScenarioLog) {
+    val loop = AppKitEventLoop(CoreGraphicsPointerNative, PROGRAMMATIC_EVENT_MASK)
+    try {
+        loop.runBlocking(WaitUntilDeadlineWakeApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+/** Outcome of one masked quiescence probe; see [probeMaskedQuiescence]. */
+private enum class MaskedQuiescenceProbe {
+    QUIESCENT,
+    RETRY,
+    FAILED,
+}
+
+/**
+ * One zero-second probe of the application-defined mask, shared by the frame-pacing scenarios.
+ * Mirrors the programmatic scenarios' reachMaskedQuiescence: a non-TIMEOUT result before the phase
+ * deadline is a silent [MaskedQuiescenceProbe.RETRY]; otherwise the probe is verified and reported
+ * as [MaskedQuiescenceProbe.QUIESCENT] or [MaskedQuiescenceProbe.FAILED].
+ */
+private fun probeMaskedQuiescence(
+    pump: AppKitEventPump,
+    log: ScenarioLog,
+    label: String,
+    phaseStartedAt: Long,
+    phaseDeadline: Long,
+    pollCount: Int,
+): MaskedQuiescenceProbe {
+    val result = pump.pump(0.0, PROGRAMMATIC_EVENT_MASK)
+    val observedAt = System.nanoTime()
+    if (result != AppKitPumpResult.TIMEOUT && observedAt < phaseDeadline) {
+        return MaskedQuiescenceProbe.RETRY
+    }
+    val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+    val quiescent = result == AppKitPumpResult.TIMEOUT && withinDeadline
+    val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+        " mask=NSEventMaskApplicationDefined result=$result polls=$pollCount"
+    log.verify("$label reaches zero-second TIMEOUT", quiescent, detail)
+    return if (quiescent) MaskedQuiescenceProbe.QUIESCENT else MaskedQuiescenceProbe.FAILED
+}
+
+private enum class WaitNoSpinRedrawPhase {
+    PREPARE,
+    QUIESCENCE,
+    SETTLE,
+    FOREIGN_CONTROL,
+    REDRAW_DELIVERY,
+    DONE,
+}
+
+/**
+ * PR 8 characterization: two invisible windows at masked quiescence, then an armed [ControlFlow.Wait].
+ * Turns are counted only from the arming turn on. The bounded settle may contain at most one
+ * post-initiation turn, with zero redraw callbacks before any request. A settle turn is accepted
+ * only when it begins after wake initiation: [settleWakeInitiatedAtTurnStart] snapshots
+ * [settleWakeInitiated] at the very start of the turn, and the settle thread sets
+ * [settleWakeInitiated] immediately before `wakeUp()`. The flag excludes turns that begin before
+ * initiation but does NOT prove the cause or payload of a later turn; payload-level WAKE/EVENTS
+ * discrimination is covered by the existing `wake` scenario. A foreign application-defined event
+ * then shows an unrelated event delivers no redraw, and the A/A/B requests must coalesce to exactly
+ * one [WindowEvent.RedrawRequested] per correct [WindowId], delivered within the existing phase
+ * deadline.
+ */
+private class WaitNoSpinRedrawApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private val scenarioLabel = "wait-no-spin-redraw"
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowA: Window? = null
+    private var windowB: Window? = null
+    private var idA: WindowId? = null
+    private var idB: WindowId? = null
+    private var nsApplication: NSApplication? = null
+    private var nativePump: AppKitEventPump? = null
+    private var phase = WaitNoSpinRedrawPhase.PREPARE
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var nativePollCount = 0
+    private var armed = false
+    private val settleWakeInitiated = AtomicBoolean(false)
+    private var settleWakeInitiatedAtTurnStart = false
+    private var turnsSinceArm = 0
+    private var armedAtNanos = 0L
+    private var done = false
+
+    override fun onStart(host: ApplicationHost) {
+        // Post-launch: runBlocking calls onStart only after AppKitApplication.ensureLaunched().
+        nsApplication = NSApplication(NSApplication.sharedApplication())
+        nativePump = AppKitEventPump()
+        host.controlFlow = ControlFlow.Poll
+        val resultA = host.createWindow(programmaticWindowAttributes("wait-no-spin A"))
+        val createdA = resultA.getOrNull()
+        log.verify("$scenarioLabel A creation succeeds", createdA != null, resultA.toString())
+        if (createdA == null) {
+            abort(host)
+            return
+        }
+        windowA = createdA
+        idA = createdA.id
+        val resultB = host.createWindow(programmaticWindowAttributes("wait-no-spin B"))
+        val createdB = resultB.getOrNull()
+        log.verify("$scenarioLabel B creation succeeds", createdB != null, resultB.toString())
+        if (createdB == null) {
+            abort(host)
+            return
+        }
+        windowB = createdB
+        idB = createdB.id
+        beginPhase(WaitNoSpinRedrawPhase.PREPARE)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        // Turn-start snapshot, taken before the done check and before any turn processing:
+        // advanceSettle judges only whether this turn BEGAN after wake initiation, never a later
+        // read of the atomic that the settle thread could set while this callback is running.
+        settleWakeInitiatedAtTurnStart = settleWakeInitiated.get()
+        if (done) return
+        if (armed) turnsSinceArm++
+        when (phase) {
+            WaitNoSpinRedrawPhase.PREPARE -> advancePrepare(host)
+            WaitNoSpinRedrawPhase.QUIESCENCE -> advanceQuiescence(host)
+            WaitNoSpinRedrawPhase.SETTLE -> advanceSettle(host)
+            WaitNoSpinRedrawPhase.FOREIGN_CONTROL -> advanceForeignControl(host)
+            WaitNoSpinRedrawPhase.REDRAW_DELIVERY -> advanceRedrawDelivery(host)
+            WaitNoSpinRedrawPhase.DONE -> Unit
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        nativePump?.close()
+        nativePump = null
+    }
+
+    private fun beginPhase(next: WaitNoSpinRedrawPhase) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + PROGRAMMATIC_PHASE_DEADLINE_NANOS
+        nativePollCount = 0
+    }
+
+    private fun advancePrepare(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel prepare has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = programmaticCreatedCount(events, a)
+        val createdB = programmaticCreatedCount(events, b)
+        val arrived = createdA > 0 && createdB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val exact = createdA == 1 && createdB == 1
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " createdA=$createdA createdB=$createdB events=$events"
+        log.verify(
+            "$scenarioLabel Created A/B arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify("$scenarioLabel Created A/B occur exactly once", exact, detail)
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        beginPhase(WaitNoSpinRedrawPhase.QUIESCENCE)
+    }
+
+    private fun advanceQuiescence(host: ApplicationHost) {
+        val pump = nativePump
+        if (pump == null) {
+            log.verify("$scenarioLabel quiescence has a native pump", false)
+            abort(host)
+            return
+        }
+        nativePollCount++
+        when (probeMaskedQuiescence(
+            pump,
+            log,
+            "$scenarioLabel masked quiescence before arming Wait",
+            phaseStartedAt,
+            phaseDeadline,
+            nativePollCount,
+        )) {
+            MaskedQuiescenceProbe.RETRY -> return
+            MaskedQuiescenceProbe.FAILED -> {
+                abort(host)
+                return
+            }
+            MaskedQuiescenceProbe.QUIESCENT -> Unit
+        }
+        // The settle window starts at this arming turn; only later turns are counted.
+        host.controlFlow = ControlFlow.Wait
+        beginPhase(WaitNoSpinRedrawPhase.SETTLE)
+        armed = true
+        turnsSinceArm = 0
+        armedAtNanos = phaseStartedAt
+        val armedHost = host
+        Thread {
+            try {
+                Thread.sleep(WAIT_SETTLE_DELAY_MILLIS)
+            } catch (_: InterruptedException) {
+                return@Thread
+            }
+            // Documented cross-thread wake path: the host forwards to EventLoop.wakeUp, which posts
+            // the dedicated application-defined wake event and wakes the main run loop. The flag is
+            // set immediately before the wake is initiated; it records initiation only and does not
+            // prove the cause or payload of any later turn.
+            settleWakeInitiated.set(true)
+            armedHost.wakeUp()
+        }.apply {
+            name = "appkit-wait-no-spin-settle"
+            isDaemon = true
+            start()
+        }
+    }
+
+    private fun advanceSettle(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel settle has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val elapsedMillis = (observedAt - armedAtNanos) / NANOS_PER_MILLI
+        val redrawA = programmaticRedrawCount(events, a)
+        val redrawB = programmaticRedrawCount(events, b)
+        val redrawTotal = events.count { it.second == WindowEvent.RedrawRequested }
+        val initiatedAtTurnStart = settleWakeInitiatedAtTurnStart
+        val detail = "elapsedMs=$elapsedMillis turnsSinceArm=$turnsSinceArm" +
+            " settleWakeInitiatedAtTurnStart=$initiatedAtTurnStart" +
+            " redrawA=$redrawA redrawB=$redrawB redrawTotal=$redrawTotal events=$events"
+        // A settle turn is accepted only when it BEGAN after wake initiation (turn-start snapshot)
+        // AND the coarse elapsed floor passed. The snapshot excludes turns that begin before
+        // initiation even if the atomic is set while this callback runs; it does not prove the
+        // cause or payload of a post-initiation turn (runWake covers WAKE/EVENTS payloads).
+        val early = elapsedMillis < WAIT_SETTLE_FLOOR_MILLIS || !initiatedAtTurnStart
+        log.verify("$scenarioLabel no settle turn begins before wake initiation", !early, detail)
+        if (early) {
+            abort(host)
+            return
+        }
+        log.verify(
+            "$scenarioLabel the bounded settle contains at most one post-initiation turn",
+            turnsSinceArm == 1,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel zero redraw callbacks before any request",
+            redrawA == 0 && redrawB == 0 && redrawTotal == 0,
+            detail,
+        )
+        println(
+            "MEASURE $scenarioLabel settle elapsedMs=$elapsedMillis" +
+                " turnsSinceArm=$turnsSinceArm redrawTotal=$redrawTotal",
+        )
+        if (turnsSinceArm != 1 || redrawA != 0 || redrawB != 0 || redrawTotal != 0) {
+            abort(host)
+            return
+        }
+        // Foreign application-defined control: an unrelated event may turn the loop but must not
+        // satisfy the redraw assertions that follow.
+        val application = nsApplication
+        if (application == null) {
+            log.verify("$scenarioLabel settle has the shared application", false)
+            abort(host)
+            return
+        }
+        postForeignApplicationDefinedEvent(application)
+        beginPhase(WaitNoSpinRedrawPhase.FOREIGN_CONTROL)
+    }
+
+    private fun advanceForeignControl(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel foreign control has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val redrawA = programmaticRedrawCount(events, a)
+        val redrawB = programmaticRedrawCount(events, b)
+        val redrawTotal = events.count { it.second == WindowEvent.RedrawRequested }
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " turnsSinceArm=$turnsSinceArm redrawA=$redrawA redrawB=$redrawB" +
+            " redrawTotal=$redrawTotal events=$events"
+        log.verify(
+            "$scenarioLabel the foreign application-defined event delivers no redraw",
+            redrawA == 0 && redrawB == 0 && redrawTotal == 0,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel the foreign control is exactly one extra turn",
+            turnsSinceArm == 2,
+            detail,
+        )
+        if (redrawA != 0 || redrawB != 0 || redrawTotal != 0 || turnsSinceArm != 2) {
+            abort(host)
+            return
+        }
+        val windowA = windowA
+        val windowB = windowB
+        if (windowA == null || windowB == null) {
+            log.verify("$scenarioLabel foreign control has open A/B windows", false)
+            abort(host)
+            return
+        }
+        beginPhase(WaitNoSpinRedrawPhase.REDRAW_DELIVERY)
+        windowA.requestRedraw()
+        windowA.requestRedraw()
+        windowB.requestRedraw()
+    }
+
+    private fun advanceRedrawDelivery(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel redraw delivery has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val redrawA = programmaticRedrawCount(events, a)
+        val redrawB = programmaticRedrawCount(events, b)
+        val redrawTotal = events.count { it.second == WindowEvent.RedrawRequested }
+        val arrived = redrawA > 0 && redrawB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val exact = redrawA == 1 && redrawB == 1 && redrawTotal == 2
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " turnsSinceArm=$turnsSinceArm redrawA=$redrawA redrawB=$redrawB" +
+            " redrawTotal=$redrawTotal events=$events"
+        log.verify(
+            "$scenarioLabel A/A/B redraw requests arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel exactly one RedrawRequested per correct WindowId, coalesced, no cross-routing",
+            exact,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel exactly one post-request turn",
+            turnsSinceArm == 3,
+            detail,
+        )
+        println(
+            "MEASURE $scenarioLabel redraw turnsSinceArm=$turnsSinceArm" +
+                " redrawA=$redrawA redrawB=$redrawB redrawTotal=$redrawTotal",
+        )
+        if (!arrived || !withinDeadline || !exact || turnsSinceArm != 3) {
+            abort(host)
+            return
+        }
+        done = true
+        host.exit()
+    }
+
+    private fun abort(host: ApplicationHost) {
+        done = true
+        host.exit()
+    }
+}
+
+private enum class WaitUntilDeadlineWakePhase {
+    PREPARE,
+    QUIESCENCE,
+    DEADLINE,
+    WAKE_PREPARE,
+    WAKE_DELIVERY,
+    MEASURE,
+    DONE,
+}
+
+/**
+ * PR 8 characterization: [ControlFlow.WaitUntil] takes an absolute deadline in the
+ * [ApplicationHost.now] scale. After masked quiescence, an armed deadline with no requests must
+ * produce exactly one turn, and that turn must observe now() >= deadline: no early return and no
+ * spin during the horizon. A later horizon must then produce a post-request turn before that
+ * later deadline, with exact per-ID redraw counts. These application-level observations do not
+ * prove native WAKE/EVENTS payload causality; the existing `wake` scenario covers payload-level
+ * discrimination. The closing frames only MEASURE a short absolute schedule
+ * origin + frameIndex * budget; no wall-clock cadence tolerance is asserted.
+ */
+private class WaitUntilDeadlineWakeApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private val scenarioLabel = "waituntil-deadline-wake"
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowA: Window? = null
+    private var windowB: Window? = null
+    private var idA: WindowId? = null
+    private var idB: WindowId? = null
+    private var nativePump: AppKitEventPump? = null
+    private var phase = WaitUntilDeadlineWakePhase.PREPARE
+    private var phaseStartedAt = 0L
+    private var phaseDeadline = 0L
+    private var nativePollCount = 0
+    private var phaseTurns = 0
+    private var deadline: Duration? = null
+    private var laterDeadline: Duration? = null
+    private var measureOrigin: Duration? = null
+    private var frameIndex = 0
+    private var done = false
+
+    override fun onStart(host: ApplicationHost) {
+        nativePump = AppKitEventPump()
+        host.controlFlow = ControlFlow.Poll
+        val resultA = host.createWindow(programmaticWindowAttributes("waituntil-deadline A"))
+        val createdA = resultA.getOrNull()
+        log.verify("$scenarioLabel A creation succeeds", createdA != null, resultA.toString())
+        if (createdA == null) {
+            abort(host)
+            return
+        }
+        windowA = createdA
+        idA = createdA.id
+        val resultB = host.createWindow(programmaticWindowAttributes("waituntil-deadline B"))
+        val createdB = resultB.getOrNull()
+        log.verify("$scenarioLabel B creation succeeds", createdB != null, resultB.toString())
+        if (createdB == null) {
+            abort(host)
+            return
+        }
+        windowB = createdB
+        idB = createdB.id
+        beginPhase(WaitUntilDeadlineWakePhase.PREPARE)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (done) return
+        phaseTurns++
+        when (phase) {
+            WaitUntilDeadlineWakePhase.PREPARE -> advancePrepare(host)
+            WaitUntilDeadlineWakePhase.QUIESCENCE -> advanceQuiescence(host)
+            WaitUntilDeadlineWakePhase.DEADLINE -> advanceDeadline(host)
+            WaitUntilDeadlineWakePhase.WAKE_PREPARE -> advanceWakePrepare(host)
+            WaitUntilDeadlineWakePhase.WAKE_DELIVERY -> advanceWakeDelivery(host)
+            WaitUntilDeadlineWakePhase.MEASURE -> advanceMeasure(host)
+            WaitUntilDeadlineWakePhase.DONE -> Unit
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        nativePump?.close()
+        nativePump = null
+    }
+
+    private fun beginPhase(next: WaitUntilDeadlineWakePhase) {
+        phase = next
+        phaseStartedAt = System.nanoTime()
+        phaseDeadline = phaseStartedAt + PROGRAMMATIC_PHASE_DEADLINE_NANOS
+        nativePollCount = 0
+        phaseTurns = 0
+    }
+
+    private fun advancePrepare(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("$scenarioLabel prepare has A/B IDs", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = programmaticCreatedCount(events, a)
+        val createdB = programmaticCreatedCount(events, b)
+        val arrived = createdA > 0 && createdB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val exact = createdA == 1 && createdB == 1
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " createdA=$createdA createdB=$createdB events=$events"
+        log.verify(
+            "$scenarioLabel Created A/B arrive by the phase deadline",
+            arrived && withinDeadline,
+            detail,
+        )
+        log.verify("$scenarioLabel Created A/B occur exactly once", exact, detail)
+        if (!arrived || !exact || !withinDeadline) {
+            abort(host)
+            return
+        }
+        beginPhase(WaitUntilDeadlineWakePhase.QUIESCENCE)
+    }
+
+    private fun advanceQuiescence(host: ApplicationHost) {
+        val pump = nativePump
+        if (pump == null) {
+            log.verify("$scenarioLabel quiescence has a native pump", false)
+            abort(host)
+            return
+        }
+        nativePollCount++
+        when (probeMaskedQuiescence(
+            pump,
+            log,
+            "$scenarioLabel masked quiescence before the absolute deadline",
+            phaseStartedAt,
+            phaseDeadline,
+            nativePollCount,
+        )) {
+            MaskedQuiescenceProbe.RETRY -> return
+            MaskedQuiescenceProbe.FAILED -> {
+                abort(host)
+                return
+            }
+            MaskedQuiescenceProbe.QUIESCENT -> Unit
+        }
+        val deadline = host.now() + WAITUNTIL_DEADLINE_HORIZON
+        this.deadline = deadline
+        host.controlFlow = ControlFlow.WaitUntil(deadline)
+        beginPhase(WaitUntilDeadlineWakePhase.DEADLINE)
+    }
+
+    private fun advanceDeadline(host: ApplicationHost) {
+        val deadline = deadline
+        if (deadline == null) {
+            log.verify("$scenarioLabel deadline phase has an armed deadline", false)
+            abort(host)
+            return
+        }
+        val now = host.now()
+        val deltaNs = (now - deadline).inWholeNanoseconds
+        val detail = "nowMs=${now.inWholeMilliseconds} deadlineMs=${deadline.inWholeMilliseconds}" +
+            " deltaNs=$deltaNs phaseTurns=$phaseTurns"
+        // Any turn before the absolute deadline is an early return: a spin or a spurious wake.
+        val early = now < deadline
+        log.verify(
+            "$scenarioLabel the next turn observes now() >= the absolute deadline, no early return",
+            !early,
+            detail,
+        )
+        if (early) {
+            abort(host)
+            return
+        }
+        log.verify(
+            "$scenarioLabel one deadline turn, no spin during the horizon",
+            phaseTurns == 1,
+            detail,
+        )
+        println(
+            "MEASURE $scenarioLabel deadline targetMs=${deadline.inWholeMilliseconds}" +
+                " actualMs=${now.inWholeMilliseconds} deltaNs=$deltaNs turns=$phaseTurns",
+        )
+        if (phaseTurns != 1) {
+            abort(host)
+            return
+        }
+        beginPhase(WaitUntilDeadlineWakePhase.WAKE_PREPARE)
+    }
+
+    private fun advanceWakePrepare(host: ApplicationHost) {
+        val pump = nativePump
+        if (pump == null) {
+            log.verify("$scenarioLabel wake prepare has a native pump", false)
+            abort(host)
+            return
+        }
+        nativePollCount++
+        when (probeMaskedQuiescence(
+            pump,
+            log,
+            "$scenarioLabel masked quiescence before the later horizon",
+            phaseStartedAt,
+            phaseDeadline,
+            nativePollCount,
+        )) {
+            MaskedQuiescenceProbe.RETRY -> return
+            MaskedQuiescenceProbe.FAILED -> {
+                abort(host)
+                return
+            }
+            MaskedQuiescenceProbe.QUIESCENT -> Unit
+        }
+        val a = idA
+        val b = idB
+        val windowA = windowA
+        val windowB = windowB
+        if (a == null || b == null || windowA == null || windowB == null) {
+            log.verify("$scenarioLabel wake prepare has open A/B windows", false)
+            abort(host)
+            return
+        }
+        val laterDeadline = host.now() + PROGRAMMATIC_WAKE_HORIZON
+        this.laterDeadline = laterDeadline
+        beginPhase(WaitUntilDeadlineWakePhase.WAKE_DELIVERY)
+        host.controlFlow = ControlFlow.WaitUntil(laterDeadline)
+        windowA.requestRedraw()
+        windowA.requestRedraw()
+        windowB.requestRedraw()
+    }
+
+    private fun advanceWakeDelivery(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        val laterDeadline = laterDeadline
+        if (a == null || b == null || laterDeadline == null) {
+            log.verify("$scenarioLabel wake delivery has A/B IDs and a later deadline", false)
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val now = host.now()
+        val redrawA = programmaticRedrawCount(events, a)
+        val redrawB = programmaticRedrawCount(events, b)
+        val redrawTotal = events.count { it.second == WindowEvent.RedrawRequested }
+        val arrived = redrawA > 0 && redrawB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedWithinDeadline(observedAt, phaseDeadline)
+        val beforeLaterDeadline = now < laterDeadline
+        val exact = redrawA == 1 && redrawB == 1 && redrawTotal == 2
+        val detail = programmaticTimingDetail(phaseStartedAt, phaseDeadline, observedAt) +
+            " nowMs=${now.inWholeMilliseconds} laterDeadlineMs=${laterDeadline.inWholeMilliseconds}" +
+            " phaseTurns=$phaseTurns redrawA=$redrawA redrawB=$redrawB" +
+            " redrawTotal=$redrawTotal events=$events"
+        log.verify(
+            "$scenarioLabel a post-request turn arrives before the later deadline",
+            arrived && beforeLaterDeadline && withinDeadline,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel exactly one RedrawRequested per correct WindowId after the request",
+            exact,
+            detail,
+        )
+        log.verify(
+            "$scenarioLabel the post-request delivery is exactly one turn",
+            phaseTurns == 1,
+            detail,
+        )
+        println(
+            "MEASURE $scenarioLabel post-request nowMs=${now.inWholeMilliseconds}" +
+                " laterDeadlineMs=${laterDeadline.inWholeMilliseconds}" +
+                " phaseTurns=$phaseTurns redrawA=$redrawA redrawB=$redrawB",
+        )
+        if (!arrived || !beforeLaterDeadline || !withinDeadline || !exact || phaseTurns != 1) {
+            abort(host)
+            return
+        }
+        val origin = host.now()
+        measureOrigin = origin
+        frameIndex = 1
+        host.controlFlow = ControlFlow.WaitUntil(origin + FRAME_PACE * frameIndex)
+        beginPhase(WaitUntilDeadlineWakePhase.MEASURE)
+    }
+
+    private fun advanceMeasure(host: ApplicationHost) {
+        val origin = measureOrigin
+        if (origin == null) {
+            log.verify("$scenarioLabel measure phase has an origin", false)
+            abort(host)
+            return
+        }
+        val target = origin + FRAME_PACE * frameIndex
+        val actual = host.now()
+        // Characterization only: absolute targets from one origin, never now() + budget per frame.
+        println(
+            "MEASURE $scenarioLabel frame=$frameIndex targetMs=${target.inWholeMilliseconds}" +
+                " actualMs=${actual.inWholeMilliseconds}" +
+                " deltaNs=${(actual - target).inWholeNanoseconds} phaseTurns=$phaseTurns",
+        )
+        if (frameIndex >= WAITUNTIL_MEASURE_FRAMES) {
+            done = true
+            host.exit()
+            return
+        }
+        frameIndex++
+        host.controlFlow = ControlFlow.WaitUntil(origin + FRAME_PACE * frameIndex)
+    }
+
+    private fun abort(host: ApplicationHost) {
+        done = true
+        host.exit()
     }
 }
 
@@ -5838,6 +6546,10 @@ private fun pace(host: ApplicationHost) {
 
 private val NO_MODIFIERS = NSEventModifierFlags(0L)
 private val FRAME_PACE = 16.milliseconds
+private const val WAIT_SETTLE_DELAY_MILLIS: Long = 500L
+private const val WAIT_SETTLE_FLOOR_MILLIS: Long = 400L
+private val WAITUNTIL_DEADLINE_HORIZON = 600.milliseconds
+private const val WAITUNTIL_MEASURE_FRAMES: Int = 5
 private val PROGRAMMATIC_WAKE_HORIZON = 4.seconds
 private val PROGRAMMATIC_EVENT_MASK = NSEventMask.NSEventMaskApplicationDefined
 private const val PROGRAMMATIC_PHASE_DEADLINE_NANOS: Long = 2_000_000_000L

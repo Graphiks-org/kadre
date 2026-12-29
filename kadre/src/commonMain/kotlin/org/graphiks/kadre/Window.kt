@@ -154,7 +154,9 @@ public interface Window : AutoCloseable {
     public val cursor: CursorControl?
 
     /**
-     * Ask for a [WindowEvent.RedrawRequested]. Coalesced; calling it twice is harmless.
+     * Ask for a [WindowEvent.RedrawRequested]. Coalesced; calling it twice is harmless. The request
+     * asks for a callback, not presentation: vsync, drawable acquisition and presenting the frame
+     * remain renderer-owned.
      *
      * On AppKit, an open window requires the process main thread. An off-thread call throws
      * [IllegalStateException]; a closed-window call is a no-op and takes precedence over that check.

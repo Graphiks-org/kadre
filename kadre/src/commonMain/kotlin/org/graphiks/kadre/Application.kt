@@ -68,6 +68,13 @@ public interface Application {
      * With [ControlFlow.Poll] this is the frame callback: render here, then return. With
      * [ControlFlow.Wait] it runs once per batch of events, which is where a desktop application
      * schedules a repaint.
+     *
+     * On AppKit, a normal turn delivers window events and redraws first, then device events, then
+     * suspend or resume edges, and finally this callback, so one turn can deliver
+     * [WindowEvent.RedrawRequested] followed by [onSuspended] and then this call; see [onSuspended]
+     * for the consumer's rendering responsibility in that turn. On AppKit, no
+     * [WindowEvent.RedrawRequested] and no call to this callback occur during final teardown or
+     * after [EventLoop.runBlocking] returns.
      */
     public fun onAboutToWait(host: ApplicationHost) {}
 
@@ -81,6 +88,10 @@ public interface Application {
      * visible window part and therefore reads as occluded. Intra-application focus changes alone never
      * suspend. The initial hidden state is sampled once after launch; occlusion is tracked from
      * notifications thereafter.
+     *
+     * Rendering while suspended is consumer policy, not backend-suppressed. On AppKit, a consumer
+     * must not render from the [onAboutToWait] that follows this call, or from later turns, until
+     * [onResumed] arrives.
      */
     public fun onSuspended(host: ApplicationHost) {}
 

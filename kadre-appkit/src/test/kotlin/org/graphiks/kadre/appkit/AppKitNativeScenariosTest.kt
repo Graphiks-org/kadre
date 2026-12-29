@@ -61,6 +61,16 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun waitNoSpinRedrawScenario() {
+        runScenario("wait-no-spin-redraw", WAIT_NO_SPIN_REDRAW_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun waitUntilDeadlineWakeScenario() {
+        runScenario("waituntil-deadline-wake", WAITUNTIL_DEADLINE_WAKE_TIMEOUT_SECONDS)
+    }
+
+    @Test
     fun inputScenario() {
         runScenario("input", INPUT_TIMEOUT_SECONDS)
     }
@@ -201,6 +211,8 @@ class AppKitNativeScenariosTest {
         const val PROGRAMMATIC_WAKE_WAIT_TIMEOUT_SECONDS: Long = 11L
         const val PROGRAMMATIC_WAKE_WAITUNTIL_TIMEOUT_SECONDS: Long = 13L
         const val PROGRAMMATIC_REQUEST_THREAD_TIMEOUT_SECONDS: Long = 15L
+        const val WAIT_NO_SPIN_REDRAW_TIMEOUT_SECONDS: Long = 15L
+        const val WAITUNTIL_DEADLINE_WAKE_TIMEOUT_SECONDS: Long = 20L
         const val INPUT_TIMEOUT_SECONDS: Long = 40L
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
         const val INPUT_BURST_TIMEOUT_SECONDS: Long = 20L

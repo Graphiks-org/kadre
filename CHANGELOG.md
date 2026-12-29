@@ -42,6 +42,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build (`cacheChangingModulesFor(0)`), so a `kffi` snapshot published by a
   merge on `master` is picked up by the next kadre build without
   `--refresh-dependencies`.
+- Frame pacing contract documented in KDoc only: `ControlFlow.WaitUntil` deadlines are absolute
+  instants in the `ApplicationHost.now()` monotonic scale, not relative durations, and a past
+  deadline yields a non-blocking catch-up turn. `WindowEvent.RedrawRequested` is per-window,
+  coalesced per turn, and on AppKit produced by `Window.requestRedraw()` rather than native
+  display/vsync callbacks. The kadre/renderer boundary is explicit: kadre waits and dispatches;
+  vsync, presentation and drawable acquisition remain renderer-owned, and consumer cadence should
+  schedule absolute targets (`origin + frameIndex * frameBudget`). Suspend-turn rendering
+  responsibility and teardown silence are documented on `Application`. No production behavior,
+  public helper, display link or ABI change.
 
 ### Added
 - `Application.onSuspended` / `Application.onResumed` are now driven on AppKit.
