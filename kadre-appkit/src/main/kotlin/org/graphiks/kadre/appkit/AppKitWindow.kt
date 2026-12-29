@@ -215,6 +215,7 @@ internal class AppKitWindow(
             cursorViewFactory: (NSWindow, NSView) -> AppKitCursorView = ::AppKitNativeCursorView,
             onCommandQ: (() -> Unit)? = null,
             onWakeUp: () -> Unit = {},
+            logicalKey: AppKitLogicalKey = { _, _ -> null },
         ): RequestResult<AppKitWindow> {
             if (!isMainThread()) {
                 return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
@@ -301,7 +302,7 @@ internal class AppKitWindow(
                     nativeWindow.setTabbingMode(NSWindowTabbingMode.NSWindowTabbingModeDisallowed)
 
                     val scale = ScaleFactor(nativeWindow.backingScaleFactor().coerceAtLeast(1.0))
-                    val newInput = AppKitWindowInput(onCommandQ).also { input = it }
+                    val newInput = AppKitWindowInput(onCommandQ, logicalKey).also { input = it }
                     val cursor = AppKitCursor().also { cursorControl = it }
                     val pointerLock = pointerLocks.forWindow(id).also { pointerLockControl = it }
                     val managedInput = AppKitInputView(nativeWindow, newInput, cursor).also { inputView = it }

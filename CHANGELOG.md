@@ -53,6 +53,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The AppKit backend fills `WindowEvent.Key.logical` from the active Unicode
+  keyboard layout through kffi/`UCKeyTranslate`, while preserving physical key
+  identity and the existing composed-text path. Logical values are cached per
+  loop turn and revalidated when the input source changes; releases reuse their
+  press value. `null` means no translation was attempted, while
+  `Key.Unidentified` reports an unrepresentable result. Dead-key text
+  composition remains owned by AppKit, layout-dependent Command+Q is unchanged,
+  and there is no public ABI change.
 - The AppKit backend now supports gamepads on macOS 13 and later through the
   GameController framework (`Capability.GAMEPAD` and a non-null
   `ApplicationHost.gamepads()` follow that gate; pre-13 opens no native

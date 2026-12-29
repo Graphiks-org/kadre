@@ -27,8 +27,9 @@ import org.graphiks.kffi.objc.NSWindow
  */
 internal class AppKitWindowInput(
     private var onCommandQ: (() -> Unit)? = null,
+    logicalKey: AppKitLogicalKey = { _, _ -> null },
 ) {
-    private val state = AppKitInputState()
+    private val state = AppKitInputState(logicalKey)
     private val composition = AppKitTextComposition()
     private val pending = ArrayDeque<WindowEvent>()
     private var closeRequested = false
@@ -37,7 +38,7 @@ internal class AppKitWindowInput(
 
     /**
      * Runs `interpretKeyEvents` for one eligible keyDown, wired by the native input view. Invoked
-     * exactly once per non-Command keyDown, after the physical Key is enqueued; the synchronous
+     * exactly once per non-Command keyDown, after the Key is enqueued; the synchronous
      * text-input callbacks it triggers commit through [onInsertText]. Cleared on [close].
      */
     var interpreter: (NSEvent) -> Unit = {}
@@ -64,7 +65,7 @@ internal class AppKitWindowInput(
                     // than by timing. The null fallback keeps the standalone/test local close.
                     (onCommandQ ?: ::requestClose).invoke()
                 } else if (!flags.contains(NSEventModifierFlags.NSEventModifierFlagCommand) && acceptsText()) {
-                    // Commit-only text: the physical Key is preserved first, then the event is
+                    // Commit-only text: the Key is preserved first, then the event is
                     // interpreted exactly once. A normal key may therefore produce Key followed by
                     // Text; that is not duplication. Command shortcuts skip interpretation, and an
                     // explicitly unfocused window never interprets late keyDowns.

@@ -39,14 +39,19 @@ import org.graphiks.kadre.WindowId
  * The macOS backend: real `NSWindow`s, each hosting a `CAMetalLayer`.
  *
  * Keyboard, pointer, scroll, focus and close-request events are delivered through a managed content
- * view and an application event pump. Text arrives as `WindowEvent.Text` whose immediate native-string
- * commits come only from the focused view's `NSTextInputClient` `insertText:` callback, plus at most
- * one deferred newline `Text` per outermost interpretation chain when Return is interpreted as only
- * `insertNewline:` with no commit anywhere in that chain. Marked (IME) text is tracked per window
- * but never emitted, raw `NSEvent` responder strings are never exposed as text, and focus loss or
- * close cancels the composition without a stale commit. Inline marked-text display, per-character
- * candidate geometry and real
- * input-source validation remain out of scope.
+ * view and an application event pump. Logical key values are translated through the current Unicode
+ * keyboard layout with kffi's `UCKeyTranslate`; physical identity remains layout-independent. `logical`
+ * is `null` when no translation was attempted (no Unicode layout, a modifier/Fn transition, or an
+ * unmatched release), and `Key.Unidentified` when a layout was consulted but its result cannot be
+ * represented. A release reuses the logical value stored for its press.
+ *
+ * Text arrives as `WindowEvent.Text` whose immediate native-string commits come only from the focused
+ * view's `NSTextInputClient` `insertText:` callback, plus at most one deferred newline `Text` per
+ * outermost interpretation chain when Return is interpreted as only `insertNewline:` with no commit
+ * anywhere in that chain. Marked (IME) text is tracked per window but never emitted, raw `NSEvent`
+ * responder strings are never exposed as text, and focus loss or close cancels the composition without
+ * a stale commit. Inline marked-text display, per-character candidate geometry, real IME composition
+ * validation and layout-dependent Command+Q remain out of scope.
  *
  * Capabilities are reported from what is implemented, never from what the platform could do:
  * cursor icons and visibility are installed through each content view's cursor rects. Pointer
@@ -146,7 +151,21 @@ public class AppKitEventLoop internal constructor(
     private val eventMask: NSEventMask,
     private val preStartHook: (AppKitSuspendController) -> Unit,
     private val gamepadFactory: AppKitGamepadFactory,
+    private val logicalLayoutSource: AppKitLogicalLayoutSource,
 ) : EventLoop {
+    internal constructor(
+        pointerNative: AppKitPointerNative,
+        eventMask: NSEventMask,
+        preStartHook: (AppKitSuspendController) -> Unit,
+        gamepadFactory: AppKitGamepadFactory,
+    ) : this(
+        pointerNative,
+        eventMask,
+        preStartHook,
+        gamepadFactory,
+        KffiAppKitLogicalLayoutSource,
+    )
+
     internal constructor(pointerNative: AppKitPointerNative) : this(
         pointerNative,
         NSEventMask.NSEventMaskAny,
@@ -181,7 +200,12 @@ public class AppKitEventLoop internal constructor(
             AppKitApplication.ensureLaunched()
             val eventPump = AppKitEventPump()
             pump = eventPump
-            val host = AppKitHost(onWakeUp = ::wakeUp, pointerNative = pointerNative)
+            val logicalKeys = AppKitLogicalKeyMapper(logicalLayoutSource)
+            val host = AppKitHost(
+                onWakeUp = ::wakeUp,
+                pointerNative = pointerNative,
+                logicalKey = logicalKeys::logicalKey,
+            )
             var applicationDelegate: AppKitApplicationDelegate? = null
             var startAttempted = false
             var failure: Throwable? = null
@@ -234,7 +258,7 @@ public class AppKitEventLoop internal constructor(
                 startAttempted = true
                 application.onStart(host)
                 while (!host.exitRequested && !closed) {
-                    step(host, application, eventPump, controller)
+                    step(host, application, eventPump, controller, logicalKeys)
                 }
             } catch (error: Throwable) {
                 failure = error
@@ -249,6 +273,8 @@ public class AppKitEventLoop internal constructor(
                 // without emitting synthetic disconnects.
                 cleanup { gamepadManager?.close() }
                 cleanup { host.closeAllWindows() }
+                // Windows cannot request a logical key during or after their teardown.
+                cleanup { logicalKeys.close() }
                 // Final window and surface callbacks are delivered before onExit on every unwind
                 // path, so onExit observes closed windows and current == null.
                 cleanup { deliverPending(host, application) }
@@ -293,7 +319,9 @@ public class AppKitEventLoop internal constructor(
         application: Application,
         eventPump: AppKitEventPump,
         suspendController: AppKitSuspendController,
+        logicalKeys: AppKitLogicalKeyMapper,
     ) {
+        logicalKeys.beginTurn()
         host.retryExclusiveRecoveries()
         eventPump.pump(waitSeconds(host), eventMask)
         // A wake that races this reset still has its event queued, so the next pump cannot sleep
@@ -430,6 +458,7 @@ internal object AppKitApplication {
 internal class AppKitHost(
     private val onWakeUp: () -> Unit,
     pointerNative: AppKitPointerNative,
+    private val logicalKey: AppKitLogicalKey = { _, _ -> null },
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
@@ -481,6 +510,7 @@ internal class AppKitHost(
             exclusiveServices,
             onCommandQ = ::requestCloseFromApplication,
             onWakeUp = onWakeUp,
+            logicalKey = logicalKey,
         )
         if (created is RequestResult.Failure) return created
         val window = (created as RequestResult.Success).value

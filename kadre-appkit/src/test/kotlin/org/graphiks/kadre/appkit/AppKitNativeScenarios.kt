@@ -24,6 +24,7 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MouseButton
@@ -77,6 +78,7 @@ import org.graphiks.kffi.objc.appkit.AppKitScrollWheelEvent
 import org.graphiks.kffi.objc.appkit.CGListenOnlyEventTap
 import org.graphiks.kffi.objc.appkit.EventTapPermissionState
 import org.graphiks.kffi.objc.appkit.postScrollWheelEvent
+import org.graphiks.kffi.objc.managed.KeyboardInputSources
 import org.graphiks.kffi.objc.managed.observe
 import org.graphiks.kffi.objc.postEvent_atStart
 import java.lang.foreign.ValueLayout
@@ -2213,12 +2215,40 @@ private class InputApplication(
     private fun verifyInputEvents() {
         verifyEvent("physical A is pressed", hasPhysicalA(ButtonState.PRESSED))
         verifyEvent("physical A is released", hasPhysicalA(ButtonState.RELEASED))
+        verifyLogicalA()
         verifyEvent("left pointer button is pressed", hasLeftButton(ButtonState.PRESSED))
         verifyEvent("left pointer button is released", hasLeftButton(ButtonState.RELEASED))
         verifyEvent("pointer movement is delivered", events.any { it is WindowEvent.PointerMoved })
         verifyEvent("pointer entry is delivered", pointerEntryCount() > pointerEntryBaseline)
         verifyEvent("scroll is delivered", events.any { it is WindowEvent.Scroll })
         verifyEvent("Focused(true) is delivered", events.any { it == WindowEvent.Focused(true) })
+    }
+
+    private fun verifyLogicalA() {
+        val keys = events.filterIsInstance<WindowEvent.Key>().filter {
+            it.physical == PhysicalKey.Named(Scancode.A)
+        }
+        val press = keys.firstOrNull { it.state == ButtonState.PRESSED }
+        val release = keys.firstOrNull { it.state == ButtonState.RELEASED }
+        val sourceId = KeyboardInputSources.currentInputSource()?.id?.value
+        val layout = KeyboardInputSources.currentKeyboardLayout()
+        val layoutAvailable = layout != null
+        layout?.close()
+        val expected = when (sourceId) {
+            "com.apple.keylayout.US" -> Key.Character('a')
+            "com.apple.keylayout.French" -> Key.Character('q')
+            else -> null
+        }
+        val logicalMatches = press != null && release != null && (!layoutAvailable || (
+            press.logical != null && press.logical == release.logical &&
+                (expected == null || press.logical == expected)
+            ))
+        log.verify(
+            "logical A follows the current layout and is stable across release",
+            logicalMatches,
+            "available=$layoutAvailable source=$sourceId expected=$expected " +
+                "press=${press?.logical} release=${release?.logical}",
+        )
     }
 
     private fun verifyEvent(label: String, ok: Boolean) {

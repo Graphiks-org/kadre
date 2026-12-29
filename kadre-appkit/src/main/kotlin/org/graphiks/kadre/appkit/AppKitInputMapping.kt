@@ -4,8 +4,10 @@ package org.graphiks.kadre.appkit
 
 import kotlin.math.roundToInt
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.MouseButton
+import org.graphiks.kadre.NamedKey
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.Scancode
@@ -253,12 +255,15 @@ internal fun isCommandQ(
     modifiers.contains(NSEventModifierFlags.NSEventModifierFlagCommand)
 
 /**
- * Keyboard state for one window. Regular keyDown/keyUp events carry an explicit direction. A
- * flagsChanged event does not, and its shared Shift/Control/Option/Command flags cannot distinguish
- * left from right release, so the caller samples the physical keycode with `CGEventSourceKeyState`.
+ * Keyboard state for one window. Regular keyDown/keyUp events carry an explicit direction. A keyDown
+ * stores its logical value and the matching keyUp or focus-loss release reuses it. A flagsChanged event
+ * does not carry a direction, and its shared Shift/Control/Option/Command flags cannot distinguish left
+ * from right release, so the caller samples the physical keycode with `CGEventSourceKeyState`.
  */
-internal class AppKitInputState {
-    private val pressed: MutableSet<Short> = mutableSetOf()
+internal class AppKitInputState(
+    private val logicalKey: AppKitLogicalKey = { _, _ -> null },
+) {
+    private val pressed: MutableMap<Short, Key?> = mutableMapOf()
 
     fun key(
         keyCode: Short,
@@ -266,34 +271,41 @@ internal class AppKitInputState {
         nativeRepeat: Boolean,
         modifiers: Modifiers,
     ): WindowEvent.Key {
-        val repeat = if (down) {
-            val alreadyPressed = !pressed.add(keyCode)
-            alreadyPressed || nativeRepeat
-        } else {
-            pressed.remove(keyCode)
-            false
+        if (down) {
+            val repeat = pressed.containsKey(keyCode) || nativeRepeat
+            val logical = logicalKey(keyCode, modifiers)
+            pressed[keyCode] = logical
+            return keyEvent(keyCode, logical, ButtonState.PRESSED, repeat, modifiers)
         }
-        return keyEvent(keyCode, if (down) ButtonState.PRESSED else ButtonState.RELEASED, repeat, modifiers)
+        val logical = pressed.remove(keyCode)
+        return keyEvent(keyCode, logical, ButtonState.RELEASED, false, modifiers)
     }
 
     /**
      * Applies a physical modifier transition. Duplicate samples are ignored; after [releaseAll], a
      * physical release is therefore not misreported as a new press.
      *
-     * Returns `null` for Fn, which the portable contract deliberately never delivers.
+     * Returns `null` for Fn, which the portable contract deliberately never delivers. Modifier keys
+     * never consult the layout because [NamedKey] has no modifier entries.
      */
     fun flagsChanged(keyCode: Short, down: Boolean, modifiers: Modifiers): WindowEvent.Key? {
         if (keyCode == FN_KEY_CODE) return null
-        if (down == pressed.contains(keyCode)) return null
-        if (down) pressed.add(keyCode) else pressed.remove(keyCode)
-        return keyEvent(keyCode, if (down) ButtonState.PRESSED else ButtonState.RELEASED, false, modifiers)
+        if (down == pressed.containsKey(keyCode)) return null
+        if (down) pressed[keyCode] = null else pressed.remove(keyCode)
+        return keyEvent(
+            keyCode,
+            null,
+            if (down) ButtonState.PRESSED else ButtonState.RELEASED,
+            false,
+            modifiers,
+        )
     }
 
     /** Releases every key the consumer knows about and forgets them across a focus loss. */
     fun releaseAll(): List<WindowEvent.Key> {
         if (pressed.isEmpty()) return emptyList()
-        val released = pressed.map {
-            keyEvent(it, ButtonState.RELEASED, repeat = false, modifiers = Modifiers.NONE)
+        val released = pressed.map { (keyCode, logical) ->
+            keyEvent(keyCode, logical, ButtonState.RELEASED, repeat = false, modifiers = Modifiers.NONE)
         }
         pressed.clear()
         return released
@@ -305,13 +317,13 @@ internal class AppKitInputState {
 
     private fun keyEvent(
         keyCode: Short,
+        logical: Key?,
         state: ButtonState,
         repeat: Boolean,
         modifiers: Modifiers,
     ): WindowEvent.Key = WindowEvent.Key(
         physical = physicalKey(keyCode),
-        // Characters and dead keys need AppKit text composition; raw NSEvent strings are not Text.
-        logical = null,
+        logical = logical,
         state = state,
         repeat = repeat,
         modifiers = modifiers,
