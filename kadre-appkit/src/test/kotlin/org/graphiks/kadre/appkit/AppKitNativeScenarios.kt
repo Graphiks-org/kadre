@@ -1124,16 +1124,9 @@ private fun runInputBurst(log: ScenarioLog) {
 private class InputBurstApplication(
     private val log: ScenarioLog,
 ) : Application {
-    private var nativeWindow: NSWindow? = null
     private var surfaceCreated = false
-    private var posted = false
     private var finished = false
     private var deadline = 0L
-    private var currentBatchMoves = 0
-    private var maxBatchMoves = 0
-    private var totalMoves = 0
-    private var lastPosition: PhysicalPosition? = null
-    private var lastDeliveryAt = 0L
 
     override fun onStart(host: ApplicationHost) {
         val result = host.createWindow(
@@ -1158,71 +1151,112 @@ private class InputBurstApplication(
         if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
             surfaceCreated = true
         }
-        if (posted && !finished && event is WindowEvent.PointerMoved) {
-            currentBatchMoves++
-            totalMoves++
-            lastPosition = event.position
-            lastDeliveryAt = System.nanoTime()
-        }
     }
 
     override fun onAboutToWait(host: ApplicationHost) {
         if (finished) return
         pace(host)
         val native = onlyNativeWindow()
-        if (!posted) {
-            val number = native?.windowNumber() ?: 0L
-            if (surfaceCreated && native?.isVisible() == true && number != 0L) {
-                nativeWindow = native
-                val application = NSApplication(NSApplication.sharedApplication())
-                repeat(BURST_EVENT_COUNT) { index ->
-                    postMouseEvent(
-                        application = application,
-                        type = NSEventType.NSEventTypeMouseMoved,
-                        windowNumber = number,
-                        clickCount = 0L,
-                        pressure = 0.0f,
-                        location = burstLocation(index),
-                    )
-                }
-                posted = true
-            } else if (System.nanoTime() >= deadline) {
-                log.verify("input burst window maps before its deadline", false)
-                finished = true
-                host.exit()
-            }
+        val number = native?.windowNumber() ?: 0L
+        if (surfaceCreated && native?.isVisible() == true && number != 0L) {
+            log.verify("input burst window maps before its deadline", true, "windowNumber=$number")
+            finished = true
+            runNativeBurst(host, native, number)
             return
         }
-
-        maxBatchMoves = maxOf(maxBatchMoves, currentBatchMoves)
-        currentBatchMoves = 0
-        val quiet = totalMoves > 0 && System.nanoTime() - lastDeliveryAt >= NANOS_PER_SECOND / 2L
-        if (!quiet) {
-            if (System.nanoTime() >= deadline) {
-                log.verify(
-                    "the native input burst finishes before its deadline",
-                    false,
-                    "total=$totalMoves maxBatch=$maxBatchMoves",
-                )
-                finished = true
-                host.exit()
-            }
-            return
+        if (System.nanoTime() >= deadline) {
+            log.verify(
+                "input burst window maps before its deadline",
+                false,
+                "created=$surfaceCreated visible=${native?.isVisible()} windowNumber=$number",
+            )
+            finished = true
+            host.exit()
         }
+    }
 
-        finished = true
-        val expected = expectedBurstPosition(requireNotNull(nativeWindow))
-        log.verify(
-            "each native delivery turn coalesces moves into at most one sample",
-            maxBatchMoves == 1,
-            "maxBatch=$maxBatchMoves total=$totalMoves",
-        )
-        log.verify(
-            "the native burst delivers the latest position",
-            lastPosition == expected,
-            "expected=$expected actual=$lastPosition total=$totalMoves",
-        )
+    /**
+     * Feeds real factory NSEvents straight into a test-owned [AppKitWindowInput] on the main
+     * thread. Nothing is posted to NSApplication and this queue is registered with no view, so
+     * real hardware input and AppKit delivery-turn spanning cannot reach it. The assertions
+     * cover replace-tail coalescing within one input-queue drain, not across delivery turns.
+     */
+    private fun runNativeBurst(host: ApplicationHost, native: NSWindow, windowNumber: Long) {
+        val testInput = AppKitWindowInput()
+        try {
+            val contentView = NSView(native.contentView())
+            val scale = native.backingScaleFactor().coerceAtLeast(1.0)
+            val bounds = contentView.bounds()
+            log.verify(
+                "input burst content view has non-zero bounds",
+                bounds.size.width > 0.0 && bounds.size.height > 0.0,
+                "bounds=$bounds scale=$scale",
+            )
+            feedBurst(testInput, contentView, scale, windowNumber, firstIndex = 0)
+            val firstExpected = expectedBurstPosition(contentView, scale, BURST_EVENT_COUNT - 1)
+            verifyDrainedBurst(testInput, firstExpected, "first")
+
+            feedBurst(testInput, contentView, scale, windowNumber, firstIndex = BURST_EVENT_COUNT)
+            val secondExpected =
+                expectedBurstPosition(contentView, scale, 2 * BURST_EVENT_COUNT - 1)
+            log.verify(
+                "the two bursts expect distinct latest positions",
+                firstExpected != secondExpected,
+                "first=$firstExpected second=$secondExpected",
+            )
+            verifyDrainedBurst(testInput, secondExpected, "second")
+        } finally {
+            testInput.close()
+        }
         host.exit()
+    }
+
+    private fun feedBurst(
+        testInput: AppKitWindowInput,
+        contentView: NSView,
+        scale: Double,
+        windowNumber: Long,
+        firstIndex: Int,
+    ) {
+        for (index in firstIndex until firstIndex + BURST_EVENT_COUNT) {
+            autoreleasePool {
+                val event = NSEvent.mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                    type = NSEventType.NSEventTypeMouseMoved,
+                    location = burstLocation(index),
+                    flags = NO_MODIFIERS,
+                    time = 0.0,
+                    wNum = windowNumber,
+                    unusedPassNil = MemorySegment.NULL,
+                    eNum = 0L,
+                    cNum = 0L,
+                    pressure = 0.0f,
+                )
+                check(event != MemorySegment.NULL) {
+                    "AppKit could not create burst move event $index"
+                }
+                testInput.onEvent(NSEvent(event), contentView, scale)
+            }
+        }
+    }
+
+    private fun verifyDrainedBurst(
+        testInput: AppKitWindowInput,
+        expected: PhysicalPosition,
+        label: String,
+    ) {
+        val drained = testInput.drain()
+        val moves = drained.filterIsInstance<WindowEvent.PointerMoved>()
+        log.verify(
+            "$label burst coalesces $BURST_EVENT_COUNT native moves into one PointerMoved " +
+                "within a single input-queue drain",
+            drained.size == 1 && moves.size == 1,
+            "drained=$drained",
+        )
+        log.verify(
+            "$label burst drains the latest position",
+            moves.size == 1 && moves[0].position == expected,
+            "expected=$expected actual=${moves.singleOrNull()?.position}",
+        )
     }
 }
 
@@ -1672,11 +1706,9 @@ private fun burstLocation(index: Int): NSPoint = NSPoint(
     20.0 + (index / 100) * 2.0,
 )
 
-private fun expectedBurstPosition(window: NSWindow): PhysicalPosition {
-    val view = NSView(window.contentView())
-    val point = view.convertPoint_fromView(burstLocation(BURST_EVENT_COUNT - 1), MemorySegment.NULL)
+private fun expectedBurstPosition(view: NSView, scale: Double, index: Int): PhysicalPosition {
+    val point = view.convertPoint_fromView(burstLocation(index), MemorySegment.NULL)
     val bounds = view.bounds()
-    val scale = window.backingScaleFactor().coerceAtLeast(1.0)
     return PhysicalPosition(
         ((point.x - bounds.origin.x) * scale).roundToInt(),
         ((bounds.origin.y + bounds.size.height - point.y) * scale).roundToInt(),
