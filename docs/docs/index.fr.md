@@ -51,6 +51,15 @@ touches et le texte nécessitent des bindings xkbcommon pas encore exposés. Le
 CHANGELOG détaille les limites et le README décrit le preview Docker/VNC ainsi
 que les scénarios natifs de vivacité.
 
+## Guide consommateur AppKit
+
+Vous construisez une application macOS avec `kadre-appkit` ? Le
+[guide consommateur AppKit](appkit-guide.md) couvre les coordonnées et le dépôt de
+snapshots, les deux flags JVM requis au démarrage, un exemple compilé avec une fenêtre
+de jeu et une fenêtre de debug, ainsi que les garanties de livraison et les limites
+actuelles du backend. Les contributeurs vérifient le backend avec
+`./gradlew :kadre-appkit:test`.
+
 ## Référence API
 
 La référence API est générée avec Dokka puis intégrée dans ce site MkDocs.

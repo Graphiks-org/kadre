@@ -1,11 +1,11 @@
 /*
 AppKit consumer guide snippet.
 
-Single source of truth for the `kotlin` code blocks of docs/docs/appkit-guide.md:
-every block in that page is a verbatim excerpt of this file, and one block is
-the whole file. This file compiles against the real public API with warnings as
-errors. It is documentation, not a test: no Gradle task, scenario or driver runs
-it.
+Single source of truth for the `kotlin` code blocks of docs/docs/appkit-guide.md
+and docs/docs/appkit-guide.fr.md: every block in those pages is a verbatim
+excerpt of this file, and one block is the whole file. This file compiles
+against the real public API with warnings as errors. It is documentation, not a
+test: no Gradle task, scenario or driver runs it.
 
 Consumer build setup (Kotlin DSL), quoted verbatim by the guide:
 
@@ -255,10 +255,12 @@ private class GuideApplication(
     }
 
     private fun onKeyEvent(window: WindowId, event: WindowEvent.Key) {
-        // Physical identity is layout-independent; on AppKit the logical key is
-        // null today, so games map physical positions. Shortcuts are routed by
-        // the WindowId of the event: each key acts on the window that received
-        // it, not on a fixed window.
+        // Physical identity is layout-independent; the logical key is translated
+        // from the active Unicode layout (null when no layout is available,
+        // Key.Unidentified when its result is unrepresentable, Key.Dead for an
+        // armed dead key), so games map physical positions for layout-independent
+        // controls. Shortcuts are routed by the WindowId of the event: each key
+        // acts on the window that received it, not on a fixed window.
         if (event.state != ButtonState.PRESSED || event.repeat) return
         when (event.physical) {
             PhysicalKey.Named(Scancode.F) -> toggleFullscreen(window)
@@ -373,11 +375,13 @@ private class GuideApplication(
     }
 
     private fun drawFrame(window: WindowId, layer: NativeSurface.MetalLayer, size: PhysicalSize) {
-        // The consumer's renderer lives here: acquire the drawable from `layer`,
-        // draw at `size`, apply the process-wide camera offset (`cameraX`,
-        // `cameraY`) built from the raw motion, then present. kadre owns waiting
-        // and event delivery only; vsync, presentation and drawable acquisition
-        // stay renderer-owned.
+        // The consumer's renderer lives here. This snippet only prints the
+        // per-window inputs; it does not acquire a drawable, draw or present.
+        // A real renderer must acquire the drawable from `layer`, draw at `size`,
+        // apply the process-wide camera offset (`cameraX`, `cameraY`) built from
+        // raw motion, then present. kadre owns waiting and event delivery only;
+        // vsync, presentation, drawable acquisition and device-loss handling stay
+        // renderer-owned and remain consumer validation work.
         println(
             "frame window=${window.raw} layer=${layer.layer.raw}" +
                 " size=${size.width}x${size.height} camera=$cameraX,$cameraY",

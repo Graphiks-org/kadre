@@ -9,6 +9,9 @@ the real public API with warnings as errors (`:kadre-appkit:compileTestKotlin`);
 no Gradle task, scenario or driver runs it, and behavioral acceptance stays with
 the native scenarios cited in [Verification](#verification).
 
+The French translation keeps all fenced code blocks, including shell comments,
+byte-identical; only prose outside those blocks is translated.
+
 ## Coordinates and repositories
 
 The AppKit backend is published under the `org.graphiks` group, next to the
@@ -186,6 +189,14 @@ window's rendering:
     }
 ```
 
+One user action can still yield one event per window: Cmd-Q and the application
+terminate delegate fan out exactly one `CloseRequested` to every open window through
+the host. For Cmd-Q, the key window's own `Key` event is delivered first. Its logical
+value follows the real modifiers (q/Q for plain Cmd-Q); detection separately
+translates with Command alone and ignores extra modifiers only for that check.
+Detection never uses a physical keycode, and Command keyDowns skip text
+interpretation.
+
 ## Display geometry
 
 `ApplicationHost.displays()` answers the current display topology. A `Monitor` can expose its
@@ -225,9 +236,25 @@ behavior stay outside this contract).
 
 Validation status: the conversions and the second-monitor placement above are proved by
 deterministic fake-source tests (right/above/left arrangements, negative origins, fractional
-sizes, mixed scales, and an independent raw-frame round-trip). They have not been validated
-on real multi-monitor hardware — the implementing machine has a single display — so a real
-two-display run remains a manual follow-up.
+sizes, mixed scales, and an independent raw-frame round-trip). They are not a substitute for
+a real two-display/Retina run, which remains a manual follow-up.
+
+## Logical keys and shortcuts
+
+`WindowEvent.Key.physical` is layout-independent. `WindowEvent.Key.logical` is
+translated from the active Unicode layout through kffi's `UCKeyTranslate`; games
+can therefore use physical positions for layout-independent controls and logical
+values for layout-aware shortcuts. The mapper samples the current source lazily
+at most once per loop turn and caches translations by keycode, Carbon modifiers
+and keyboard type; the cache is invalidated when the source changes.
+
+`logical` is `null` when no translation was attempted because no Unicode layout is
+available or a release has no stored press. Modifier keys never consult the layout
+and report `null`; Fn is not delivered. `Key.Unidentified` means that a layout was
+consulted but its result cannot be represented. `Key.Dead` reports an armed dead
+key, with its standalone accent when available. A release reuses the logical value
+stored for its press. Dead-key composition remains owned by AppKit, and the mapper
+retains no dead-key state.
 
 ## Secondary-thread requests
 
@@ -254,10 +281,12 @@ for the window concerned — the example asks a redraw for every open window:
 
 ```kotlin
     private fun onKeyEvent(window: WindowId, event: WindowEvent.Key) {
-        // Physical identity is layout-independent; on AppKit the logical key is
-        // null today, so games map physical positions. Shortcuts are routed by
-        // the WindowId of the event: each key acts on the window that received
-        // it, not on a fixed window.
+        // Physical identity is layout-independent; the logical key is translated
+        // from the active Unicode layout (null when no layout is available,
+        // Key.Unidentified when its result is unrepresentable, Key.Dead for an
+        // armed dead key), so games map physical positions for layout-independent
+        // controls. Shortcuts are routed by the WindowId of the event: each key
+        // acts on the window that received it, not on a fixed window.
         if (event.state != ButtonState.PRESSED || event.repeat) return
         when (event.physical) {
             PhysicalKey.Named(Scancode.F) -> toggleFullscreen(window)
@@ -476,6 +505,12 @@ arrives. While suspended, do not render from the `onAboutToWait` that follows
     }
 ```
 
+The `drawFrame` function in the snippet only prints the per-window inputs. No scenario
+in this repository acquires a Metal drawable, draws or presents a frame. The backend's
+waiting and redraw delivery are covered by the cited scenarios, but drawable acquisition,
+presentation, vsync/frame pacing and device-loss handling remain renderer-owned consumer
+validation work; this guide does not claim end-to-end Metal validation.
+
 ## Suspend and resume
 
 `Application.onSuspended` and `Application.onResumed` are delivered on the main
@@ -541,23 +576,23 @@ backend, documented rather than hidden:
 4. Text input is commit-only: `WindowEvent.Text` carries immediate native-string
    commits only from the focused view's `NSTextInputClient` `insertText:` callback
    (NSString and NSAttributedString, copied immediately, UTF-16 ranges included),
-   never from raw `NSEvent` responder strings, plus at most one deferred newline `Text` per
-   outermost interpretation chain after normal completion when Return is interpreted as only
-   `insertNewline:` with no `insertText:` commit anywhere in that chain. Inner frames never emit
-   the fallback. Marked (IME) text is tracked per window but never
-   emitted, an eligible non-Command keyDown is interpreted exactly once after its
-   physical Key, focus loss or close cancels the composition without a stale commit
-   or replay, and `WindowEvent.Key.logical` stays `null`; map
-   physical key positions instead. Inline marked-text display, per-character
-   candidate geometry and real input-source dead-key/IME validation remain out of
-   scope (manual opt-in, not claimed from synthetic events).
+   never from raw `NSEvent` responder strings, plus at most one deferred newline `Text`
+   per outermost interpretation chain after normal completion when Return is interpreted
+   as only `insertNewline:` with no `insertText:` commit anywhere in that chain. Inner
+   frames never emit the fallback. Marked (IME) text is tracked per window but never
+   emitted, an eligible non-Command keyDown is interpreted exactly once after its `Key`
+   event, and focus loss or close cancels the composition without a stale commit or
+   replay. Inline marked-text display, per-character candidate geometry and real
+   input-source dead-key/IME validation remain manual/out of scope and are not claimed
+   from synthetic events. Logical key translation is described above; it does not
+   provide marked-text display or IME composition events.
 5. Cursor warping (`CursorControl.setPosition`) reports
    `RequestError.Unsupported`.
 6. No display-link or vsync-driven redraw: `WindowEvent.RedrawRequested`
    originates only from `Window.requestRedraw()`.
 7. Display geometry is sampled, not streamed: `Monitor.bounds` reflects the last query,
    there is no hotplug notification, and multi-monitor placement is validated with fake
-   sources only (single-display development machine), not on real two-display hardware.
+   sources only, not on real two-display or Retina hardware.
 8. Gamepad rumble (`GamepadSource.setRumble`) reports `RequestError.Unsupported` while the
    source is active and `RequestError.Invalid` after close; no haptics calls are made.
    Gamepad support itself requires macOS 13+, and hardware validation is manual opt-in
@@ -589,12 +624,31 @@ Real Gradle tasks only; the docs task name was confirmed with
 Behavioral acceptance remains the existing native scenarios, cited by name:
 `multi-window`, `waituntil-deadline-wake`, `programmatic-request-thread` and
 `surface-loss`, plus the suspend/resume and pointer-lock drivers. They run under
-`:kadre-appkit:test` on a macOS host. Gamepad behavior is accepted by the
-fake-native unit tests plus the forked `AppKitGamepadLoopProcessTest` scenarios
-(`wiring`, `gate-pre13`, `wait-wake`, `waituntil-wake`); real-hardware
-validation is the manual opt-in `AppKitGamepadHardwareScenarioTest`
-(`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), which prints what the backend observes for
-a human to compare with physical presses and never claims proof from fakes.
+`:kadre-appkit:test` on a macOS host.
+
+Logical-key behavior is covered by `AppKitLogicalKeyMappingTest` and
+`AppKitLogicalKeyLayoutsTest` with fake layouts, and by
+`AppKitLogicalKeyLoopScenarioTest`, which runs the real loop with fake layouts and
+never selects or modifies a real input source. `AppKitWindowInputTest` covers Cmd-Q
+routing and modifier cases. The `multi-window` native scenario also checks terminate
+fan-out, Cmd-Q fan-out using a keycode computed read-only from the current layout
+(`computeCommandQKeyCode`), and per-window `performClose` routing.
+
+`AppKitTextInputScenarioTest` covers synthetic `NSTextInputClient` callbacks,
+focus/close cancellation and deferred newline behavior. Its `MANUAL-OPT-IN` marker is
+explicit: real input-source dead keys and IME candidate selection are not validated by
+that scenario.
+
+Gamepad behavior is accepted by the fake-native unit tests plus the forked
+`AppKitGamepadLoopProcessTest` scenarios (`wiring`, `gate-pre13`, `wait-wake`,
+`waituntil-wake`); real-hardware validation is the manual opt-in
+`AppKitGamepadHardwareScenarioTest` (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), which prints
+what the backend observes for a human to compare with physical presses and never claims
+proof from fakes.
+
+Metal drawable acquisition, drawing, presentation, vsync and device loss are not covered
+by these tests; the guide snippet only prints frame inputs. Real Metal and hardware input
+validation remain separate consumer/manual follow-ups.
 
 ## The complete snippet
 
@@ -604,11 +658,11 @@ The whole compiled file, of which every `kotlin` block above is an excerpt:
 /*
 AppKit consumer guide snippet.
 
-Single source of truth for the `kotlin` code blocks of docs/docs/appkit-guide.md:
-every block in that page is a verbatim excerpt of this file, and one block is
-the whole file. This file compiles against the real public API with warnings as
-errors. It is documentation, not a test: no Gradle task, scenario or driver runs
-it.
+Single source of truth for the `kotlin` code blocks of docs/docs/appkit-guide.md
+and docs/docs/appkit-guide.fr.md: every block in those pages is a verbatim
+excerpt of this file, and one block is the whole file. This file compiles
+against the real public API with warnings as errors. It is documentation, not a
+test: no Gradle task, scenario or driver runs it.
 
 Consumer build setup (Kotlin DSL), quoted verbatim by the guide:
 
@@ -858,10 +912,12 @@ private class GuideApplication(
     }
 
     private fun onKeyEvent(window: WindowId, event: WindowEvent.Key) {
-        // Physical identity is layout-independent; on AppKit the logical key is
-        // null today, so games map physical positions. Shortcuts are routed by
-        // the WindowId of the event: each key acts on the window that received
-        // it, not on a fixed window.
+        // Physical identity is layout-independent; the logical key is translated
+        // from the active Unicode layout (null when no layout is available,
+        // Key.Unidentified when its result is unrepresentable, Key.Dead for an
+        // armed dead key), so games map physical positions for layout-independent
+        // controls. Shortcuts are routed by the WindowId of the event: each key
+        // acts on the window that received it, not on a fixed window.
         if (event.state != ButtonState.PRESSED || event.repeat) return
         when (event.physical) {
             PhysicalKey.Named(Scancode.F) -> toggleFullscreen(window)
@@ -976,11 +1032,13 @@ private class GuideApplication(
     }
 
     private fun drawFrame(window: WindowId, layer: NativeSurface.MetalLayer, size: PhysicalSize) {
-        // The consumer's renderer lives here: acquire the drawable from `layer`,
-        // draw at `size`, apply the process-wide camera offset (`cameraX`,
-        // `cameraY`) built from the raw motion, then present. kadre owns waiting
-        // and event delivery only; vsync, presentation and drawable acquisition
-        // stay renderer-owned.
+        // The consumer's renderer lives here. This snippet only prints the
+        // per-window inputs; it does not acquire a drawable, draw or present.
+        // A real renderer must acquire the drawable from `layer`, draw at `size`,
+        // apply the process-wide camera offset (`cameraX`, `cameraY`) built from
+        // raw motion, then present. kadre owns waiting and event delivery only;
+        // vsync, presentation, drawable acquisition and device-loss handling stay
+        // renderer-owned and remain consumer validation work.
         println(
             "frame window=${window.raw} layer=${layer.layer.raw}" +
                 " size=${size.width}x${size.height} camera=$cameraX,$cameraY",
