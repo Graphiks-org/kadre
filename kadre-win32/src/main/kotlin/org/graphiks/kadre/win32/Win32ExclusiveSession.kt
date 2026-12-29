@@ -42,6 +42,22 @@ internal class Win32ExclusiveSession(
     val isActive: Boolean get() = state is State.Active
     val isRecovery: Boolean get() = state is State.Recovery
 
+    /**
+     * The target whose display lease is actually open. A composer must use this value rather than
+     * resolving the request again, since a fresh topology read could select another target.
+     */
+    val activeTarget: Win32ExclusiveTarget?
+        get() = (state as? State.Active)?.target
+
+    /** Certifies the already-open display lease without resolving the request a second time. */
+    fun certifyActive(): RequestResult<Unit> {
+        val active = state as? State.Active
+            ?: return RequestResult.Failure(
+                RequestError.Invalid("no Win32 exclusive display session is active"),
+            )
+        return certify(active)
+    }
+
     fun enter(
         windowBounds: Win32WindowRect?,
         request: FullscreenMode.Exclusive,
@@ -116,6 +132,10 @@ internal class Win32ExclusiveSession(
                 RequestError.Invalid("another exclusive display target is already active"),
             )
         }
+        return certify(active)
+    }
+
+    private fun certify(active: State.Active): RequestResult<Unit> {
         val terminal = try {
             active.lease.readback().terminal
         } catch (failure: RuntimeException) {
@@ -197,8 +217,10 @@ private fun openKffiExclusiveLease(
     target: Win32ExclusiveTarget,
 ): Win32DisplayModeLeaseOpenResult {
     val display = Win32Displays.snapshot().firstOrNull {
-        it.monitor == target.monitor && it.deviceName == target.deviceName
-    } ?: throw IllegalStateException("the exclusive display disappeared before opening its lease")
+        it.monitor == target.monitor &&
+            it.deviceName == target.deviceName &&
+            Win32DisplaySample.from(it).bounds() == target.bounds
+    } ?: throw IllegalStateException("the exclusive display changed before opening its lease")
     val expected = target.mode
     val mode = display.modes.firstOrNull {
         it.key == expected.key &&

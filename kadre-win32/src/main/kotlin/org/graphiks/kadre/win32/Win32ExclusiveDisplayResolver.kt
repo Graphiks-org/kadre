@@ -12,7 +12,13 @@ internal data class Win32ExclusiveTarget(
     val monitor: Long,
     val deviceName: String,
     val mode: Win32NativeVideoMode,
+    /** Monitor rectangle sampled during resolution, before any display-mode mutation. */
+    val bounds: Win32WindowRect,
 ) {
+    /** Outer HWND bounds after the selected mode is applied, at the same monitor origin. */
+    val presentationBounds: Win32WindowRect
+        get() = bounds.copy(width = mode.width, height = mode.height)
+
     init {
         require(deviceName.isNotBlank()) { "an exclusive target requires a device name" }
     }
@@ -129,6 +135,7 @@ internal class Win32ExclusiveDisplayResolver(
                 monitor = display.monitor,
                 deviceName = device,
                 mode = matches.single(),
+                bounds = display.bounds(),
             ),
         )
     }
