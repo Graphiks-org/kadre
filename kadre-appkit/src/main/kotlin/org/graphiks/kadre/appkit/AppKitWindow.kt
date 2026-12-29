@@ -212,6 +212,7 @@ internal class AppKitWindow(
             exclusiveServices: AppKitExclusiveServices,
             isMainThread: () -> Boolean = { DarwinProcess.isMainThread() },
             allocateWindow: () -> MemorySegment = { ObjCRuntime.allocate("NSWindow") },
+            cursorViewFactory: (NSWindow, NSView) -> AppKitCursorView = ::AppKitNativeCursorView,
             onCommandQ: (() -> Unit)? = null,
             onWakeUp: () -> Unit = {},
         ): RequestResult<AppKitWindow> {
@@ -309,7 +310,7 @@ internal class AppKitWindow(
                     nativeWindow.setContentView(contentView.ptr)
                     contentView.setFrame(frame)
                     nativeWindow.setInitialFirstResponder(contentView.ptr)
-                    cursor.attachView(AppKitNativeCursorView(nativeWindow, contentView))
+                    cursor.attachView(cursorViewFactory(nativeWindow, contentView))
 
                     val initialSizePx = attributes.size.toPhysical(scale)
                     val layer = AppKitLayers.install(contentView, scale.value, initialSizePx)
