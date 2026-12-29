@@ -219,7 +219,7 @@ class Win32KeyboardMappingTest {
     }
 
     @Test
-    fun translationIsNotExposedAsALogicalKeyOrCommittedText() {
+    fun translationIsNotExposedAsALogicalKey() {
         val event = Win32KeyboardInput().key(
             snapshot(0x41, 0x1E, translation = "a"),
         )

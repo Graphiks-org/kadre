@@ -14,8 +14,10 @@ import org.graphiks.kadre.PlatformName
  * the current monitor bounds, preserves the HWND and surface, and restores placement, frame
  * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
  * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
- * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null
- * and no committed text is emitted. Pointer input covers movement, buttons, entry/leave,
+ * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null.
+ * Committed text arrives through a per-window TSF receiver, with deferred application writeback,
+ * UTF-16 character handling and composition cancellation on focus loss or close; preedit text is
+ * not emitted as committed text. Pointer input covers movement, buttons, entry/leave,
  * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
  * per window. Pointer lock combines foreground raw input with owner-scoped cursor confinement,
  * coalesced raw motion and focus/close restoration. Cursor positioning and exclusive fullscreen

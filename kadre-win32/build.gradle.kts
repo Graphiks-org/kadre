@@ -27,6 +27,9 @@ val win32FullscreenScenario = providers.gradleProperty("win32FullscreenScenario"
     .get()
 val win32DisplaysScenario = providers.gradleProperty("win32DisplaysScenario").orElse("inventory").get()
 val win32KeyboardScenario = providers.gradleProperty("win32KeyboardScenario").orElse("posted-input").get()
+val win32TextInputScenario = providers.gradleProperty("win32TextInputScenario")
+    .orElse("committed-input")
+    .get()
 val win32PointerScenario = providers.gradleProperty("win32PointerScenario").orElse("posted-pointer").get()
 val win32CursorScenario = providers.gradleProperty("win32CursorScenario").orElse("cursor-state").get()
 val win32PointerLockScenario = providers.gradleProperty("win32PointerLockScenario")
@@ -185,6 +188,23 @@ tasks.register<JavaExec>("win32ExclusivePresentation") {
     outputs.upToDateWhen { false }
 
     onlyIf("Exclusive presentation scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32TextInput") {
+    group = "verification"
+    description = "Drives committed Win32 text and focus transitions in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32TextInputDriverKt")
+    args(win32TextInputScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 text scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }
