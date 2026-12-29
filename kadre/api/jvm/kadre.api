@@ -593,9 +593,11 @@ public final class org/graphiks/kadre/MonitorId {
 }
 
 public final class org/graphiks/kadre/MonitorSnapshot : org/graphiks/kadre/Monitor {
-	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
 	public fun equals (Ljava/lang/Object;)Z
+	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
 	public synthetic fun getId-DUHcoyE ()Ljava/lang/String;
 	public fun getId-zIhw2DI ()Ljava/lang/String;
 	public fun getName ()Ljava/lang/String;

@@ -1418,8 +1418,10 @@ final class org.graphiks.kadre/LogicalSize { // org.graphiks.kadre/LogicalSize|n
 }
 
 final class org.graphiks.kadre/MonitorSnapshot : org.graphiks.kadre/Monitor { // org.graphiks.kadre/MonitorSnapshot|null[0]
-    constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?){}[0]
+    constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?, org.graphiks.kadre/LogicalBounds? = ...) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?;org.graphiks.kadre.LogicalBounds?){}[0]
 
+    final val bounds // org.graphiks.kadre/MonitorSnapshot.bounds|{}bounds[0]
+        final fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/MonitorSnapshot.bounds.<get-bounds>|<get-bounds>(){}[0]
     final val id // org.graphiks.kadre/MonitorSnapshot.id|{}id[0]
         final fun <get-id>(): org.graphiks.kadre/MonitorId // org.graphiks.kadre/MonitorSnapshot.id.<get-id>|<get-id>(){}[0]
     final val name // org.graphiks.kadre/MonitorSnapshot.name|{}name[0]

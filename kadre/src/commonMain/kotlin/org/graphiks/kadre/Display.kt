@@ -41,6 +41,7 @@ public class MonitorSnapshot(
     override val scale: ScaleFactor,
     modes: List<VideoMode>,
     currentMode: VideoMode?,
+    override val bounds: LogicalBounds? = null,
 ) : Monitor {
     private val modes: List<VideoMode> = modes.toList()
     private val currentMode: VideoMode? = currentMode
@@ -56,6 +57,7 @@ public class MonitorSnapshot(
             name == other.name &&
             sizePx == other.sizePx &&
             scale == other.scale &&
+            bounds == other.bounds &&
             modes == other.modes &&
             currentMode == other.currentMode
     }
@@ -65,6 +67,7 @@ public class MonitorSnapshot(
         result = 31 * result + (name?.hashCode() ?: 0)
         result = 31 * result + sizePx.hashCode()
         result = 31 * result + scale.hashCode()
+        result = 31 * result + (bounds?.hashCode() ?: 0)
         result = 31 * result + modes.hashCode()
         result = 31 * result + (currentMode?.hashCode() ?: 0)
         return result

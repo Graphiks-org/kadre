@@ -43,6 +43,10 @@ class DisplayTest {
     @Test
     fun monitorSnapshotExposesAllMonitorContractMembers() {
         val mode = VideoMode(PhysicalSize(1920, 1080), 60_000)
+        val bounds = LogicalBounds(
+            origin = LogicalPosition(-1920.0, 0.0),
+            size = LogicalSize(1920.0, 1080.0),
+        )
         val snapshot = MonitorSnapshot(
             id = MonitorId("display-1"),
             name = "HDMI-1",
@@ -50,12 +54,14 @@ class DisplayTest {
             scale = ScaleFactor(1.5),
             modes = listOf(mode, VideoMode(PhysicalSize(1280, 720), 60_000)),
             currentMode = mode,
+            bounds = bounds,
         )
 
         assertEquals(MonitorId("display-1"), snapshot.id)
         assertEquals("HDMI-1", snapshot.name)
         assertEquals(PhysicalSize(1920, 1080), snapshot.sizePx)
         assertEquals(ScaleFactor(1.5), snapshot.scale)
+        assertEquals(bounds, snapshot.bounds)
         assertEquals(2, snapshot.videoModes().size)
         assertEquals(mode, snapshot.currentVideoMode())
     }
@@ -63,35 +69,48 @@ class DisplayTest {
     @Test
     fun monitorSnapshotEqualityCoversEveryPortableField() {
         val mode = VideoMode(PhysicalSize(1920, 1080), 60_000)
+        val bounds = LogicalBounds(
+            origin = LogicalPosition(-1920.0, 0.0),
+            size = LogicalSize(1920.0, 1080.0),
+        )
         val base = MonitorSnapshot(
             id = MonitorId("display-1"), name = "HDMI-1",
             sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
-            modes = listOf(mode), currentMode = mode,
+            modes = listOf(mode), currentMode = mode, bounds = bounds,
         )
         val same = MonitorSnapshot(
             id = MonitorId("display-1"), name = "HDMI-1",
             sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
-            modes = listOf(mode), currentMode = mode,
+            modes = listOf(mode), currentMode = mode, bounds = bounds,
         )
         val differentSize = MonitorSnapshot(
             id = MonitorId("display-1"), name = "HDMI-1",
             sizePx = PhysicalSize(1280, 720), scale = ScaleFactor.ONE,
-            modes = listOf(mode), currentMode = mode,
+            modes = listOf(mode), currentMode = mode, bounds = bounds,
         )
         val differentScale = MonitorSnapshot(
             id = MonitorId("display-1"), name = "HDMI-1",
             sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor(2.0),
-            modes = listOf(mode), currentMode = mode,
+            modes = listOf(mode), currentMode = mode, bounds = bounds,
         )
         val differentName = MonitorSnapshot(
             id = MonitorId("display-1"), name = "DP-1",
             sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
-            modes = listOf(mode), currentMode = mode,
+            modes = listOf(mode), currentMode = mode, bounds = bounds,
         )
         val differentModes = MonitorSnapshot(
             id = MonitorId("display-1"), name = "HDMI-1",
             sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
-            modes = emptyList(), currentMode = mode,
+            modes = emptyList(), currentMode = mode, bounds = bounds,
+        )
+        val differentBounds = MonitorSnapshot(
+            id = MonitorId("display-1"), name = "HDMI-1",
+            sizePx = PhysicalSize(1920, 1080), scale = ScaleFactor.ONE,
+            modes = listOf(mode), currentMode = mode,
+            bounds = LogicalBounds(
+                origin = LogicalPosition(0.0, 0.0),
+                size = LogicalSize(1920.0, 1080.0),
+            ),
         )
 
         assertEquals(base, same)
@@ -100,6 +119,7 @@ class DisplayTest {
         assertTrue(base != differentScale)
         assertTrue(base != differentName)
         assertTrue(base != differentModes)
+        assertTrue(base != differentBounds)
     }
 
     @Test
@@ -136,6 +156,7 @@ class DisplayTest {
         )
 
         assertNull(snapshot.name)
+        assertNull(snapshot.bounds)
         assertNull(snapshot.currentVideoMode())
         assertTrue(snapshot.videoModes().isEmpty())
     }
