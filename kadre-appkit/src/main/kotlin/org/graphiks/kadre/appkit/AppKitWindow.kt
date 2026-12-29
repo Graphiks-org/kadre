@@ -316,6 +316,10 @@ internal class AppKitWindow(
                         onClose = newInput::requestClose,
                         onFocus = { focused ->
                             newInput.onFocus(focused)
+                            // onFocus(false) already cancelled the local composition; the native
+                            // cancel runs after it so any callback it triggers finds cleared state
+                            // and emits no stale commit, and focus regain has nothing to replay.
+                            if (!focused) managedInput.discardMarkedText()
                             pointerLock.onFocus(focused)
                         },
                     ).also { windowDelegate = it }

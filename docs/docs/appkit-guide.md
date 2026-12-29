@@ -498,8 +498,19 @@ backend, documented rather than hidden:
    `WindowId`, because the lock has one process-wide owner.
 3. External surface adoption (`ApplicationHost.createWindow` with an
    `ExternalSurface` target) always reports `RequestError.Unsupported`.
-4. No Text/IME input: `WindowEvent.Text` is never produced and
-   `WindowEvent.Key.logical` is `null`; map physical key positions instead.
+4. Text input is commit-only: `WindowEvent.Text` carries immediate native-string
+   commits only from the focused view's `NSTextInputClient` `insertText:` callback
+   (NSString and NSAttributedString, copied immediately, UTF-16 ranges included),
+   never from raw `NSEvent` responder strings, plus at most one deferred newline `Text` per
+   outermost interpretation chain after normal completion when Return is interpreted as only
+   `insertNewline:` with no `insertText:` commit anywhere in that chain. Inner frames never emit
+   the fallback. Marked (IME) text is tracked per window but never
+   emitted, an eligible non-Command keyDown is interpreted exactly once after its
+   physical Key, focus loss or close cancels the composition without a stale commit
+   or replay, and `WindowEvent.Key.logical` stays `null`; map
+   physical key positions instead. Inline marked-text display, per-character
+   candidate geometry and real input-source dead-key/IME validation remain out of
+   scope (manual opt-in, not claimed from synthetic events).
 5. Cursor warping (`CursorControl.setPosition`) reports
    `RequestError.Unsupported`.
 6. No display-link or vsync-driven redraw: `WindowEvent.RedrawRequested`
