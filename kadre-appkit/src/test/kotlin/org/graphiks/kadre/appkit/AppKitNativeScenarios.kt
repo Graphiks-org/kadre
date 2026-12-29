@@ -2171,31 +2171,41 @@ private class InputApplication(
     private fun postCommandQ() {
         closeBaseline = closeRequestCount()
         beginPhase(InputPhase.COMMAND_CLOSE, COMMAND_CLOSE_TIMEOUT_SECONDS)
+        val keyCode = computeCommandQKeyCode()
+        if (keyCode == null) {
+            log.verify("Command+Q finds a keycode translating to logical q/Q", false)
+            log.finish()
+        }
         postKeyEvent(
             application = NSApplication(NSApplication.sharedApplication()),
             type = NSEventType.NSEventTypeKeyDown,
             windowNumber = windowNumber,
             characters = "q",
-            keyCode = COMMAND_Q_KEY_CODE,
+            keyCode = keyCode,
             modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
         )
     }
 
     private fun advanceCommandClose(host: ApplicationHost) {
-        val closeDelivered = closeRequestCount() > closeBaseline
+        val closeCount = closeRequestCount()
+        val closeDelivered = closeCount > closeBaseline
         val withinDeadline = System.nanoTime() <= phaseDeadline
         if (closeDelivered && withinDeadline) {
-            log.verify("Command+Q delivers CloseRequested without process termination", true)
-            closeBaseline = closeRequestCount()
+            log.verify(
+                "Command+Q delivers exactly one CloseRequested without process termination",
+                closeCount == closeBaseline + 1,
+                "closeCount=$closeCount closeBaseline=$closeBaseline events=$events",
+            )
+            closeBaseline = closeCount
             beginPhase(InputPhase.APPLICATION_TERMINATE, COMMAND_CLOSE_TIMEOUT_SECONDS)
             NSApplication(NSApplication.sharedApplication()).terminate(MemorySegment.NULL)
             return
         }
         if (!withinDeadline) {
             log.verify(
-                "Command+Q delivers CloseRequested without process termination",
+                "Command+Q delivers exactly one CloseRequested without process termination",
                 false,
-                "closeDelivered=$closeDelivered events=$events",
+                "closeCount=$closeCount closeBaseline=$closeBaseline events=$events",
             )
             phase = InputPhase.DONE
             host.exit()
@@ -2316,7 +2326,6 @@ private class InputApplication(
         const val INPUT_TIMEOUT_SECONDS: Long = 5L
         const val PERFORM_CLOSE_TIMEOUT_SECONDS: Long = 4L
         const val COMMAND_CLOSE_TIMEOUT_SECONDS: Long = 5L
-        const val COMMAND_Q_KEY_CODE: Short = 12
         const val CURSOR_SETTLE_NANOS: Long = 100_000_000L
     }
 }
@@ -2382,6 +2391,26 @@ private fun postKeyEvent(
         )
         check(event != MemorySegment.NULL) { "AppKit could not create key event $type" }
         application.postEvent_atStart(event, false)
+    }
+}
+
+private fun computeCommandQKeyCode(): Short? {
+    val source = KffiAppKitLogicalLayoutSource
+    val layout = source.openCurrentLayout() ?: return null
+    return try {
+        val keyboardType = source.keyboardType()
+        (0..0x7F).firstOrNull { code ->
+            val result = layout.translate(
+                AppKitLogicalTranslationRequest(
+                    keyCode = code.toShort(),
+                    modifierBits = 0x01u,
+                    keyboardType = keyboardType,
+                ),
+            )
+            result.status == 0 && (result.text == "q" || result.text == "Q")
+        }?.toShort()
+    } finally {
+        layout.close()
     }
 }
 
@@ -3673,6 +3702,7 @@ private class MultiWindowApplication(
     private var focusCrossedAt = 0L
     private var closeBaseline = 0
     private var cmdQKeyId: WindowId? = null
+    private var cmdQKeyCode: Short? = null
     private var performCloseKeyId: WindowId? = null
     private var pointerLockPermissionDenied = false
     private var pointerLockFallbackUsed = false
@@ -4489,11 +4519,12 @@ private class MultiWindowApplication(
 
     /**
      * Task 2 behavioral proof: keyboard Cmd-Q on the key window must request close on EVERY open
-     * window through the single host callback, not only on the key window. Key(Q) stays enqueued
-     * first and only under the key window. Before the production fix the other window's close delta
-     * is zero — the intended behavioral RED. A behavior failure is logged and the machine continues
-     * so the remaining controls and characterizations still run in the same process; a harness
-     * failure (no key window) aborts instead, because that is not a valid behavior RED.
+     * window through the single host callback, not only on the key window. The logical q/Q Key stays
+     * enqueued first and only under the key window. Before the production fix the other window's
+     * close delta is zero — the intended behavioral RED. A behavior failure is logged and the machine
+     * continues so the remaining controls and characterizations still run in the same process; a
+     * harness failure (no key window or no logical q/Q keycode) aborts instead, because that is not a
+     * valid behavior RED.
      */
     private fun advanceCmdQFanout(host: ApplicationHost) {
         val a = nativeA
@@ -4527,15 +4558,22 @@ private class MultiWindowApplication(
                 }
                 return
             }
+            val keyCode = computeCommandQKeyCode()
+            if (keyCode == null) {
+                log.verify("multi-window Cmd-Q finds a keycode translating to logical q/Q", false)
+                abort(host)
+                return
+            }
             actionTaken = true
             cmdQKeyId = if (keyWindow === a) idA else idB
+            cmdQKeyCode = keyCode
             baseline = events.size
             postKeyEvent(
                 application = NSApplication(NSApplication.sharedApplication()),
                 type = NSEventType.NSEventTypeKeyDown,
                 windowNumber = keyWindow.windowNumber(),
                 characters = "q",
-                keyCode = COMMAND_Q_KEY_CODE,
+                keyCode = keyCode,
                 modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
             )
             return
@@ -4558,12 +4596,18 @@ private class MultiWindowApplication(
         }
         val keysKey = since.filter { it.first == keyId && it.second is WindowEvent.Key }
         val keysOther = since.filter { it.first == otherId && it.second is WindowEvent.Key }
-        val keyQ = keysKey.any { isPhysicalKey(it.second, Scancode.Q, ButtonState.PRESSED) }
+        val expectedPhysical = cmdQKeyCode?.let(::physicalKey)
+        val keyQ = keysKey.any { event ->
+            (event.second as? WindowEvent.Key)?.let { key ->
+                key.physical == expectedPhysical && key.state == ButtonState.PRESSED &&
+                    (key.logical == Key.Character('q') || key.logical == Key.Character('Q'))
+            } == true
+        }
         log.verify(
-            "multi-window Cmd-Q enqueues Key(Q) under the key window only",
+            "multi-window Cmd-Q enqueues the logical q/Q Key under the key window only",
             keyQ && keysOther.isEmpty(),
             "keysKey=${keysKey.map { it.second }} keysOther=${keysOther.map { it.second }} " +
-                "keyId=$keyId otherId=$otherId",
+                "keyId=$keyId otherId=$otherId expectedPhysical=$expectedPhysical",
         )
         log.verify(
             "multi-window Cmd-Q fans out exactly one CloseRequested under each open window",
@@ -6834,7 +6878,6 @@ private const val FOCUS_CLICK_SETTLE_NANOS: Long = 1_500_000_000L
 private const val POINTER_MOTION_SETTLE_NANOS: Long = 100_000_000L
 private const val REDRAW_SETTLE_NANOS: Long = 300_000_000L
 private const val CLOSE_FANOUT_SETTLE_NANOS: Long = 300_000_000L
-private const val COMMAND_Q_KEY_CODE: Short = 12
 private const val MWFS_MAIN_TITLE = "kadre multi-window-fullscreen scenario main"
 private const val MWFS_DEBUG_TITLE = "kadre multi-window-fullscreen scenario debug"
 private const val MWFS_MAPPING_TIMEOUT_SECONDS: Long = 5L

@@ -95,29 +95,15 @@ class AppKitInputMappingTest {
     }
 
     @Test
-    fun commandQRequiresKeyDownCommandAndTheQKeyCode() {
-        assertTrue(
-            isCommandQ(
-                NSEventType.NSEventTypeKeyDown,
-                NSEventModifierFlags.NSEventModifierFlagCommand,
-                0x0C,
-            ),
-        )
-        assertFalse(
-            isCommandQ(
-                NSEventType.NSEventTypeKeyUp,
-                NSEventModifierFlags.NSEventModifierFlagCommand,
-                0x0C,
-            ),
-        )
-        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyDown, NSEventModifierFlags(0L), 0x0C))
-        assertFalse(
-            isCommandQ(
-                NSEventType.NSEventTypeKeyDown,
-                NSEventModifierFlags.NSEventModifierFlagCommand,
-                0x00,
-            ),
-        )
+    fun commandQRequiresKeyDownCommandAndLogicalQ() {
+        val command = NSEventModifierFlags.NSEventModifierFlagCommand
+        assertTrue(isCommandQ(NSEventType.NSEventTypeKeyDown, command, Key.Character('q')))
+        assertTrue(isCommandQ(NSEventType.NSEventTypeKeyDown, command, Key.Character('Q')))
+        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyDown, command, Key.Character('a')))
+        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyDown, command, null))
+        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyDown, command, Key.Unidentified))
+        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyUp, command, Key.Character('q')))
+        assertFalse(isCommandQ(NSEventType.NSEventTypeKeyDown, NSEventModifierFlags(0L), Key.Character('q')))
     }
 
     @Test
