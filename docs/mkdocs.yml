@@ -67,3 +67,7 @@ plugins:
           build: true
           site_name: kadre
           site_description: Documentation API et contribution pour kadre
+          nav_translations:
+            Home: Accueil
+            Getting Started: Prise en main
+            AppKit Guide: Guide AppKit
