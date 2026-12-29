@@ -311,6 +311,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   no observation. Expected unavailable observations and controllers that disconnect
   during installation still produce snapshot-only connections, so a normal unplug
   race cannot fail loop teardown.
+- `kadre-appkit` bounds `ControlFlow.Wait` and `WaitUntil` by the remaining time
+  to the next exclusive-display recovery retry when leases are pending, so a due
+  release no longer needs an external event to be retried. Earlier application
+  deadlines and explicit wakes are preserved, and the remaining delay uses the
+  registry's injected monotonic clock.
 - `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes
   key, so icon/visibility state is not lost across a resign/regain cycle and the stale
   default arrow does not reappear; focus-invalidation failures are deferred to the loop

@@ -2,6 +2,7 @@ package org.graphiks.kadre.appkit
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import org.graphiks.kffi.objc.appkit.ExclusiveDisplayLease
 import org.graphiks.kffi.objc.appkit.ExclusiveDisplayNativeFailure
 import org.graphiks.kffi.objc.appkit.ExclusiveDisplayNativeOperation
@@ -262,6 +263,82 @@ class AppKitExclusiveRecoveryTest {
         assertEquals(2, lease.releaseCallCount)
         assertEquals(0, retryReport.pendingCount)
         assertEquals(0, registry.pendingCount)
+    }
+
+    @Test
+    fun remainingUntilNextAttemptIsNullWhenEmpty() {
+        val registry = AppKitExclusiveRecoveryRegistry { 0L }
+
+        assertNull(registry.remainingUntilNextAttemptNanos())
+    }
+
+    @Test
+    fun remainingUntilNextAttemptIsZeroImmediatelyAfterAdd() {
+        val clock = mutableListOf(0L)
+        val registry = AppKitExclusiveRecoveryRegistry { clock.single() }
+        val lease = FakeExclusiveDisplayLease(displayId = 42, results = listOf(releasedResult()))
+        registry.add(lease)
+
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
+    }
+
+    @Test
+    fun failedRetryLeavesOnlyTheRemainingRetryDelay() {
+        val clock = mutableListOf(0L)
+        val registry = AppKitExclusiveRecoveryRegistry { clock.single() }
+        val lease = FakeExclusiveDisplayLease(
+            displayId = 42,
+            results = listOf(unknownResult(), releasedResult()),
+        )
+        registry.add(lease)
+        registry.retry()
+
+        clock[0] = 250_000_000L
+
+        assertEquals(750_000_000L, registry.remainingUntilNextAttemptNanos())
+    }
+
+    @Test
+    fun remainingTracksEarliestDeadlineAndClearsAfterLastRelease() {
+        val clock = mutableListOf(0L)
+        val registry = AppKitExclusiveRecoveryRegistry { clock.single() }
+        val first = FakeExclusiveDisplayLease(
+            displayId = 42,
+            results = listOf(unknownResult(), releasedResult()),
+        )
+        val second = FakeExclusiveDisplayLease(
+            displayId = 43,
+            results = listOf(unknownResult(), releasedResult()),
+        )
+        registry.add(first)
+        registry.retry()
+
+        clock[0] = 250_000_000L
+        registry.add(second)
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
+
+        registry.retry()
+        assertEquals(750_000_000L, registry.remainingUntilNextAttemptNanos())
+
+        clock[0] = 1_000_000_000L
+        registry.retry()
+        assertEquals(250_000_000L, registry.remainingUntilNextAttemptNanos())
+
+        clock[0] = 1_250_000_000L
+        registry.retry()
+        assertNull(registry.remainingUntilNextAttemptNanos())
+    }
+
+    @Test
+    fun remainingIsCoercedToZeroWhenDeadlinePasses() {
+        val clock = mutableListOf(0L)
+        val registry = AppKitExclusiveRecoveryRegistry { clock.single() }
+        val lease = FakeExclusiveDisplayLease(displayId = 42, results = listOf(releasedResult()))
+        registry.add(lease)
+
+        clock[0] = 2_000_000_000L
+
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
     }
 }
 

@@ -16,6 +16,8 @@ import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
+import org.graphiks.kadre.WindowEvent
+import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.objc.CFRelease
 import org.graphiks.kffi.objc.CGError
 import org.graphiks.kffi.objc.CGEventCreate
@@ -23,8 +25,10 @@ import org.graphiks.kffi.objc.CGEventGetLocationTyped
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGWarpMouseCursorPosition
 import org.graphiks.kffi.objc.NSArray
+import org.graphiks.kffi.objc.NSApplication
 import org.graphiks.kffi.objc.NSCursor
 import org.graphiks.kffi.objc.NSData
+import org.graphiks.kffi.objc.NSEvent
 import org.graphiks.kffi.objc.NSCursorFrameResizeDirections
 import org.graphiks.kffi.objc.NSCursorFrameResizePosition
 import org.graphiks.kffi.objc.NSImage
@@ -56,6 +60,7 @@ fun main() {
         closed.toString(),
     )
     application.restoreCursor()
+    application.close()
     log.finish()
 }
 
@@ -93,6 +98,17 @@ private enum class CursorPhase {
     DONE,
 }
 
+private const val CURSOR_READ_TIMEOUT_NANOS = 5_000_000_000L
+private const val CURSOR_SCENARIO_TIMEOUT_NANOS = 20_000_000_000L
+private const val CURSOR_STABILITY_NANOS = 250_000_000L
+
+private data class CursorProbe(
+    val current: MemorySegment,
+    val matches: Boolean,
+    val detail: String,
+    val keepInside: Boolean = false,
+)
+
 private class CursorApplication(
     private val log: CursorScenarioLog,
 ) : Application {
@@ -103,12 +119,20 @@ private class CursorApplication(
     private var targets: CursorScenarioTargets? = null
     private var phase = CursorPhase.MAPPING
     private var phaseFrames = 0
+    private var phaseDeadline = 0L
+    private val scenarioDeadline = System.nanoTime() + CURSOR_SCENARIO_TIMEOUT_NANOS
+    private val expectedInvisibleCursor = AppKitNativeInvisibleCursor()
+    private var hiddenChangeStableSince = 0L
+    private var focusGeneration = 0L
+    private var measurementFocusGeneration: Long? = null
+    private var preparedFocusGeneration: Long? = null
     private var originalPosition: CGPoint? = null
     private var originalCursor: MemorySegment? = null
     private var hiddenCursor: MemorySegment? = null
     private var diagonalRequestSucceeded = false
 
     override fun onStart(host: ApplicationHost) {
+        phaseDeadline = minOf(System.nanoTime() + CURSOR_READ_TIMEOUT_NANOS, scenarioDeadline)
         host.controlFlow = ControlFlow.Poll
         originalPosition = currentCursorPosition()
         originalCursor = NSCursor.currentCursor()
@@ -130,6 +154,10 @@ private class CursorApplication(
         }
     }
 
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if (event is WindowEvent.Focused) focusGeneration++
+    }
+
     override fun onAboutToWait(host: ApplicationHost) {
         if (phase == CursorPhase.DONE) return
         phaseFrames++
@@ -137,6 +165,7 @@ private class CursorApplication(
             CursorPhase.MAPPING -> advanceMapping(host)
             CursorPhase.APPLY_ICON -> {
                 if (phaseFrames < 2) return
+                if (!prepareForRequest(host)) return
                 val result = window?.cursor?.setIcon(CursorIcon.CROSSHAIR)
                 log.verify("the crosshair request succeeds", result is RequestResult.Success, result.toString())
                 pumpCursor()
@@ -144,18 +173,17 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_ICON -> {
-                if (phaseFrames < 2) return
-                val current = NSCursor.currentCursor()
-                val expected = NSCursor.crosshairCursor()
-                log.verify(
+                val result = pollCursor(
+                    host,
                     "AppKit applies the requested icon",
-                    current.address() == expected.address(),
-                    "current=${current.address()} expected=${expected.address()}",
-                )
+                    { matchingCursorProbe(NSCursor.crosshairCursor()) },
+                ) ?: return
+                if (!result.matches) return
                 advance(CursorPhase.HIDE)
             }
 
             CursorPhase.HIDE -> {
+                if (!prepareForRequest(host)) return
                 val result = window?.cursor?.setVisible(false)
                 log.verify("the hide request succeeds", result is RequestResult.Success, result.toString())
                 pumpCursor()
@@ -163,19 +191,30 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_HIDDEN -> {
-                if (phaseFrames < 2) return
-                val hidden = NSCursor.currentCursor()
-                hiddenCursor = hidden
-                val visibleIcon = NSCursor.crosshairCursor()
-                log.verify(
+                val result = pollCursor(
+                    host,
                     "hiding replaces the visible icon",
-                    hidden.address() != visibleIcon.address() && hidden.address() != 0L,
-                    "current=${hidden.address()} visible=${visibleIcon.address()}",
-                )
+                    {
+                        val hidden = NSCursor.currentCursor()
+                        val expected = expectedInvisibleCursor.pointer()
+                        val sameAppearance = sameCursorAppearance(NSCursor(hidden), NSCursor(expected))
+                        val hit = cursorHitWindowNumber()
+                        val windowNumber = nativeWindow?.windowNumber()
+                        CursorProbe(
+                            current = hidden,
+                            matches = sameAppearance && hit != 0L && hit == windowNumber,
+                            detail = "current=${hidden.address()} expectedInvisible=${expected.address()} " +
+                                "sameAppearance=$sameAppearance hit=$hit window=$windowNumber",
+                        )
+                    },
+                ) ?: return
+                if (!result.matches) return
+                hiddenCursor = result.current
                 advance(CursorPhase.CHANGE_HIDDEN_ICON)
             }
 
             CursorPhase.CHANGE_HIDDEN_ICON -> {
+                if (!prepareForRequest(host)) return
                 val changed = window?.cursor?.setIcon(CursorIcon.POINTER)
                 log.verify(
                     "an icon change while hidden succeeds",
@@ -187,18 +226,46 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_CHANGED_HIDDEN -> {
-                if (phaseFrames < 2) return
                 val before = hiddenCursor
-                val stillHidden = NSCursor.currentCursor()
-                log.verify(
+                val result = pollCursor(
+                    host,
                     "hiding survives an icon change",
-                    before != null && stillHidden.address() == before.address(),
-                    "before=${before?.address()} after=${stillHidden.address()}",
-                )
+                    {
+                        val stillHidden = NSCursor.currentCursor()
+                        val expected = expectedInvisibleCursor.pointer()
+                        val sameAppearance = sameCursorAppearance(NSCursor(stillHidden), NSCursor(expected))
+                        val hit = cursorHitWindowNumber()
+                        val windowNumber = nativeWindow?.windowNumber()
+                        val sameAsBefore = before != null && stillHidden.address() == before.address()
+                        val overWindow = hit != 0L && hit == windowNumber
+                        val basicMatches = sameAppearance && sameAsBefore && overWindow
+                        val now = System.nanoTime()
+                        if (!basicMatches) {
+                            hiddenChangeStableSince = 0L
+                        } else if (hiddenChangeStableSince == 0L) {
+                            hiddenChangeStableSince = now
+                        }
+                        val stableFor = if (hiddenChangeStableSince == 0L) {
+                            0L
+                        } else {
+                            now - hiddenChangeStableSince
+                        }
+                        CursorProbe(
+                            current = stillHidden,
+                            matches = basicMatches && stableFor >= CURSOR_STABILITY_NANOS,
+                            detail = "before=${before?.address()} after=${stillHidden.address()} " +
+                                "sameAppearance=$sameAppearance hit=$hit window=$windowNumber " +
+                                "stableForMs=${stableFor / 1_000_000L}",
+                            keepInside = basicMatches,
+                        )
+                    },
+                ) ?: return
+                if (!result.matches) return
                 advance(CursorPhase.SHOW)
             }
 
             CursorPhase.SHOW -> {
+                if (!prepareForRequest(host)) return
                 val result = window?.cursor?.setVisible(true)
                 log.verify("the show request succeeds", result is RequestResult.Success, result.toString())
                 pumpCursor()
@@ -206,14 +273,12 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_SHOWN -> {
-                if (phaseFrames < 2) return
-                val current = NSCursor.currentCursor()
-                val expected = NSCursor.pointingHandCursor()
-                log.verify(
+                val result = pollCursor(
+                    host,
                     "showing restores the requested icon",
-                    current.address() == expected.address(),
-                    "current=${current.address()} expected=${expected.address()}",
-                )
+                    { matchingCursorProbe(NSCursor.pointingHandCursor()) },
+                ) ?: return
+                if (!result.matches) return
                 val unsupported = window?.cursor?.setIcon(CursorIcon.WAIT)
                 log.verify(
                     "an unavailable icon reports Unsupported",
@@ -230,6 +295,7 @@ private class CursorApplication(
             }
 
             CursorPhase.APPLY_DIAGONAL_NWSE -> {
+                if (!prepareForRequest(host)) return
                 if (!appKitIsMacOs15OrLater()) {
                     val nwse = window?.cursor?.setIcon(CursorIcon.RESIZE_DIAGONAL_NWSE)
                     val nesw = window?.cursor?.setIcon(CursorIcon.RESIZE_DIAGONAL_NESW)
@@ -239,8 +305,7 @@ private class CursorApplication(
                             nesw is RequestResult.Failure && nesw.error is RequestError.Unsupported,
                         "nwse=$nwse nesw=$nesw",
                     )
-                    phase = CursorPhase.DONE
-                    host.exit()
+                    finishScenario(host)
                     return
                 }
                 applyDiagonalIcon(
@@ -251,17 +316,23 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_DIAGONAL_NWSE -> {
-                if (phaseFrames < 2) return
                 if (diagonalRequestSucceeded) {
-                    readDiagonalIcon(
-                        NSCursorFrameResizePosition.NSCursorFrameResizePositionTopLeft,
-                        "NWSE",
-                    )
+                    val result = pollCursor(
+                        host,
+                        "AppKit applies the NWSE diagonal resize icon",
+                        {
+                            probeDiagonalIcon(
+                                NSCursorFrameResizePosition.NSCursorFrameResizePositionTopLeft,
+                            )
+                        },
+                    ) ?: return
+                    if (!result.matches) return
                 }
                 advance(CursorPhase.APPLY_DIAGONAL_NESW)
             }
 
             CursorPhase.APPLY_DIAGONAL_NESW -> {
+                if (!prepareForRequest(host)) return
                 applyDiagonalIcon(
                     CursorIcon.RESIZE_DIAGONAL_NESW,
                     "NESW",
@@ -270,19 +341,31 @@ private class CursorApplication(
             }
 
             CursorPhase.READ_DIAGONAL_NESW -> {
-                if (phaseFrames < 2) return
                 if (diagonalRequestSucceeded) {
-                    readDiagonalIcon(
-                        NSCursorFrameResizePosition.NSCursorFrameResizePositionTopRight,
-                        "NESW",
-                    )
+                    val result = pollCursor(
+                        host,
+                        "AppKit applies the NESW diagonal resize icon",
+                        {
+                            probeDiagonalIcon(
+                                NSCursorFrameResizePosition.NSCursorFrameResizePositionTopRight,
+                            )
+                        },
+                    ) ?: return
+                    if (!result.matches) return
                 }
-                phase = CursorPhase.DONE
-                host.exit()
+                finishScenario(host)
             }
 
             CursorPhase.DONE -> Unit
         }
+    }
+
+    private fun finishScenario(host: ApplicationHost) {
+        if (System.nanoTime() >= scenarioDeadline) {
+            log.verify("cursor scenario completes within its deadline", false, "scenario timeout")
+        }
+        phase = CursorPhase.DONE
+        host.exit()
     }
 
     private fun applyDiagonalIcon(icon: CursorIcon, label: String, next: CursorPhase) {
@@ -293,19 +376,29 @@ private class CursorApplication(
         advance(next)
     }
 
-    private fun readDiagonalIcon(position: NSCursorFrameResizePosition, label: String) {
-        autoreleasePool {
-            val expected = NSCursor.frameResizeCursorFromPosition_inDirections(
-                position,
-                NSCursorFrameResizeDirections.NSCursorFrameResizeDirectionsAll,
-            )
-            val current = NSCursor.currentCursor()
-            log.verify(
-                "AppKit applies the $label diagonal resize icon",
-                sameCursorAppearance(NSCursor(current), NSCursor(expected)),
-                "current=${current.address()} expected=${expected.address()}",
-            )
-        }
+    private fun probeDiagonalIcon(position: NSCursorFrameResizePosition): CursorProbe = autoreleasePool {
+        val expected = NSCursor.frameResizeCursorFromPosition_inDirections(
+            position,
+            NSCursorFrameResizeDirections.NSCursorFrameResizeDirectionsAll,
+        )
+        val current = NSCursor.currentCursor()
+        val matches = sameCursorAppearance(NSCursor(current), NSCursor(expected))
+        CursorProbe(
+            current = current,
+            matches = matches,
+            detail = "current=${current.address()} expected=${expected.address()} sameAppearance=$matches",
+        )
+    }
+
+    private fun matchingCursorProbe(expected: MemorySegment): CursorProbe {
+        val current = NSCursor.currentCursor()
+        val sameAppearance = sameCursorAppearance(NSCursor(current), NSCursor(expected))
+        return CursorProbe(
+            current = current,
+            matches = current.address() == expected.address(),
+            detail = "current=${current.address()} expected=${expected.address()} " +
+                "sameAppearance=$sameAppearance",
+        )
     }
 
     private fun sameCursorAppearance(first: NSCursor, second: NSCursor): Boolean = autoreleasePool {
@@ -326,6 +419,14 @@ private class CursorApplication(
             NSData(firstTiff).isEqualToData(secondTiff)
     }
 
+    fun close() {
+        try {
+            expectedInvisibleCursor.close()
+        } catch (error: Throwable) {
+            log.verify("cursor scenario releases its reference cursor", false, error.toString())
+        }
+    }
+
     fun restoreCursor() {
         val position = originalPosition ?: return
         originalPosition = null
@@ -339,32 +440,191 @@ private class CursorApplication(
 
     private fun advanceMapping(host: ApplicationHost) {
         val native = AppKitNativeWindowLookup.onlyKadreWindow()
-        if (native != null && native.isVisible()) {
+        if (System.nanoTime() < phaseDeadline && native != null && native.isVisible()) {
             nativeWindow = native
+            frontScenarioWindow()
             targets = computeCursorTargets(native)
-            advance(CursorPhase.APPLY_ICON)
-            return
+            pumpCursorInside()
+            val hit = cursorHitWindowNumber()
+            if (hit == native.windowNumber() && native.isKeyWindow()) {
+                advance(CursorPhase.APPLY_ICON)
+                return
+            }
         }
-        if (phaseFrames > 120) {
-            log.verify("the cursor window maps", false, "native=$native visible=${native?.isVisible()}")
+        if (System.nanoTime() >= phaseDeadline) {
+            val hit = cursorHitWindowNumber()
+            log.verify(
+                "the cursor window maps and hit-tests",
+                false,
+                "native=$native visible=${native?.isVisible()} hit=$hit " +
+                    "window=${native?.windowNumber()} key=${native?.isKeyWindow()} " +
+                    "main=${native?.isMainWindow()}",
+            )
             phase = CursorPhase.DONE
             host.exit()
         }
     }
 
+    /** Environment control used before a request, never to repair a measurement in progress. */
+    private fun frontScenarioWindow() {
+        val native = nativeWindow ?: return
+        NSApplication(NSApplication.sharedApplication()).activateIgnoringOtherApps(true)
+        native.makeKeyAndOrderFront(MemorySegment.NULL)
+        native.orderFrontRegardless()
+    }
+
+    /** Ready requires key + hit and an unchanged focus generation across one outer pump turn. */
+    private fun prepareForRequest(host: ApplicationHost): Boolean {
+        val native = nativeWindow
+        if (System.nanoTime() >= phaseDeadline) {
+            failRequestPreparation(host, native)
+            return false
+        }
+        val ready = native != null && native.isKeyWindow() &&
+            cursorHitWindowNumber() == native.windowNumber()
+        if (ready) {
+            val prepared = preparedFocusGeneration
+            if (prepared != null && prepared == focusGeneration) return true
+            preparedFocusGeneration = focusGeneration
+            return false
+        }
+        preparedFocusGeneration = null
+        frontScenarioWindow()
+        if (native != null) {
+            targets = computeCursorTargets(native)
+            pumpCursorInside()
+        }
+        if (System.nanoTime() >= phaseDeadline) failRequestPreparation(host, native)
+        return false
+    }
+
+    private fun failRequestPreparation(host: ApplicationHost, native: NSWindow?) {
+        val hit = cursorHitWindowNumber()
+        log.verify(
+            "the cursor window is ready for the next request",
+            false,
+            "hit=$hit window=${native?.windowNumber()} key=${native?.isKeyWindow()} " +
+                "main=${native?.isMainWindow()} focusGeneration=$focusGeneration",
+        )
+        phase = CursorPhase.DONE
+        host.exit()
+    }
+
+    private fun cursorHitWindowNumber(): Long {
+        val mouse = NSEvent.mouseLocation()
+        return NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0L)
+    }
+
+    private fun cursorTimeoutDiagnostic(): String = autoreleasePool {
+        val currentPointer = NSCursor.currentCursor()
+        val current = NSCursor(currentPointer)
+        val matchingSystemIcons = listOf(
+            "arrow" to NSCursor.arrowCursor(),
+            "crosshair" to NSCursor.crosshairCursor(),
+            "pointingHand" to NSCursor.pointingHandCursor(),
+            "IBeam" to NSCursor.IBeamCursor(),
+            "operationNotAllowed" to NSCursor.operationNotAllowedCursor(),
+            "openHand" to NSCursor.openHandCursor(),
+            "closedHand" to NSCursor.closedHandCursor(),
+        ).mapNotNull { (name, pointer) ->
+            name.takeIf { sameCursorAppearance(current, NSCursor(pointer)) }
+        }
+        val mouse = NSEvent.mouseLocation()
+        val hit = NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0L)
+        "diagnosticCurrent=${currentPointer.address()} matchingSystemIcons=$matchingSystemIcons " +
+            "mouse=$mouse hit=$hit key=${nativeWindow?.isKeyWindow()} " +
+            "main=${nativeWindow?.isMainWindow()} visible=${nativeWindow?.isVisible()} " +
+            "windowNumber=${nativeWindow?.windowNumber()} position=${currentCursorPosition()} " +
+            "inside=${targets?.inside} outside=${targets?.outside}"
+    }
+
+    /**
+     * Cursor rects are rebuilt lazily and warp delivery is asynchronous. Probe once per application
+     * turn so the outer AppKitEventPump keeps dispatching events between attempts. A non-matching
+     * result means "pending"; null means a phase or the scenario-wide deadline expired and the
+     * scenario is exiting. The scenario-wide deadline caps the sum of all phase budgets. A probe
+     * can keep the pointer inside while it measures a continuous stability window. Any focus
+     * transition during a read fails the measurement instead of being repaired by harness fronting.
+     */
+    private fun pollCursor(
+        host: ApplicationHost,
+        label: String,
+        probe: () -> CursorProbe,
+    ): CursorProbe? {
+        val keyWindow = nativeWindow?.isKeyWindow() ?: false
+        val measurementGeneration = measurementFocusGeneration
+        if (measurementGeneration == null || focusGeneration != measurementGeneration || !keyWindow) {
+            val diagnostic = try {
+                cursorTimeoutDiagnostic()
+            } catch (error: Throwable) {
+                "diagnosticFailed=$error"
+            }
+            log.verify(
+                label,
+                false,
+                "focus precondition lost during measurement generation=$focusGeneration " +
+                    "baseline=$measurementGeneration $diagnostic",
+            )
+            phase = CursorPhase.DONE
+            host.exit()
+            return null
+        }
+        val result = autoreleasePool { probe() }
+        val now = System.nanoTime()
+        val scenarioTimedOut = now >= scenarioDeadline
+        if (scenarioTimedOut || (!result.matches && now >= phaseDeadline)) {
+            val diagnostic = try {
+                cursorTimeoutDiagnostic()
+            } catch (error: Throwable) {
+                "diagnosticFailed=$error"
+            }
+            val scope = if (scenarioTimedOut) "scenario timeout" else "timeout"
+            log.verify(label, false, "$scope ${result.detail} $diagnostic")
+            phase = CursorPhase.DONE
+            host.exit()
+            return null
+        }
+        if (result.matches) {
+            log.verify(label, true, result.detail)
+            return result
+        }
+        if (result.keepInside) {
+            pumpCursorInside()
+        } else {
+            pumpCursor()
+        }
+        Thread.sleep(1L)
+        return result
+    }
+
     private fun advance(next: CursorPhase) {
         phase = next
         phaseFrames = 0
+        measurementFocusGeneration = when (next) {
+            CursorPhase.READ_ICON,
+            CursorPhase.READ_HIDDEN,
+            CursorPhase.READ_CHANGED_HIDDEN,
+            CursorPhase.READ_SHOWN,
+            CursorPhase.READ_DIAGONAL_NWSE,
+            CursorPhase.READ_DIAGONAL_NESW,
+            -> focusGeneration
+            else -> null
+        }
+        preparedFocusGeneration = null
+        phaseDeadline = minOf(System.nanoTime() + CURSOR_READ_TIMEOUT_NANOS, scenarioDeadline)
     }
 
     private fun pumpCursor() {
         val currentTargets = targets ?: return
-        repeat(3) {
-            warpCursor(currentTargets.outside)
-            AppKitRuntime.turnRunLoop()
-            warpCursor(currentTargets.inside)
-            AppKitRuntime.turnRunLoop()
-        }
+        warpCursor(currentTargets.outside)
+        AppKitRuntime.turnRunLoop()
+        pumpCursorInside()
+    }
+
+    private fun pumpCursorInside() {
+        val currentTargets = targets ?: return
+        warpCursor(currentTargets.inside)
+        AppKitRuntime.turnRunLoop()
     }
 }
 
