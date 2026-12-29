@@ -3,6 +3,7 @@ package org.graphiks.kadre.appkit
 import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -64,6 +65,105 @@ class AppKitCursorTest {
         cursor.resetCursorRects()
         assertEquals(0x2000L, view.added.last().address())
         assertTrue(view.invalidations >= 3)
+    }
+
+    @Test
+    fun focusRegainInvalidatesCurrentCursorRects() {
+        val view = FakeCursorView()
+        val cursor = attachedCursor(view)
+        cursor.setIcon(CursorIcon.CROSSHAIR)
+        cursor.setVisible(false)
+        val beforeFocus = view.invalidations
+
+        cursor.onFocus(true)
+
+        assertEquals(beforeFocus + 1, view.invalidations)
+        cursor.resetCursorRects()
+        assertEquals(0x7770L, view.added.last().address())
+    }
+
+    @Test
+    fun focusResignAndClosedCursorAreNoOps() {
+        val view = FakeCursorView()
+        val cursor = attachedCursor(view)
+        val beforeFocus = view.invalidations
+
+        cursor.onFocus(false)
+        assertEquals(beforeFocus, view.invalidations)
+
+        cursor.markClosed()
+        cursor.onFocus(true)
+        assertEquals(beforeFocus, view.invalidations)
+
+        cursor.close()
+        cursor.onFocus(true)
+        assertEquals(beforeFocus, view.invalidations)
+    }
+
+    @Test
+    fun focusInvalidationFailureIsDeferredAndDrainedExactlyOnce() {
+        val view = FakeCursorView()
+        val cursor = attachedCursor(view)
+        val failure = IllegalStateException("simulated focus invalidation failure")
+        view.failNextInvalidation(failure)
+
+        cursor.onFocus(true)
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            cursor.rethrowFocusInvalidationFailure()
+        }
+        assertTrue(thrown === failure)
+        cursor.rethrowFocusInvalidationFailure()
+    }
+
+    @Test
+    fun focusInvalidationFailuresKeepFirstPrimaryAndLaterOnesSuppressed() {
+        val view = FakeCursorView()
+        val cursor = attachedCursor(view)
+        val first = IllegalStateException("first focus invalidation failure")
+        val second = IllegalArgumentException("second focus invalidation failure")
+        view.failNextInvalidation(first)
+        cursor.onFocus(true)
+        view.failNextInvalidation(second)
+        cursor.onFocus(true)
+        view.failNextInvalidation(first)
+        cursor.onFocus(true)
+
+        val thrown = assertFailsWith<IllegalStateException> {
+            cursor.rethrowFocusInvalidationFailure()
+        }
+
+        assertTrue(thrown === first)
+        assertEquals(listOf<Throwable>(second), thrown.suppressedExceptions.toList())
+        cursor.rethrowFocusInvalidationFailure()
+    }
+
+    @Test
+    fun closeDrainsDeferredFocusInvalidationFailureExactlyOnce() {
+        val view = FakeCursorView()
+        val owner = FakeCursorOwner(MemorySegment.ofAddress(0x1000L))
+        val invisible = FakeInvisibleCursor(0x7770L)
+        val cursor = AppKitCursor(
+            cursorFactory = { _, _ -> MemorySegment.ofAddress(0x1000L) },
+            ownerFactory = { owner },
+            invisibleCursor = invisible,
+            isMainThread = { true },
+            isMacOs15OrLater = { true },
+        )
+        cursor.attachView(view)
+        val failure = IllegalStateException("focus invalidation before close")
+        view.failNextInvalidation(failure)
+        cursor.onFocus(true)
+
+        val thrown = assertFailsWith<IllegalStateException> { cursor.close() }
+
+        assertTrue(thrown === failure)
+        assertEquals(1, owner.closeCalls)
+        assertTrue(invisible.closed)
+
+        cursor.close()
+
+        assertEquals(1, owner.closeCalls)
     }
 
     @Test
@@ -208,13 +308,29 @@ class AppKitCursorTest {
     }
 }
 
+private fun attachedCursor(view: FakeCursorView): AppKitCursor {
+    val pointers = mapOf(
+        "arrowCursor" to MemorySegment.ofAddress(0x1000L),
+        "crosshairCursor" to MemorySegment.ofAddress(0x2000L),
+    )
+    return AppKitCursor(
+        cursorFactory = { spec, _ -> pointers.getValue(spec.selector) },
+        ownerFactory = { pointer -> FakeCursorOwner(pointer) },
+        invisibleCursor = FakeInvisibleCursor(0x7770L),
+        isMainThread = { true },
+        isMacOs15OrLater = { true },
+    ).also { it.attachView(view) }
+}
+
 private class FakeCursorView : AppKitCursorView {
     val added = mutableListOf<MemorySegment>()
     var invalidations = 0
     private var invalidationFailure: Throwable? = null
 
-    fun failNextInvalidation() {
-        invalidationFailure = IllegalStateException("simulated invalidation failure")
+    fun failNextInvalidation(
+        failure: Throwable = IllegalStateException("simulated invalidation failure"),
+    ) {
+        invalidationFailure = failure
     }
 
     override fun invalidate() {

@@ -24,6 +24,7 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.NativeAddress
@@ -98,8 +99,11 @@ import org.graphiks.kffi.objc.CGEventType
 import org.graphiks.kffi.objc.CGMainDisplayID
 import org.graphiks.kffi.objc.CGMouseButton
 import org.graphiks.kffi.objc.NSCursor
+import org.graphiks.kffi.objc.NSData
+import org.graphiks.kffi.objc.NSImage
 import org.graphiks.kffi.objc.NSRect
 import org.graphiks.kffi.objc.ObjCRuntime
+import org.graphiks.kffi.objc.isEqualToData
 
 /** Run one native scenario per process, on AppKit's required first thread. */
 fun main(args: Array<String>) {
@@ -2439,6 +2443,54 @@ private fun currentCursorPosition(): CGPoint {
     }
 }
 
+private data class CursorAppearanceComparison(
+    val imageSizeMatches: Boolean,
+    val hotSpotMatches: Boolean,
+    val tiffMatches: Boolean,
+    val firstImageSize: String,
+    val secondImageSize: String,
+    val firstHotSpot: String,
+    val secondHotSpot: String,
+    val firstTiffLength: Long,
+    val secondTiffLength: Long,
+) {
+    val matches: Boolean
+        get() = imageSizeMatches && hotSpotMatches && tiffMatches
+
+    override fun toString(): String =
+        "imageSize=$firstImageSize/$secondImageSize hotSpot=$firstHotSpot/$secondHotSpot " +
+            "tiffLength=$firstTiffLength/$secondTiffLength " +
+            "imageSizeMatches=$imageSizeMatches hotSpotMatches=$hotSpotMatches tiffMatches=$tiffMatches"
+}
+
+private fun compareCursorAppearance(
+    first: NSCursor,
+    second: NSCursor,
+): CursorAppearanceComparison = autoreleasePool {
+    val firstImage = NSImage(first.image())
+    val secondImage = NSImage(second.image())
+    val firstSize = firstImage.size()
+    val secondSize = secondImage.size()
+    val firstHotSpot = first.hotSpot()
+    val secondHotSpot = second.hotSpot()
+    val firstTiff = firstImage.TIFFRepresentation()
+    val secondTiff = secondImage.TIFFRepresentation()
+    val firstData = NSData(firstTiff)
+    val secondData = NSData(secondTiff)
+    CursorAppearanceComparison(
+        imageSizeMatches = firstSize.width == secondSize.width && firstSize.height == secondSize.height,
+        hotSpotMatches = firstHotSpot.x == secondHotSpot.x && firstHotSpot.y == secondHotSpot.y,
+        tiffMatches = firstTiff.address() != 0L && secondTiff.address() != 0L &&
+            firstData.isEqualToData(secondTiff),
+        firstImageSize = "${firstSize.width}x${firstSize.height}",
+        secondImageSize = "${secondSize.width}x${secondSize.height}",
+        firstHotSpot = "${firstHotSpot.x},${firstHotSpot.y}",
+        secondHotSpot = "${secondHotSpot.x},${secondHotSpot.y}",
+        firstTiffLength = if (firstTiff.address() == 0L) 0L else firstData.length(),
+        secondTiffLength = if (secondTiff.address() == 0L) 0L else secondData.length(),
+    )
+}
+
 private fun warpCursor(point: CGPoint) {
     val error = CGWarpMouseCursorPosition(point)
     check(error == CGError.kCGErrorSuccess) { "CGWarpMouseCursorPosition failed: $error" }
@@ -3498,17 +3550,38 @@ private class MultiWindowApplication(
         }
         this.nativeB = nativeB
 
-        // Placements use the contract's global top-left point space; the REGISTRY phase verifies
-        // the actual native frames instead of assuming this geometry.
-        val margin = 40.0
-        val rightX = margin + 640.0 + 60.0
-        val positionB = if (rightX + 320.0 + margin <= displayWidth) {
-            LogicalPosition(rightX, margin)
-        } else {
-            LogicalPosition(margin, margin + 480.0 + 120.0)
+        // setPosition addresses the native frame's top-left, so budget the actual frames
+        // (including title bars) rather than the requested content sizes.
+        val frameA = nativeA.frame()
+        val frameB = nativeB.frame()
+        val placement = try {
+            placeMultiWindowFrames(
+                display = LogicalBounds(
+                    origin = LogicalPosition(displayOriginX, displayOriginY),
+                    size = LogicalSize(displayWidth, displayHeight),
+                ),
+                frameSizeA = LogicalSize(frameA.size.width, frameA.size.height),
+                frameSizeB = LogicalSize(frameB.size.width, frameB.size.height),
+            )
+        } catch (error: IllegalArgumentException) {
+            log.verify(
+                "multi-window geometry precondition fits actual native frames on the main display",
+                false,
+                error.message.orEmpty(),
+            )
+            abort(host)
+            return
         }
-        val moveA = createdA.chrome?.setPosition(LogicalPosition(margin, margin))
-        val moveB = createdB.chrome?.setPosition(positionB)
+        log.verify(
+            "multi-window geometry precondition fits actual native frames on the main display",
+            true,
+            "displayOrigin=$displayOriginX,$displayOriginY " +
+                "displaySize=${displayWidth}x$displayHeight " +
+                "frameA=${frameA.numeric()} frameB=${frameB.numeric()} " +
+                "positionA=${placement.positionA} positionB=${placement.positionB}",
+        )
+        val moveA = createdA.chrome?.setPosition(placement.positionA)
+        val moveB = createdB.chrome?.setPosition(placement.positionB)
         log.verify(
             "multi-window main A positioning succeeds",
             moveA is RequestResult.Success,
@@ -4085,7 +4158,38 @@ private class MultiWindowApplication(
             return
         }
         if (System.nanoTime() >= phaseDeadline) {
-            log.verify(label, false, "current=$current expected=$expected")
+            val currentCursor = NSCursor(MemorySegment.ofAddress(current))
+            val expectedCursor = NSCursor(MemorySegment.ofAddress(expected))
+            val expectedAgain = expectedAddress()
+            val appearance = compareCursorAppearance(currentCursor, expectedCursor)
+            val repeatedFactory = compareCursorAppearance(
+                expectedCursor,
+                NSCursor(MemorySegment.ofAddress(expectedAgain)),
+            )
+            val matchingSystemIcons = listOf(
+                "arrow" to NSCursor.arrowCursor(),
+                "crosshair" to NSCursor.crosshairCursor(),
+                "pointingHand" to NSCursor.pointingHandCursor(),
+                "IBeam" to NSCursor.IBeamCursor(),
+                "operationNotAllowed" to NSCursor.operationNotAllowedCursor(),
+                "openHand" to NSCursor.openHandCursor(),
+                "closedHand" to NSCursor.closedHandCursor(),
+            ).mapNotNull { (name, pointer) ->
+                name.takeIf { compareCursorAppearance(currentCursor, NSCursor(pointer)).matches }
+            }
+            val mouse = NSEvent.mouseLocation()
+            val hit = NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber(mouse, 0L)
+            log.verify(
+                label,
+                false,
+                "current=$current expected=$expected expectedAgain=$expectedAgain " +
+                    "sameAppearance=${appearance.matches} $appearance " +
+                    "factorySameAddress=${expected == expectedAgain} " +
+                    "factorySameAppearance=${repeatedFactory.matches} " +
+                    "matchingSystemIcons=$matchingSystemIcons mouse=$mouse hit=$hit " +
+                    "keyA=${nativeA?.isKeyWindow()} keyB=${nativeB?.isKeyWindow()} " +
+                    "numberA=${nativeA?.windowNumber()} numberB=${nativeB?.windowNumber()}",
+            )
             abort(host)
         }
     }

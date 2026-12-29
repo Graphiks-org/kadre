@@ -140,6 +140,7 @@ internal class AppKitCursor(
     private var visible: Boolean = true
     private var closed: Boolean = false
     private var released: Boolean = false
+    private var pendingFocusInvalidationFailure: Throwable? = null
 
     /** Attaches the managed content view and installs the default icon for subsequent resets. */
     fun attachView(view: AppKitCursorView) {
@@ -157,6 +158,38 @@ internal class AppKitCursor(
         val currentView = view ?: return
         val pointer = if (visible) iconOwner?.pointer() else invisibleCursor.pointer()
         if (pointer != null) currentView.addCursorRect(pointer)
+    }
+
+    /**
+     * Rebuilds the view's cursor rects when its window regains key status. Native focus callbacks
+     * cannot report an invalidation failure directly, so it is saved for the next loop turn.
+     * The accumulator covers the invalidate downcall itself; failures from a synchronous reentrant
+     * `resetCursorRects` upcall are contained/reported by kffi and do not reach this catch.
+     */
+    internal fun onFocus(focused: Boolean) {
+        if (!focused || closed) return
+        val currentView = view ?: return
+        try {
+            currentView.invalidate()
+        } catch (error: Throwable) {
+            recordFocusInvalidationFailure(error)
+        }
+    }
+
+    /** Rethrows the accumulated focus invalidation failure exactly once on the loop thread. */
+    internal fun rethrowFocusInvalidationFailure() {
+        val failure = pendingFocusInvalidationFailure
+        pendingFocusInvalidationFailure = null
+        failure?.let { throw it }
+    }
+
+    private fun recordFocusInvalidationFailure(error: Throwable) {
+        val previous = pendingFocusInvalidationFailure
+        if (previous == null) {
+            pendingFocusInvalidationFailure = error
+        } else if (previous !== error) {
+            previous.addSuppressed(error)
+        }
     }
 
     override fun setIcon(icon: CursorIcon): RequestResult<Unit> {
@@ -245,6 +278,8 @@ internal class AppKitCursor(
                 if (previous == null) failure = error else previous.addSuppressed(error)
             }
         }
+        // Drain before resource cleanup so the deferred failure stays primary and cleanup still runs.
+        cleanup { rethrowFocusInvalidationFailure() }
         cleanup { owner?.close() }
         cleanup { invisibleCursor.close() }
         failure?.let { throw it }
