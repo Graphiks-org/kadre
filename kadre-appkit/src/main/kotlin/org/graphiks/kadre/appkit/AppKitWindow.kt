@@ -73,6 +73,15 @@ internal class AppKitWindow(
     var isClosed: Boolean = false
         private set
 
+    /**
+     * Delivers the surface loss for this window. The host arms it only after the window's
+     * Created event is queued, so a creation that fails earlier keeps this no-op and emits no
+     * orphan loss. [close] copies it to a local and resets it to a no-op before invoking it,
+     * so a closed window never retains the host through this callback and a repeated close
+     * cannot emit a second loss.
+     */
+    internal var onSurfaceLost: () -> Unit = {}
+
     fun createdEvent(): WindowEvent = WindowEvent.Surface(
         SurfaceEvent.Created(
             surface = requireNotNull(surfaceHost.current) { "a created window always has a layer" },
@@ -155,6 +164,16 @@ internal class AppKitWindow(
                 }
             }
 
+            // First cleanup action: enqueue the surface loss before any native teardown. The
+            // callback is copied and reset to a no-op before it runs, so the loss stays unique
+            // and a closed window does not retain the host; an enqueue or wake failure is
+            // suppressed into the close failure instead of skipping the teardown below.
+            cleanup {
+                val notifyLoss = onSurfaceLost
+                onSurfaceLost = {}
+                notifyLoss()
+            }
+
             // Release process-wide pointer ownership before exclusive restoration and native teardown.
             cleanup { pointerLockControl.markClosed() }
             // The controller is the sole path that transfers an unreleased display lease to recovery.
@@ -196,6 +215,9 @@ internal class AppKitWindow(
         ): RequestResult<AppKitWindow> {
             if (!isMainThread()) {
                 return RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
+            }
+            if (!attributes.surfaceRequirements.layerBacked) {
+                return RequestResult.Failure(RequestError.Unsupported(LAYER_BACKED_REQUIRED))
             }
             return autoreleasePool {
                 val requestedFullscreen = attributes.fullscreen
@@ -482,6 +504,8 @@ internal fun windowGeometryEvents(
     }
     return events
 }
+
+private const val LAYER_BACKED_REQUIRED: String = "AppKit requires a layer-backed surface"
 
 private const val EXCLUSIVE_FULLSCREEN: String =
     "AppKit exclusive fullscreen requires macOS 26 or later"

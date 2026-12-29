@@ -110,6 +110,11 @@ class AppKitNativeScenariosTest {
         runScenario("tabbing-policy", TABBING_POLICY_TIMEOUT_SECONDS)
     }
 
+    @Test
+    fun surfaceLossScenario() {
+        runScenario("surface-loss", SURFACE_LOSS_TIMEOUT_SECONDS)
+    }
+
     private fun runScenario(scenario: String, timeoutSeconds: Long, expectedLabel: String? = null) {
         assumeTrue(
             System.getProperty("os.name")?.startsWith("Mac OS") == true,
@@ -206,6 +211,7 @@ class AppKitNativeScenariosTest {
         const val MULTI_WINDOW_TIMEOUT_SECONDS: Long = 35L
         const val MULTI_WINDOW_FULLSCREEN_TIMEOUT_SECONDS: Long = 40L
         const val TABBING_POLICY_TIMEOUT_SECONDS: Long = 20L
+        const val SURFACE_LOSS_TIMEOUT_SECONDS: Long = 75L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }
 }

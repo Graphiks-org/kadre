@@ -13,6 +13,7 @@ import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.SurfaceRequirements
 import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowId
 import org.graphiks.kadre.WindowLevel
@@ -37,6 +38,70 @@ class AppKitChromeCorrectnessTest {
                 isMainThread = { false },
                 allocateWindow = {
                     allocations++
+                    MemorySegment.NULL
+                },
+            )
+
+            assertInvalid(result)
+            assertEquals(0, allocations)
+        } finally {
+            pointerLocks.close()
+        }
+    }
+
+    @Test
+    fun creationWithLayerBackedFalseIsUnsupportedBeforeAllocation() {
+        val harness = ChromeHarness()
+        val pointerLocks = AppKitPointerLockManager()
+        var allocations = 0
+        try {
+            val result = AppKitWindow.create(
+                id = WindowId(0x7777L),
+                attributes = WindowAttributes(
+                    surfaceRequirements = SurfaceRequirements(layerBacked = false),
+                ),
+                pointerLocks = pointerLocks,
+                exclusiveServices = harness.services,
+                isMainThread = { true },
+                allocateWindow = {
+                    allocations++
+                    // A NULL segment keeps this fake bounded: no real NSWindow is ever allocated.
+                    // Messaging a NULL receiver is a no-op in Objective-C, so creation reaches the
+                    // init call and reports its result without performing any native window work.
+                    MemorySegment.NULL
+                },
+            )
+
+            assertEquals(
+                0,
+                allocations,
+                "layerBacked=false must be refused before allocation; result=$result",
+            )
+            assertTrue(result is RequestResult.Failure, result.toString())
+            assertTrue(result.error is RequestError.Unsupported, result.toString())
+        } finally {
+            pointerLocks.close()
+        }
+    }
+
+    @Test
+    fun creationWithLayerBackedFalseOnWrongThreadIsInvalidBeforeAllocation() {
+        val harness = ChromeHarness()
+        val pointerLocks = AppKitPointerLockManager()
+        var allocations = 0
+        try {
+            val result = AppKitWindow.create(
+                id = WindowId(0x7777L),
+                attributes = WindowAttributes(
+                    surfaceRequirements = SurfaceRequirements(layerBacked = false),
+                ),
+                pointerLocks = pointerLocks,
+                exclusiveServices = harness.services,
+                isMainThread = { false },
+                allocateWindow = {
+                    allocations++
+                    // Same bounded NULL-segment fake as the main-thread test: the
+                    // wrong-thread refusal must win before any allocation is attempted.
                     MemorySegment.NULL
                 },
             )

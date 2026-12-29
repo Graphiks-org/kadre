@@ -132,6 +132,7 @@ fun main(args: Array<String>) {
             "multi-window" -> runMultiWindow(log)
             "multi-window-fullscreen" -> runMultiWindowFullscreen(log)
             "tabbing-policy" -> runTabbingPolicy(log)
+            "surface-loss" -> runSurfaceLoss(log)
         }
     } catch (error: Throwable) {
         log.verify(
@@ -168,6 +169,7 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "multi-window" to 30L,
     "multi-window-fullscreen" to 35L,
     "tabbing-policy" to 15L,
+    "surface-loss" to 60L,
 )
 
 private class ScenarioLog {
@@ -1427,6 +1429,11 @@ private class InputApplication(
                 true,
             )
             log.verify("performClose keeps the window open", true)
+            log.verify(
+                "performClose delivers CloseRequested without surface loss while the handle survives",
+                lostEventCount() == 0 && window?.surface?.current != null,
+                "events=$events",
+            )
             postCommandQ()
             return
         }
@@ -1515,6 +1522,10 @@ private class InputApplication(
     }
 
     private fun closeRequestCount(): Int = events.count { it == WindowEvent.CloseRequested }
+
+    private fun lostEventCount(): Int = events.count {
+        (it as? WindowEvent.Surface)?.event is SurfaceEvent.Lost
+    }
 
     private fun pointerEntryCount(): Int = events.count { it == WindowEvent.PointerEntered(true) }
 
@@ -1745,6 +1756,8 @@ private class FullscreenApplication(
     private var window: Window? = null
     private var nativeWindow: NSWindow? = null
     private var surfaceCreated = false
+    private var lostCount = 0
+    private var initialHandle: NativeSurface? = null
     private var phase = FullscreenPhase.MAPPING
     private var phaseStartedAt = 0L
     private var phaseDeadline = 0L
@@ -1785,6 +1798,7 @@ private class FullscreenApplication(
             return
         }
         window = created
+        initialHandle = created.surface.current
         val chrome = requireNotNull(created.chrome)
         chrome.resizable = true
         val invisibleRequest = chrome.setFullscreen(FullscreenMode.Borderless)
@@ -1810,8 +1824,10 @@ private class FullscreenApplication(
     }
 
     override fun onWindowEvent(window: WindowId, event: WindowEvent) {
-        if ((event as? WindowEvent.Surface)?.event is SurfaceEvent.Created) {
-            surfaceCreated = true
+        when ((event as? WindowEvent.Surface)?.event) {
+            is SurfaceEvent.Created -> surfaceCreated = true
+            SurfaceEvent.Lost -> lostCount++
+            else -> Unit
         }
     }
 
@@ -1940,6 +1956,11 @@ private class FullscreenApplication(
                     !style.contains(NSWindowStyleMask.NSWindowStyleMaskTitled) &&
                     (collection and fullScreenPrimary) == 0L,
                 "mask=${style.rawValue} collection=$collection",
+            )
+            log.verify(
+                "fullscreen transitions emit no surface Lost and keep the same layer handle",
+                lostCount == 0 && window?.surface?.current == initialHandle && initialHandle != null,
+                "lostCount=$lostCount current=${window?.surface?.current} initial=$initialHandle",
             )
             phase = FullscreenPhase.DONE
             host.exit()
@@ -2477,6 +2498,12 @@ private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
         defaultResult.toString(),
     )
     if (defaultWindow == null) return
+    val defaultHandle = defaultWindow.surface.current
+    log.verify(
+        "default policy window exposes a layer handle at creation",
+        defaultHandle != null,
+        "current=$defaultHandle",
+    )
     val defaultNative = onlyNativeWindow()
     log.verify("default policy scenario has one native window", defaultNative != null)
     if (defaultNative == null) return
@@ -2503,6 +2530,11 @@ private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
         defaultNative.isKeyWindow(),
         "isKeyWindow=${defaultNative.isKeyWindow()}",
     )
+    log.verify(
+        "default policy hide/show keeps the same surface handle (no loss while open)",
+        defaultWindow.surface.current == defaultHandle && defaultHandle != null,
+        "current=${defaultWindow.surface.current} handle=$defaultHandle",
+    )
     defaultWindow.close()
 
     val optOutResult = host.createWindow(
@@ -2520,6 +2552,12 @@ private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
         optOutResult.toString(),
     )
     if (optOutWindow == null) return
+    val optOutHandle = optOutWindow.surface.current
+    log.verify(
+        "opt-out policy window exposes a layer handle at creation",
+        optOutHandle != null,
+        "current=$optOutHandle",
+    )
     // The closed default window can still appear in NSApplication.windows() within the same turn of
     // the loop, so the opt-out window is identified by its title rather than by window count.
     val optOutNative = nativeWindowTitled(optOutTitle)
@@ -2547,6 +2585,11 @@ private fun verifyVisibilityPolicy(host: ApplicationHost, log: ScenarioLog) {
         "opt-out policy window is not key after a hide/show",
         !optOutNative.isKeyWindow(),
         "isKeyWindow=${optOutNative.isKeyWindow()}",
+    )
+    log.verify(
+        "opt-out policy hide/show keeps the same surface handle (no loss while open)",
+        optOutWindow.surface.current == optOutHandle && optOutHandle != null,
+        "current=${optOutWindow.surface.current} handle=$optOutHandle",
     )
     optOutWindow.close()
 }
@@ -3875,11 +3918,12 @@ private class MultiWindowApplication(
             "title=$title",
         )
         log.verify("multi-window survivor A stays natively visible", visibleOk, "visible=$visibleOk")
-        val leakedB = events.subList(closeBaseline, events.size).filter { it.first == idB }
+        val sinceCloseB = events.subList(closeBaseline, events.size).filter { it.first == idB }
+        val lostB = sinceCloseB.count { (it.second as? WindowEvent.Surface)?.event is SurfaceEvent.Lost }
         log.verify(
-            "multi-window no new events arrive under the closed B",
-            leakedB.isEmpty(),
-            "leaked=${leakedB.map { it.second }} idB=$idB",
+            "multi-window closing B delivers exactly one terminal Lost and nothing after it",
+            sinceCloseB.size == 1 && lostB == 1,
+            "sinceClose=${sinceCloseB.map { it.second }} idB=$idB",
         )
         // The survivor remains key-eligible: native activation succeeds after B's close.
         a.makeKeyAndOrderFront(MemorySegment.NULL)
@@ -4756,6 +4800,574 @@ private class TabbingPolicyApplication(
         )
         done = true
         host.exit()
+    }
+}
+
+private const val SURFACE_LOSS_MAIN_TITLE = "kadre surface-loss scenario main"
+private const val SURFACE_LOSS_DEBUG_TITLE = "kadre surface-loss scenario debug"
+private const val SURFACE_LOSS_RESIDUAL_TITLE = "kadre surface-loss scenario residual"
+private const val SURFACE_LOSS_RENAMED_TITLE = "kadre surface-loss scenario main renamed"
+private const val SURFACE_LOSS_PHASE_TIMEOUT_SECONDS: Long = 5L
+private const val SURFACE_LOSS_FULLSCREEN_TIMEOUT_SECONDS: Long = 10L
+private const val SURFACE_LOSS_POST_RETURN_PUMPS = 6
+private const val SURFACE_LOSS_POST_RETURN_PUMP_SECONDS = 0.05
+
+private fun surfaceLossWindowAttributes(
+    title: String,
+    visible: Boolean,
+    activateOnShow: Boolean = true,
+): WindowAttributes = WindowAttributes(
+    title = title,
+    size = LogicalSize(320.0, 240.0),
+    visible = visible,
+    resizable = true,
+    activateOnShow = activateOnShow,
+)
+
+private fun runSurfaceLoss(log: ScenarioLog) {
+    val loop = AppKitToolkit().createEventLoop(EventLoopConfig())
+    val application = SurfaceLossApplication(log)
+    try {
+        loop.runBlocking(application)
+    } finally {
+        loop.close()
+    }
+    application.verifyFinalCleanup(log)
+    // No callback may be dispatched once runBlocking has returned. The journal is snapshotted at
+    // return, then a fresh pump gives any leaked dispatch path a bounded chance to fire; the
+    // journal must not grow and onExit must not run twice.
+    val journalAtReturn = application.journal.size
+    val eventsAtReturn = application.eventCount
+    val pump = AppKitEventPump()
+    try {
+        repeat(SURFACE_LOSS_POST_RETURN_PUMPS) {
+            pump.pump(SURFACE_LOSS_POST_RETURN_PUMP_SECONDS, NSEventMask.NSEventMaskAny)
+        }
+    } finally {
+        pump.close()
+    }
+    log.verify(
+        "surface-loss no callback is dispatched after runBlocking returns",
+        application.journal.size == journalAtReturn && application.eventCount == eventsAtReturn && application.exitCalls == 1,
+        "journalAtReturn=$journalAtReturn journalNow=${application.journal.size} " +
+            "eventsAtReturn=$eventsAtReturn eventsNow=${application.eventCount} " +
+            "exitCalls=${application.exitCalls}",
+    )
+}
+
+private enum class SurfaceLossPhase {
+    AWAIT_CREATED,
+    CLOSE_B,
+    A_USABLE,
+    CLOSE_REQUESTED,
+    HIDE_SHOW,
+    FULLSCREEN_ENTER,
+    FULLSCREEN_EXIT,
+    RESIDUAL_EXIT,
+    DONE,
+}
+
+/**
+ * Surface-loss contract proof. Two captured windows — main A and debug B — plus a residual
+ * creation C:
+ *
+ * - Created A/B arrive exactly once; closing B twice yields exactly one Lost under B, after its
+ *   Created, with `B.surface.current == null` read inside the Lost callback and no B event after
+ *   it; A stays usable and loss-free while its handle survives.
+ * - CloseRequested, hide/show and a borderless fullscreen round trip emit no Lost and keep the
+ *   same CAMetalLayer handle while the window remains open.
+ * - Final cleanup delivers the residual Created before the final Losts, all before onExit, which
+ *   observes no open window and `current == null`.
+ *
+ * A missing Lost fails the phase at its deadline and the scenario continues, so every control
+ * still runs.
+ */
+private class SurfaceLossApplication(
+    private val log: ScenarioLog,
+) : Application {
+    val journal = mutableListOf<String>()
+
+    /** Read-only count of delivered window events, backed by [events]. */
+    val eventCount: Int get() = events.size
+
+    var exitCalls = 0
+        private set
+
+    private val events = mutableListOf<Pair<WindowId, WindowEvent>>()
+    private var windowA: Window? = null
+    private var windowB: Window? = null
+    private var windowC: Window? = null
+    private var idA: WindowId? = null
+    private var idB: WindowId? = null
+    private var idC: WindowId? = null
+    private var nativeA: NSWindow? = null
+    private var handleA: NativeSurface? = null
+
+    private var phase = SurfaceLossPhase.AWAIT_CREATED
+    private var phaseDeadline = 0L
+    private var actionTaken = false
+    private var closeBaseline = 0
+
+    private var lostBCount = 0
+    private var currentNullAtLostB: Boolean? = null
+    private val closeBOutcomes = mutableListOf<Result<Unit>>()
+
+    private var windowsAtExit: Int? = null
+    private var currentNullAAtExit: Boolean? = null
+    private var currentNullCAtExit: Boolean? = null
+
+    private val observations = mutableListOf<AutoCloseable>()
+    private var enterNotifications = 0
+    private var exitNotifications = 0
+
+    override fun onStart(host: ApplicationHost) {
+        val resultA = host.createWindow(surfaceLossWindowAttributes(SURFACE_LOSS_MAIN_TITLE, visible = true))
+        val createdA = resultA.getOrNull()
+        log.verify("surface-loss main A creation succeeds", createdA != null, resultA.toString())
+        if (createdA == null) {
+            phase = SurfaceLossPhase.DONE
+            host.exit()
+            return
+        }
+        windowA = createdA
+        idA = createdA.id
+        handleA = createdA.surface.current
+        nativeA = nativeWindowTitled(SURFACE_LOSS_MAIN_TITLE)
+        log.verify("surface-loss main A native window found", nativeA != null)
+
+        val resultB = host.createWindow(
+            surfaceLossWindowAttributes(SURFACE_LOSS_DEBUG_TITLE, visible = true, activateOnShow = false),
+        )
+        val createdB = resultB.getOrNull()
+        log.verify("surface-loss debug B creation succeeds", createdB != null, resultB.toString())
+        if (createdB == null) {
+            phase = SurfaceLossPhase.DONE
+            host.exit()
+            return
+        }
+        windowB = createdB
+        idB = createdB.id
+
+        beginPhase(SurfaceLossPhase.AWAIT_CREATED, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+        pace(host)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        events += window to event
+        when ((event as? WindowEvent.Surface)?.event) {
+            is SurfaceEvent.Created -> journal += "Created:${label(window)}"
+            SurfaceEvent.Lost -> {
+                journal += "Lost:${label(window)}"
+                if (window == idB) {
+                    lostBCount++
+                    // Read inside the callback: the contract requires current == null here.
+                    currentNullAtLostB = windowB?.surface?.current == null
+                }
+            }
+            else -> Unit
+        }
+        when (event) {
+            WindowEvent.CloseRequested -> journal += "CloseRequested:${label(window)}"
+            WindowEvent.RedrawRequested -> journal += "Redraw:${label(window)}"
+            else -> Unit
+        }
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        journal += "onExit"
+        exitCalls++
+        windowsAtExit = host.windows().size
+        currentNullAAtExit = windowA?.surface?.current == null
+        currentNullCAtExit = windowC?.surface?.current == null
+        observations.forEach { it.close() }
+        observations.clear()
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (phase == SurfaceLossPhase.DONE) return
+        pace(host)
+        when (phase) {
+            SurfaceLossPhase.AWAIT_CREATED -> advanceAwaitCreated(host)
+            SurfaceLossPhase.CLOSE_B -> advanceCloseB(host)
+            SurfaceLossPhase.A_USABLE -> advanceAUsable(host)
+            SurfaceLossPhase.CLOSE_REQUESTED -> advanceCloseRequested(host)
+            SurfaceLossPhase.HIDE_SHOW -> advanceHideShow(host)
+            SurfaceLossPhase.FULLSCREEN_ENTER -> advanceFullscreenEnter(host)
+            SurfaceLossPhase.FULLSCREEN_EXIT -> advanceFullscreenExit(host)
+            SurfaceLossPhase.RESIDUAL_EXIT -> advanceResidualExit(host)
+            SurfaceLossPhase.DONE -> Unit
+        }
+    }
+
+    fun verifyFinalCleanup(log: ScenarioLog) {
+        val a = idA
+        val b = idB
+        val c = idC
+        if (a == null || b == null || c == null) {
+            log.verify("surface-loss final checks have A/B/C ids", false, "idA=$a idB=$b idC=$c")
+            return
+        }
+        log.verify(
+            "surface-loss residual C created exactly once and A/C each lost exactly once",
+            createdCount(c) == 1 && lostCount(a) == 1 && lostCount(c) == 1,
+            "createdC=${createdCount(c)} lostA=${lostCount(a)} lostC=${lostCount(c)}",
+        )
+        log.verify(
+            "surface-loss Created A and B occur exactly once in the whole run",
+            createdCount(a) == 1 && createdCount(b) == 1,
+            "createdA=${createdCount(a)} createdB=${createdCount(b)}",
+        )
+        val createdCIndex = journal.indexOf("Created:C")
+        val lostAIndex = journal.indexOf("Lost:A")
+        val lostCIndex = journal.indexOf("Lost:C")
+        val exitIndex = journal.indexOf("onExit")
+        log.verify(
+            "surface-loss final cleanup delivers the residual Created C",
+            createdCIndex >= 0,
+            "journal=$journal",
+        )
+        log.verify(
+            "surface-loss the residual Created precedes the final Losts (FIFO)",
+            createdCIndex >= 0 && lostAIndex > createdCIndex && lostCIndex > createdCIndex,
+            "journal=$journal",
+        )
+        log.verify(
+            "surface-loss the final Losts are delivered before onExit",
+            lostAIndex >= 0 && lostCIndex >= 0 && exitIndex >= 0 &&
+                lostAIndex < exitIndex && lostCIndex < exitIndex,
+            "journal=$journal",
+        )
+        log.verify(
+            "surface-loss onExit observes no open window",
+            windowsAtExit == 0,
+            "windowsAtExit=$windowsAtExit",
+        )
+        log.verify(
+            "surface-loss onExit observes current == null for A and C",
+            currentNullAAtExit == true && currentNullCAtExit == true,
+            "currentNullAAtExit=$currentNullAAtExit currentNullCAtExit=$currentNullCAtExit",
+        )
+        val lostBEventIndex = events.indexOfFirst {
+            it.first == b && (it.second as? WindowEvent.Surface)?.event is SurfaceEvent.Lost
+        }
+        val bEventsAfterLost = if (lostBEventIndex >= 0) {
+            events.subList(lostBEventIndex + 1, events.size).filter { it.first == b }
+        } else {
+            emptyList()
+        }
+        log.verify(
+            "surface-loss exactly one Lost under B in the whole run and no B event after it",
+            lostBCount == 1 && lostBEventIndex >= 0 && bEventsAfterLost.isEmpty(),
+            "lostBCount=$lostBCount lostBEventIndex=$lostBEventIndex after=$bEventsAfterLost",
+        )
+    }
+
+    private fun advanceAwaitCreated(host: ApplicationHost) {
+        val a = idA
+        val b = idB
+        if (a == null || b == null) {
+            log.verify("surface-loss created phase has A/B ids", false, "idA=$a idB=$b")
+            abort(host)
+            return
+        }
+        val observedAt = System.nanoTime()
+        val createdA = createdCount(a)
+        val createdB = createdCount(b)
+        val arrived = createdA > 0 && createdB > 0
+        if (!arrived && observedAt < phaseDeadline) return
+        val withinDeadline = observedAt <= phaseDeadline
+        log.verify(
+            "surface-loss Created A/B arrive within the phase deadline",
+            arrived && withinDeadline,
+            "createdA=$createdA createdB=$createdB",
+        )
+        log.verify(
+            "surface-loss Created A/B occur exactly once",
+            createdA == 1 && createdB == 1,
+            "createdA=$createdA createdB=$createdB events=$events",
+        )
+        if (!arrived || !withinDeadline || createdA != 1 || createdB != 1) {
+            abort(host)
+            return
+        }
+        log.verify(
+            "surface-loss both windows expose a layer handle after Created",
+            windowA?.surface?.current != null && windowB?.surface?.current != null,
+            "currentA=${windowA?.surface?.current} currentB=${windowB?.surface?.current}",
+        )
+        beginPhase(SurfaceLossPhase.CLOSE_B, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceCloseB(host: ApplicationHost) {
+        val b = idB
+        val windowB = windowB
+        if (b == null || windowB == null) {
+            log.verify("surface-loss close phase has a live B", false, "idB=$b")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            // The second close must be a no-op: the isClosed guard keeps the loss unique.
+            closeBOutcomes += runCatching { windowB.close() }
+            closeBOutcomes += runCatching { windowB.close() }
+            return
+        }
+        val observedAt = System.nanoTime()
+        val lostB = lostCount(b)
+        if (lostB == 0 && observedAt < phaseDeadline) return
+        val withinDeadline = observedAt <= phaseDeadline
+        log.verify(
+            "surface-loss the second close of B is a no-op",
+            closeBOutcomes.size == 2 && closeBOutcomes.all { it.isSuccess },
+            "outcomes=$closeBOutcomes",
+        )
+        val createdBIndex = journal.indexOf("Created:B")
+        val lostBIndex = journal.indexOf("Lost:B")
+        log.verify(
+            "surface-loss closing B delivers exactly one Lost after its Created within the deadline",
+            lostB == 1 && withinDeadline && createdBIndex >= 0 && lostBIndex > createdBIndex,
+            "lostB=$lostB withinDeadline=$withinDeadline journal=$journal",
+        )
+        log.verify(
+            "surface-loss current == null is read inside the Lost B callback",
+            lostBCount == 1 && currentNullAtLostB == true,
+            "lostBCount=$lostBCount currentNullAtLostB=$currentNullAtLostB",
+        )
+        beginPhase(SurfaceLossPhase.A_USABLE, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceAUsable(host: ApplicationHost) {
+        val a = idA
+        val windowA = windowA
+        if (a == null || windowA == null) {
+            log.verify("surface-loss usable phase has a live A", false, "idA=$a")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            windowA.requestRedraw()
+            windowA.chrome?.title = SURFACE_LOSS_RENAMED_TITLE
+            return
+        }
+        val observedAt = System.nanoTime()
+        val redrawA = events.any { it.first == a && it.second == WindowEvent.RedrawRequested }
+        val title = nativeA?.let { autoreleasePool { it.titleAsString() } }
+        val titleOk = title == SURFACE_LOSS_RENAMED_TITLE
+        if ((!redrawA || !titleOk) && observedAt < phaseDeadline) return
+        log.verify("surface-loss survivor A still requests redraw", redrawA, "idA=$a")
+        log.verify("surface-loss survivor A title round-trips natively", titleOk, "title=$title")
+        log.verify(
+            "surface-loss survivor A remains registered and keeps its handle",
+            host.window(a) === windowA && windowA.surface.current == handleA && handleA != null,
+            "registered=${host.window(a) === windowA} current=${windowA.surface.current} handleA=$handleA",
+        )
+        log.verify(
+            "surface-loss no Lost under A while it survives",
+            lostCount(a) == 0,
+            "events=$events",
+        )
+        beginPhase(SurfaceLossPhase.CLOSE_REQUESTED, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceCloseRequested(host: ApplicationHost) {
+        val a = idA
+        val windowA = windowA
+        if (a == null || windowA == null) {
+            log.verify("surface-loss close-requested phase has a live A", false, "idA=$a")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            closeBaseline = events.size
+            windowA.requestClose()
+            return
+        }
+        val observedAt = System.nanoTime()
+        val closeDelivered = events.subList(closeBaseline, events.size).any {
+            it.first == a && it.second == WindowEvent.CloseRequested
+        }
+        if (!closeDelivered && observedAt < phaseDeadline) return
+        log.verify(
+            "surface-loss CloseRequested is delivered for A within the deadline",
+            closeDelivered && observedAt <= phaseDeadline,
+            "events=$events",
+        )
+        log.verify(
+            "surface-loss CloseRequested alone emits no Lost while A stays open",
+            lostCount(a) == 0 && host.window(a) === windowA && windowA.surface.current == handleA,
+            "lostA=${lostCount(a)} registered=${host.window(a) === windowA} " +
+                "current=${windowA.surface.current}",
+        )
+        beginPhase(SurfaceLossPhase.HIDE_SHOW, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceHideShow(host: ApplicationHost) {
+        val a = idA
+        val windowA = windowA
+        if (a == null || windowA == null) {
+            log.verify("surface-loss hide/show phase has a live A", false, "idA=$a")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            windowA.chrome?.visible = false
+            windowA.chrome?.visible = true
+            return
+        }
+        // Evaluated on the turn after the hide/show so any emitted Lost would have been delivered.
+        log.verify("surface-loss hide/show emits no Lost", lostCount(a) == 0, "events=$events")
+        log.verify(
+            "surface-loss hide/show keeps the same surface handle",
+            windowA.surface.current == handleA && handleA != null,
+            "current=${windowA.surface.current} handleA=$handleA",
+        )
+        log.verify(
+            "surface-loss hide/show leaves A natively visible",
+            nativeA?.isVisible() == true,
+            "visible=${nativeA?.isVisible()}",
+        )
+        beginPhase(SurfaceLossPhase.FULLSCREEN_ENTER, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceFullscreenEnter(host: ApplicationHost) {
+        val a = idA
+        val windowA = windowA
+        val native = nativeA
+        if (a == null || windowA == null || native == null) {
+            log.verify("surface-loss fullscreen-enter phase has a live A", false, "idA=$a")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            val center = NSNotificationCenter(NSNotificationCenter.defaultCenter())
+            observations += center.observe(name = NSWindowDidEnterFullScreenNotification) {
+                enterNotifications++
+            }
+            observations += center.observe(name = NSWindowDidExitFullScreenNotification) {
+                exitNotifications++
+            }
+            val result = windowA.chrome?.setFullscreen(FullscreenMode.Borderless)
+            log.verify(
+                "surface-loss fullscreen enter request is accepted",
+                result is RequestResult.Success,
+                result.toString(),
+            )
+            if (result !is RequestResult.Success) {
+                abort(host)
+                return
+            }
+            phaseDeadline = System.nanoTime() + SURFACE_LOSS_FULLSCREEN_TIMEOUT_SECONDS * NANOS_PER_SECOND
+            return
+        }
+        val observedAt = System.nanoTime()
+        val entered = native.fullScreenMask() && enterNotifications > 0
+        if (!entered && observedAt < phaseDeadline) return
+        log.verify(
+            "surface-loss fullscreen enter completes within the deadline",
+            entered && observedAt <= phaseDeadline,
+            "mask=${native.styleMask().rawValue} enterNotifications=$enterNotifications",
+        )
+        log.verify("surface-loss fullscreen enter emits no Lost", lostCount(a) == 0, "events=$events")
+        log.verify(
+            "surface-loss fullscreen enter keeps the same CAMetalLayer handle",
+            windowA.surface.current == handleA && handleA != null,
+            "current=${windowA.surface.current} handleA=$handleA",
+        )
+        beginPhase(SurfaceLossPhase.FULLSCREEN_EXIT, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceFullscreenExit(host: ApplicationHost) {
+        val a = idA
+        val windowA = windowA
+        val native = nativeA
+        if (a == null || windowA == null || native == null) {
+            log.verify("surface-loss fullscreen-exit phase has a live A", false, "idA=$a")
+            abort(host)
+            return
+        }
+        if (!actionTaken) {
+            actionTaken = true
+            val result = windowA.chrome?.setFullscreen(null)
+            log.verify(
+                "surface-loss fullscreen exit request is accepted",
+                result is RequestResult.Success,
+                result.toString(),
+            )
+            if (result !is RequestResult.Success) {
+                abort(host)
+                return
+            }
+            phaseDeadline = System.nanoTime() + SURFACE_LOSS_FULLSCREEN_TIMEOUT_SECONDS * NANOS_PER_SECOND
+            return
+        }
+        val observedAt = System.nanoTime()
+        val exited = !native.fullScreenMask() && exitNotifications > 0
+        if (!exited && observedAt < phaseDeadline) return
+        log.verify(
+            "surface-loss fullscreen exit completes within the deadline",
+            exited && observedAt <= phaseDeadline,
+            "mask=${native.styleMask().rawValue} exitNotifications=$exitNotifications",
+        )
+        log.verify("surface-loss fullscreen exit emits no Lost", lostCount(a) == 0, "events=$events")
+        log.verify(
+            "surface-loss fullscreen exit keeps the same CAMetalLayer handle",
+            windowA.surface.current == handleA && handleA != null,
+            "current=${windowA.surface.current} handleA=$handleA",
+        )
+        observations.forEach { it.close() }
+        observations.clear()
+        beginPhase(SurfaceLossPhase.RESIDUAL_EXIT, SURFACE_LOSS_PHASE_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceResidualExit(host: ApplicationHost) {
+        if (actionTaken) return
+        actionTaken = true
+        // Created and exit in the same turn: the loop never drains the pending Created, so final
+        // cleanup must deliver it (FIFO before the final Losts) instead of purging it.
+        val result = host.createWindow(
+            surfaceLossWindowAttributes(SURFACE_LOSS_RESIDUAL_TITLE, visible = false),
+        )
+        val created = result.getOrNull()
+        log.verify("surface-loss residual C creation succeeds", created != null, result.toString())
+        if (created == null) {
+            abort(host)
+            return
+        }
+        windowC = created
+        idC = created.id
+        phase = SurfaceLossPhase.DONE
+        host.exit()
+    }
+
+    private fun beginPhase(next: SurfaceLossPhase, timeoutSeconds: Long) {
+        phase = next
+        actionTaken = false
+        phaseDeadline = System.nanoTime() + timeoutSeconds * NANOS_PER_SECOND
+    }
+
+    private fun abort(host: ApplicationHost) {
+        phase = SurfaceLossPhase.DONE
+        host.exit()
+    }
+
+    private fun label(id: WindowId): String = when {
+        id == idA -> "A"
+        id == idB -> "B"
+        id == idC -> "C"
+        else -> "?"
+    }
+
+    private fun createdCount(id: WindowId): Int = events.count {
+        it.first == id && (it.second as? WindowEvent.Surface)?.event is SurfaceEvent.Created
+    }
+
+    private fun lostCount(id: WindowId): Int = events.count {
+        it.first == id && (it.second as? WindowEvent.Surface)?.event is SurfaceEvent.Lost
     }
 }
 

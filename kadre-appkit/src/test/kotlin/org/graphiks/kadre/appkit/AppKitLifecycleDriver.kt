@@ -10,8 +10,11 @@ import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
+import org.graphiks.kadre.WindowEvent
+import org.graphiks.kadre.WindowId
 
 private var failures = 0
 
@@ -51,9 +54,22 @@ fun main(args: Array<String>) {
     }
     verify("onExit runs exactly once", driver.exitCalls == 1, "calls=${driver.exitCalls}")
     verify(
-        "onExit runs before the windows are closed",
-        driver.windowsAtExit == 1 && driver.surfaceAtExit == true,
+        "onExit runs after the windows are closed",
+        driver.windowsAtExit == 0 && driver.surfaceAtExit == false,
         "windows=${driver.windowsAtExit} surface=${driver.surfaceAtExit}",
+    )
+    val lostOccurrences = driver.journal.count { it == "Lost" }
+    verify(
+        "exactly one surface Lost is delivered",
+        lostOccurrences == 1,
+        "journal=${driver.journal}",
+    )
+    val lostIndex = driver.journal.indexOf("Lost")
+    val exitIndex = driver.journal.indexOf("onExit")
+    verify(
+        "the final surface Lost is delivered before onExit",
+        lostIndex >= 0 && exitIndex >= 0 && lostIndex < exitIndex,
+        "journal=${driver.journal}",
     )
 
     val host = driver.host
@@ -117,6 +133,9 @@ private class LifecycleDriver(
     var lateCreate: RequestResult<Window>? = null
         private set
 
+    /** Ordered callback journal: Created/Lost window events and the onExit marker. */
+    val journal = mutableListOf<String>()
+
     override fun onStart(host: ApplicationHost) {
         this.host = host
         host.controlFlow = ControlFlow.Poll
@@ -135,7 +154,16 @@ private class LifecycleDriver(
         host.exit()
     }
 
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        when ((event as? WindowEvent.Surface)?.event) {
+            is SurfaceEvent.Created -> journal += "Created"
+            SurfaceEvent.Lost -> journal += "Lost"
+            else -> Unit
+        }
+    }
+
     override fun onExit(host: ApplicationHost) {
+        journal += "onExit"
         exitCalls++
         windowsAtExit = host.windows().size
         surfaceAtExit = window?.surface?.current != null

@@ -7,7 +7,11 @@ package org.graphiks.kadre
  * platform it exists for so that a portable consumer can leave the defaults.
  */
 public data class SurfaceRequirements(
-    /** macOS, iOS: make the view layer-backed and let the library install a `CAMetalLayer`. */
+    /**
+     * macOS, iOS: make the view layer-backed and let the library install a `CAMetalLayer`.
+     * AppKit requires `true`: `false` is refused with [RequestError.Unsupported] before any
+     * native allocation.
+     */
     public val layerBacked: Boolean = true,
     /** X11: use this visual instead of the default one. Required by GLX and by some Vulkan setups. */
     public val x11VisualId: Long? = null,
@@ -134,6 +138,11 @@ public sealed interface SurfaceEvent {
         public val scale: ScaleFactor,
     ) : SurfaceEvent
 
-    /** The surface is gone. Release anything built from the previous handle. */
+    /**
+     * The surface is gone. Release anything built from the previous handle.
+     * On AppKit, [SurfaceHost.current] reads `null` from this callback on, and the loss is
+     * terminal for that window: no input, redraw or close event follows it, and closing again is
+     * a no-op.
+     */
     public data object Lost : SurfaceEvent
 }

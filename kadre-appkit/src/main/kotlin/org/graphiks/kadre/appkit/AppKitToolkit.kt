@@ -29,6 +29,7 @@ import org.graphiks.kadre.GamepadSource
 import org.graphiks.kadre.PlatformName
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
+import org.graphiks.kadre.SurfaceEvent
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
@@ -156,8 +157,13 @@ public class AppKitEventLoop internal constructor(
                 failure = error
             } finally {
                 host.finish()
-                if (startAttempted) cleanup { application.onExit(host) }
                 cleanup { host.closeAllWindows() }
+                // Final window and surface callbacks are delivered before onExit on every unwind
+                // path, so onExit observes closed windows and current == null.
+                cleanup { deliverPending(host, application) }
+                // Defensive: nothing may stay queued once the loop is returning.
+                host.clearPending()
+                if (startAttempted) cleanup { application.onExit(host) }
                 cleanup { host.closeExclusiveRecoveries() }
                 pump = null
                 cleanup { applicationDelegate?.close() }
@@ -187,10 +193,7 @@ public class AppKitEventLoop internal constructor(
         // through it even when the flag was consumed here.
         wakeUpRequested.set(false)
 
-        while (host.hasPending()) {
-            val pending = host.removeFirstPending()
-            application.onWindowEvent(pending.first, pending.second)
-        }
+        deliverPending(host, application)
 
         for (window in host.openWindows()) {
             for (event in window.pollEvents()) {
@@ -206,6 +209,17 @@ public class AppKitEventLoop internal constructor(
         }
 
         application.onAboutToWait(host)
+    }
+
+    /**
+     * Delivers every queued window event in FIFO order. Final cleanup also uses it so residual
+     * Created events and final losses reach the application before onExit.
+     */
+    private fun deliverPending(host: AppKitHost, application: Application) {
+        while (host.hasPending()) {
+            val pending = host.removeFirstPending()
+            application.onWindowEvent(pending.first, pending.second)
+        }
     }
 
     private fun waitSeconds(host: AppKitHost): Double = when (val flow = host.controlFlow) {
@@ -310,6 +324,13 @@ private class AppKitHost(
         val window = (created as RequestResult.Success).value
         windows.add(window)
         pending.addLast(id to window.createdEvent())
+        // Arm the loss only now that Created is queued: a creation that failed earlier keeps
+        // the no-op callback, so it emits no orphan Lost and no cleanup wake. The armed closure
+        // enqueues Lost under the same id and wakes the loop so Wait cannot sleep through it.
+        window.onSurfaceLost = {
+            pending.addLast(id to WindowEvent.Surface(SurfaceEvent.Lost))
+            onWakeUp()
+        }
         onWakeUp()
         return created
     }
@@ -375,7 +396,6 @@ private class AppKitHost(
     fun closeAllWindows() {
         val remaining = windows.toList()
         windows.clear()
-        pending.clear()
         var failure: Throwable? = null
         for (window in remaining) {
             if (window.isClosed) continue
@@ -414,6 +434,11 @@ private class AppKitHost(
     fun hasPending(): Boolean = pending.isNotEmpty()
 
     fun removeFirstPending(): Pair<WindowId, WindowEvent> = pending.removeFirst()
+
+    /** Defensive drop of anything still queued after final delivery; nothing may dispatch later. */
+    fun clearPending() {
+        pending.clear()
+    }
 
     private fun exiting(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
