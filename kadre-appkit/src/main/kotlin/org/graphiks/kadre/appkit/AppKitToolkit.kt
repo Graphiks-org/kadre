@@ -125,7 +125,8 @@ public class AppKitToolkit() : DesktopToolkit {
  * pre-start cleanup path deterministically in tests.
  *
  * [ControlFlow.Poll] drains pending events without blocking, [ControlFlow.WaitUntil] waits until its
- * deadline or the next event, and [ControlFlow.Wait] blocks until the next event. [wakeUp] posts an
+ * deadline or the next event, and [ControlFlow.Wait] blocks until the next event. Pending exclusive
+ * recovery bounds both waiting modes by the next retry deadline. [wakeUp] posts an
  * application-defined event and wakes the main CoreFoundation run loop, so it can interrupt either
  * waiting mode from a secondary thread. [close] requests termination but does not release the
  * active-loop guard; only the active `runBlocking` outer `finally` releases it. Every turn also
@@ -344,15 +345,47 @@ public class AppKitEventLoop internal constructor(
         }
     }
 
-    private fun waitSeconds(host: AppKitHost): Double = when (val flow = host.controlFlow) {
+    private fun waitSeconds(host: AppKitHost): Double {
+        val flow = host.controlFlow
+        val remaining = if (flow is ControlFlow.WaitUntil) {
+            flow.deadline - host.now()
+        } else {
+            Duration.ZERO
+        }
+        val recoveryRemaining = host.exclusiveRecoveryRemainingNanos?.nanoseconds
+        return appKitPumpWaitSeconds(
+            flow = flow,
+            wakeUpRequested = wakeUpRequested.get(),
+            remainingUntilDeadline = remaining,
+            recoveryRemaining = recoveryRemaining,
+        )
+    }
+}
+
+/**
+ * Computes the next native pump wait. Pending exclusive recovery bounds `Wait` and `WaitUntil`
+ * by the remaining time to its next retry so a due release cannot sleep through that retry.
+ */
+internal fun appKitPumpWaitSeconds(
+    flow: ControlFlow,
+    wakeUpRequested: Boolean,
+    remainingUntilDeadline: Duration,
+    recoveryRemaining: Duration?,
+): Double {
+    val recoveryBoundSeconds = recoveryRemaining?.toDouble(DurationUnit.SECONDS)
+        ?: Double.POSITIVE_INFINITY
+    return when (flow) {
         ControlFlow.Poll -> 0.0
-        ControlFlow.Wait -> if (wakeUpRequested.get()) 0.0 else -1.0
+        ControlFlow.Wait -> when {
+            wakeUpRequested -> 0.0
+            recoveryRemaining != null -> recoveryBoundSeconds
+            else -> -1.0
+        }
         is ControlFlow.WaitUntil -> {
-            val remaining: Duration = flow.deadline - host.now()
-            if (remaining <= Duration.ZERO) {
+            if (remainingUntilDeadline <= Duration.ZERO) {
                 0.0
             } else {
-                remaining.toDouble(DurationUnit.SECONDS)
+                minOf(remainingUntilDeadline.toDouble(DurationUnit.SECONDS), recoveryBoundSeconds)
             }
         }
     }
@@ -494,6 +527,13 @@ internal class AppKitHost(
     fun finish() {
         exitRequestedFlag = true
     }
+
+    /** Remaining time to the next exclusive retry, used to bound the pump. Main-thread only. */
+    val exclusiveRecoveryRemainingNanos: Long?
+        get() {
+            check(DarwinProcess.isMainThread()) { "exclusive recovery requires the AppKit main thread" }
+            return exclusiveServices.recoveries.remainingUntilNextAttemptNanos()
+        }
 
     /** Retries due leases on the AppKit main thread; the registry alone paces retry attempts. */
     fun retryExclusiveRecoveries() {
