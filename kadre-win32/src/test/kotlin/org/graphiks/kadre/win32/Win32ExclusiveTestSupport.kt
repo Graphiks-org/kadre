@@ -59,6 +59,7 @@ internal fun exclusiveTarget(
     monitor = sample.monitor,
     deviceName = checkNotNull(sample.deviceName),
     mode = mode,
+    bounds = sample.bounds(),
 )
 
 internal fun exclusiveKffiMode(mode: Win32NativeVideoMode): Win32DisplayModeValue =
