@@ -14,11 +14,6 @@
 #
 # Optional environment:
 #   KADRE_NATIVE_PREFIX  container name prefix (default kadre-wayland-native-$$)
-#   KADRE_NATIVE_DIAGNOSTICS  when exactly 1, capture per-container failure
-#               diagnostics (diagnostic-<suffix>.log in the log directory) for
-#               every registered container before cleanup on any nonzero exit,
-#               including failures that bypass die(); unset or any other value
-#               leaves the default path unchanged
 #
 # Each scenario group gets its own disposable container, referenced by its
 # exact name $PREFIX-main, $PREFIX-topo2, $PREFIX-hotplug, $PREFIX-disconnect
@@ -37,7 +32,6 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 
 PREFIX=${KADRE_NATIVE_PREFIX:-kadre-wayland-native-$$}
 RUN="$ROOT/docker/wayland-preview/run-test-main.sh"
-CAPTURE="$ROOT/docker/wayland-preview/capture-native-diagnostics.sh"
 CONTAINERS=()
 BACKGROUND_PID=''
 NEW_CONTAINER=''
@@ -48,28 +42,18 @@ die() {
 }
 
 cleanup() {
-  # Capture the original exit status first: everything below must preserve it.
-  local status=$?
-  # Terminate the background disconnect client when one is still registered.
+  # Terminate the background disconnect client when one is still registered,
+  # then remove every registered container — one `docker rm -f` per
+  # container — with errors suppressed so the original exit status survives.
   if [ -n "$BACKGROUND_PID" ]; then
     kill "$BACKGROUND_PID" 2>/dev/null || true
   fi
-  # Opt-in failure diagnostics (KADRE_NATIVE_DIAGNOSTICS exactly 1): on any
-  # nonzero exit — including failures that bypass die() — capture diagnostics
-  # for every registered disposable container BEFORE any `docker rm -f`. The
-  # helper is fail-safe and guarded, so the original exit status survives.
-  if [ "$status" -ne 0 ] && [ "${KADRE_NATIVE_DIAGNOSTICS:-}" = "1" ] && [ "${#CONTAINERS[@]}" -gt 0 ]; then
-    bash "$CAPTURE" "$LOG_DIR" "$PREFIX" "${CONTAINERS[@]}" || true
-  fi
-  # Remove every registered container — one `docker rm -f` per container —
-  # with errors suppressed so the original exit status survives.
   if [ "${#CONTAINERS[@]}" -gt 0 ]; then
     local container
     for container in "${CONTAINERS[@]}"; do
       docker rm -f "$container" >/dev/null 2>&1 || true
     done
   fi
-  return "$status"
 }
 trap cleanup EXIT
 

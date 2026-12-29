@@ -19,29 +19,10 @@
 #   - FAKE_FAIL_SCENARIO=hotplug: nonzero exit, no disconnect invocation, and
 #     cleanup of every container already created
 #   - FAKE_NO_READY=1: nonzero exit and zero pkill calls
-#   - KADRE_NATIVE_DIAGNOSTICS=1 with a first-scenario failure: the same
-#     nonzero exit as the default-off failure, diagnostic-main.log carrying
-#     every required capture marker, the native probe copied in and run with
-#     the scenario client environment, every capture call recorded before the
-#     first docker rm -f, and cleanup of the registered container
-#   - KADRE_NATIVE_DIAGNOSTICS unset or any other value: no capture calls and
-#     no diagnostic logs; 0 leaves the fake-Docker call sequence byte-identical
-#     to unset; 1 with a zero suite exit captures nothing
-#   - FAKE_PROBE_EXIT=7 during capture: every registered container is still
-#     captured with probe_exit=7 recorded, the original exit status survives,
-#     and cleanup still removes every container
-#   - FAKE_DISPLAY_UNREADY=1 with FAKE_SLEEP_EXIT=42: the display-file cat
-#     fails, so the unguarded `sleep 0.1` in wait_ready is reached on its first
-#     attempt after the container is registered; the fake sleep exits 42 and
-#     set -e exits the shell with that status WITHOUT die() (die() would exit 1
-#     and print "run-native-suite: error:"). With KADRE_NATIVE_DIAGNOSTICS=1
-#     the diagnostics are still captured before rm -f and the original status
-#     42 survives; unset, nothing is captured and the status is still 42
 #
-# Fault injection lives in the fake docker (FAKE_FAIL_SCENARIO, FAKE_NO_READY,
-# FAKE_PROBE_EXIT, FAKE_DISPLAY_UNREADY) and the fake sleep (FAKE_SLEEP_EXIT);
-# the fake sleep exits 0 immediately unless FAKE_SLEEP_EXIT is set, so bounded
-# readiness polls never wait in real time.
+# Fault injection lives in the fake docker (FAKE_FAIL_SCENARIO, FAKE_NO_READY);
+# the fake sleep exits 0 immediately so bounded readiness polls never wait in
+# real time.
 #
 # Usage: bash .github/scripts/test-wayland-native-suite.sh
 set -euo pipefail
@@ -77,8 +58,7 @@ cat > "$TMP/bin/docker" <<'FAKE_DOCKER_EOF'
 #
 # Contract with the suite under test:
 #   docker run -d --name <name> <image>              -> prints a fake container ID
-#   docker exec <c> cat /tmp/kadre-wayland-display    -> prints wayland-0, or
-#     exits 1 with a cat error when FAKE_DISPLAY_UNREADY=1
+#   docker exec <c> cat /tmp/kadre-wayland-display    -> prints wayland-0
 #   docker exec -i <c> sh -s                          -> socket-selection body on
 #     stdin; prints the one fake live sway IPC socket (same answer for any
 #     command vector that names the sway-ipc pattern directly)
@@ -92,31 +72,12 @@ cat > "$TMP/bin/docker" <<'FAKE_DOCKER_EOF'
 #     first (unless FAKE_NO_READY=1) plus "created=true lost=1" and "onExit=1"
 #   docker cp <dist>/. <c>:/opt/kadre-conformance     -> exit 0
 #   docker rm -f <name>...                            -> exit 0
-#   docker logs <c>                                   -> FAKE-CONTAINER-LOGS <c>
-#   docker exec <c> cat /tmp/kadre-sway.log           -> FAKE-SWAY-LOG
-#   docker exec <c> cat /tmp/kadre-wayvnc.log         -> FAKE-WAYVNC-LOG
-#   docker exec <c> ls -la /tmp/xdg-runtime           -> listing whose leading
-#     mode character is the file type (sockets srwxr-xr-x)
-#   docker exec <c> find ... -name 'wayland-[0-9]*'   -> fake selection result
-#   docker exec <c> ps -ef                            -> fake process list
-#   docker exec <c> sh -c 'ldconfig -p | grep ...'    -> fake wayland/xkbcommon
-#     ldconfig entries
-#   docker exec <c> sh -c 'sha256sum .../*.jar'       -> fake jar hash line
-#   docker exec ... java ... /tmp/WaylandNativeProbe.java
-#     -> fake probe output (WAYLAND_DISPLAY=<wayland-0>, unix_connect=ok,
-#     library_lookup=ok, wl_display_connect_null=false), exit FAKE_PROBE_EXIT
 #
 # Fault injection:
 #   FAKE_FAIL_SCENARIO=<name>  the Java invocation mapped to <name> prints
 #                              "RESULT 1 failure(s)" and exits 1
 #   FAKE_NO_READY=1            the disconnect Java invocation omits its
 #                              "READY disconnect" line
-#   FAKE_PROBE_EXIT=<n>        the native probe invocation prints its output
-#                              and exits <n> (default 0)
-#   FAKE_DISPLAY_UNREADY=1     the display-file cat fails with a cat error, so
-#                              wait_ready's unguarded sleep is reached (drives
-#                              a set -e exit that bypasses die() when combined
-#                              with FAKE_SLEEP_EXIT)
 set -u
 
 : "${DOCKER_LOG:?DOCKER_LOG must be set by the test harness}"
@@ -241,42 +202,16 @@ case "$subcommand" in
       exit 0
     fi
 
-    # Native probe invocation (diagnostics capture path): java with the probe
-    # source file. Prints the fake probe output; FAKE_PROBE_EXIT injects a
-    # probe failure so the test can prove the capture helper is fail-safe.
-    for argument in "$@"; do
-      case "$argument" in
-        *WaylandNativeProbe*)
-          printf 'WAYLAND_DISPLAY=<wayland-0>\n'
-          printf 'socket=/tmp/xdg-runtime/wayland-0 exists=true\n'
-          printf 'unix_connect=ok\n'
-          printf 'library_lookup=ok\n'
-          printf 'wl_display_connect_null=false\n'
-          exit "${FAKE_PROBE_EXIT:-0}"
-          ;;
-      esac
-    done
-
     # Non-Java exec commands.
     command=${1:-}
     case "$command" in
       cat)
         case "${2:-}" in
           /tmp/kadre-wayland-display)
-            if [ "${FAKE_DISPLAY_UNREADY:-0}" = "1" ]; then
-              printf 'cat: /tmp/kadre-wayland-display: No such file or directory\n' >&2
-              exit 1
-            fi
             printf 'wayland-0\n'
             ;;
           /proc/*/comm)
             printf 'sway\n'
-            ;;
-          /tmp/kadre-sway.log)
-            printf 'FAKE-SWAY-LOG\n'
-            ;;
-          /tmp/kadre-wayvnc.log)
-            printf 'FAKE-WAYVNC-LOG\n'
             ;;
         esac
         exit 0
@@ -306,57 +241,8 @@ case "$subcommand" in
         # single fake live sway IPC socket.
         if [ "${2:-}" = "-s" ]; then
           printf '/tmp/xdg-runtime/sway-ipc.1000.42.sock\n'
-          exit 0
         fi
-        # sh -c '<script>' (diagnostics capture): mirror the identifiable
-        # output of the script's key command.
-        for argument in "$@"; do
-          case "$argument" in
-            *ldconfig*)
-              printf '\tlibwayland-client.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libwayland-client.so.0\n'
-              printf '\tlibxkbcommon.so.0 (libc6,x86-64) => /lib/x86_64-linux-gnu/libxkbcommon.so.0\n'
-              exit 0
-              ;;
-            *sha256sum*)
-              printf '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  /opt/kadre-conformance/fake-dist.jar\n'
-              exit 0
-              ;;
-          esac
-        done
         exit 0
-        ;;
-      ls | find | ps)
-        # Diagnostics capture commands (ls -la /tmp/xdg-runtime, find ... -name
-        # 'wayland-[0-9]*', ps -ef). An invocation that names the sway-ipc
-        # pattern keeps the pre-existing socket-discovery answer below.
-        case " $* " in
-          *sway-ipc*) ;;
-          *)
-            case "$command" in
-              ls)
-                # Leading mode character is the file type (d, s, -).
-                printf 'total 12\n'
-                printf 'drwx------ 2 root root 4096 Jan  1 00:00 .\n'
-                printf 'drwxrwxrwt 1 root root 4096 Jan  1 00:00 ..\n'
-                printf 'srwxr-xr-x 1 root root    0 Jan  1 00:00 sway-ipc.1000.42.sock\n'
-                printf 'srwxr-xr-x 1 root root    0 Jan  1 00:00 wayland-0\n'
-                printf '%s\n' '-rw-r----- 1 root root    0 Jan  1 00:00 wayland-0.lock'
-                exit 0
-                ;;
-              find)
-                printf '/tmp/xdg-runtime/wayland-0\n'
-                printf '/tmp/xdg-runtime/wayland-0.lock\n'
-                exit 0
-                ;;
-              ps)
-                printf 'UID          PID    PPID  C STIME TTY          TIME CMD\n'
-                printf 'root           1       0  0 00:00 ?        00:00:00 sleep infinity\n'
-                printf 'root          15       1  0 00:00 ?        00:00:00 sway --config /etc/kadre/sway.conf\n'
-                exit 0
-                ;;
-            esac
-            ;;
-        esac
         ;;
     esac
     # Socket discovery that names the sway-ipc pattern directly
@@ -369,11 +255,6 @@ case "$subcommand" in
           ;;
       esac
     done
-    exit 0
-    ;;
-  logs)
-    # docker logs <container> (diagnostics capture): fake container log output.
-    printf 'FAKE-CONTAINER-LOGS %s\n' "${1:-}"
     exit 0
     ;;
   cp | rm)
@@ -394,10 +275,7 @@ cat > "$TMP/bin/sleep" <<'FAKE_SLEEP_EOF'
 #!/usr/bin/env bash
 # Fake sleep: exit 0 immediately so bounded readiness polls never wait in real
 # time (negative readiness tests would otherwise sleep 100 x 0.1s for real).
-# FAKE_SLEEP_EXIT=<n> makes it exit <n> instead, so a test can drive an
-# unguarded sleep in the suite (wait_ready, or the disconnect READY poll) into
-# a set -e exit that bypasses die().
-exit "${FAKE_SLEEP_EXIT:-0}"
+exit 0
 FAKE_SLEEP_EOF
 chmod +x "$TMP/bin/sleep"
 
@@ -412,13 +290,6 @@ line_of() {
 # Number of lines in file $1 containing the fixed string $2.
 count_of() {
   awk -v pat="$2" 'index($0, pat) { n++ } END { print n + 0 }' "$1"
-}
-
-# Number of lines in file $1 that only the diagnostics capture path can
-# produce (docker logs, the native probe, and the capture-only exec commands).
-# Always exits 0 so set -e cannot trip on it.
-capture_calls() {
-  awk '/^logs / || /WaylandNativeProbe/ || /kadre-sway\.log/ || /kadre-wayvnc\.log/ || /ldconfig/ || /sha256sum/ || /wayland-\[0-9\]/ { n++ } END { print n + 0 }' "$1"
 }
 
 # Unique container names from `docker run --name` lines in file $1.
@@ -540,12 +411,6 @@ awk 'index($0, "pkill -TERM -x sway") && index($0, "test-native-disconnect") { f
 grep -qF 'READY disconnect' "$TMP/logs/disconnect.log" \
   || fail "disconnect log does not record READY disconnect"
 
-# Default-off: the diagnostics capture path must not run.
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "diagnostics capture ran although KADRE_NATIVE_DIAGNOSTICS is unset"
-[ -z "$(find "$TMP/logs" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic log files exist although KADRE_NATIVE_DIAGNOSTICS is unset"
-
 printf 'PASS: success run\n'
 
 # --- Test 2: FAKE_FAIL_SCENARIO=hotplug -------------------------------------
@@ -554,10 +419,10 @@ printf '== failure run: FAKE_FAIL_SCENARIO=hotplug ==\n'
 DLOG="$TMP/docker-fail-hotplug.log"
 : > "$DLOG"
 # The log directory is deliberately not pre-created: the suite must create it.
-hotplug_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native FAKE_FAIL_SCENARIO=hotplug \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-fail-hotplug" || hotplug_rc=$?
-[ "$hotplug_rc" -ne 0 ] || fail "suite succeeded despite FAKE_FAIL_SCENARIO=hotplug"
+if PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native FAKE_FAIL_SCENARIO=hotplug \
+  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-fail-hotplug"; then
+  fail "suite succeeded despite FAKE_FAIL_SCENARIO=hotplug"
+fi
 count=$(count_of "$DLOG" 'WaylandHotplugDriverKt hotplug')
 [ "$count" -eq 1 ] || fail "hotplug scenario was not invoked in the FAKE_FAIL_SCENARIO run"
 count=$(count_of "$DLOG" 'WaylandLivenessDriverKt disconnect')
@@ -567,12 +432,6 @@ created=$(created_containers "$DLOG")
 removed=$(removed_containers "$DLOG")
 [ "$removed" = "$created" ] \
   || fail "cleanup missed containers after the hotplug failure: created [$created] removed [$removed]"
-
-# Default-off: the diagnostics capture path must not run.
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "diagnostics capture ran although KADRE_NATIVE_DIAGNOSTICS is unset"
-[ -z "$(find "$TMP/logs-fail-hotplug" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic log files exist although KADRE_NATIVE_DIAGNOSTICS is unset"
 
 printf 'PASS: FAKE_FAIL_SCENARIO=hotplug run\n'
 
@@ -591,309 +450,6 @@ count=$(count_of "$DLOG" 'WaylandLivenessDriverKt disconnect')
 count=$(count_of "$DLOG" 'pkill')
 [ "$count" -eq 0 ] || fail "pkill was issued although READY disconnect never appeared"
 
-# Default-off: the diagnostics capture path must not run.
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "diagnostics capture ran although KADRE_NATIVE_DIAGNOSTICS is unset"
-[ -z "$(find "$TMP/logs-no-ready" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic log files exist although KADRE_NATIVE_DIAGNOSTICS is unset"
-
 printf 'PASS: FAKE_NO_READY=1 run\n'
-
-# --- Test 4: non-die() failure (set -e via the unguarded sleep in wait_ready) -
-
-printf '== non-die failure: FAKE_DISPLAY_UNREADY=1 FAKE_SLEEP_EXIT=42 ==\n'
-
-# The fake docker refuses the display file (FAKE_DISPLAY_UNREADY=1), so
-# wait_ready's unguarded `sleep 0.1` is reached on its first attempt AFTER the
-# container is registered; the fake sleep exits 42 (FAKE_SLEEP_EXIT=42) and
-# set -e exits the shell with that status WITHOUT die() — die() would exit 1
-# and print "run-native-suite: error:". 42 (not 1) makes the status itself
-# prove both that die() was bypassed and that the original status survives
-# cleanup. See followup-waitready-premise-check.txt: without the display
-# fault the fake cat succeeds and wait_ready's sleep is never reached.
-
-# Baseline: the same non-die failure with diagnostics left unset.
-DLOG="$TMP/docker-nondie-baseline.log"
-: > "$DLOG"
-nondie_base_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native \
-  FAKE_DISPLAY_UNREADY=1 FAKE_SLEEP_EXIT=42 \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-nondie-baseline" \
-  2>"$TMP/nondie-baseline.stderr" || nondie_base_rc=$?
-[ "$nondie_base_rc" -eq 42 ] \
-  || fail "non-die baseline exit was $nondie_base_rc, expected the fake sleep status 42"
-if grep -qF 'run-native-suite: error:' "$TMP/nondie-baseline.stderr"; then
-  fail "non-die baseline failure was routed through die()"
-fi
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "non-die baseline invoked the capture path although KADRE_NATIVE_DIAGNOSTICS is unset"
-[ -z "$(find "$TMP/logs-nondie-baseline" -name 'diagnostic-*.log' -print)" ] \
-  || fail "non-die baseline wrote diagnostic logs although KADRE_NATIVE_DIAGNOSTICS is unset"
-
-# Opt-in: the same non-die failure must still capture before cleanup and keep 42.
-DLOG="$TMP/docker-nondie.log"
-: > "$DLOG"
-NONDIE_LOGS="$TMP/logs-nondie"
-nondie_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native \
-  KADRE_NATIVE_DIAGNOSTICS=1 FAKE_DISPLAY_UNREADY=1 FAKE_SLEEP_EXIT=42 \
-  bash "$SUITE" "$TMP/dist" fake-image "$NONDIE_LOGS" \
-  2>"$TMP/nondie.stderr" || nondie_rc=$?
-[ "$nondie_rc" -eq 42 ] \
-  || fail "non-die opt-in exit was $nondie_rc, expected the original status 42"
-[ "$nondie_rc" -eq "$nondie_base_rc" ] \
-  || fail "diagnostics changed the non-die exit status: baseline=$nondie_base_rc opt-in=$nondie_rc"
-if grep -qF 'run-native-suite: error:' "$TMP/nondie.stderr"; then
-  fail "non-die opt-in failure was routed through die()"
-fi
-
-# Capture happened for the registered container, before any docker rm -f.
-[ -f "$NONDIE_LOGS/diagnostic-main.log" ] \
-  || fail "diagnostic-main.log was not written after the non-die failure"
-for absent in topo2 hotplug disconnect; do
-  [ ! -e "$NONDIE_LOGS/diagnostic-$absent.log" ] \
-    || fail "diagnostic-$absent.log exists although that container was never registered"
-done
-# The display read failed during capture (the fault is still active), yet the
-# later captures — the native probe last — still ran: fail-safe by construction.
-grep -qF 'No such file or directory' "$NONDIE_LOGS/diagnostic-main.log" \
-  || fail "non-die diagnostic-main.log does not show the failed display read"
-grep -qF '=== native probe ===' "$NONDIE_LOGS/diagnostic-main.log" \
-  || fail "non-die diagnostic-main.log is missing the native probe section"
-grep -qF 'probe_exit=0' "$NONDIE_LOGS/diagnostic-main.log" \
-  || fail "non-die diagnostic-main.log is missing probe_exit=0 (a failed display read must not stop later captures)"
-created=$(created_containers "$DLOG")
-[ "$created" = "test-native-main" ] \
-  || fail "unexpected containers in the non-die run: [$created]"
-removed=$(removed_containers "$DLOG")
-[ "$removed" = "$created" ] \
-  || fail "cleanup missed containers in the non-die run: created [$created] removed [$removed]"
-count=$(count_of "$DLOG" 'WaylandNativeProbe')
-[ "$count" -eq 2 ] \
-  || fail "expected one probe cp and one probe exec in the non-die run, found $count WaylandNativeProbe lines"
-first_rm=$(line_of "$DLOG" 'rm -f')
-[ -n "$first_rm" ] || fail "no docker rm -f recorded in the non-die run"
-late_capture=$(awk -v rm="$first_rm" '
-  /^logs / || /WaylandNativeProbe/ || /kadre-sway\.log/ || /kadre-wayvnc\.log/ || /ldconfig/ || /sha256sum/ || /wayland-\[0-9\]/ {
-    if (NR >= rm) n++
-  }
-  END { print n + 0 }' "$DLOG")
-[ "$late_capture" -eq 0 ] \
-  || fail "diagnostic capture ran at or after the first docker rm -f in the non-die run"
-
-printf 'PASS: non-die() failure run\n'
-
-# --- Test 5: KADRE_NATIVE_DIAGNOSTICS=1 with a first-scenario failure --------
-
-printf '== diagnostics run: KADRE_NATIVE_DIAGNOSTICS=1 FAKE_FAIL_SCENARIO=conformance ==\n'
-
-# Baseline: the same failure with diagnostics left unset.
-DLOG="$TMP/docker-diag-baseline.log"
-: > "$DLOG"
-baseline_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native FAKE_FAIL_SCENARIO=conformance \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-diag-baseline" || baseline_rc=$?
-[ "$baseline_rc" -ne 0 ] || fail "baseline run succeeded despite FAKE_FAIL_SCENARIO=conformance"
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "baseline run invoked the capture path although KADRE_NATIVE_DIAGNOSTICS is unset"
-
-DLOG="$TMP/docker-diagnostics.log"
-: > "$DLOG"
-DIAG_LOGS="$TMP/logs-diagnostics"
-diag_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native \
-  KADRE_NATIVE_DIAGNOSTICS=1 FAKE_FAIL_SCENARIO=conformance \
-  bash "$SUITE" "$TMP/dist" fake-image "$DIAG_LOGS" || diag_rc=$?
-[ "$diag_rc" -ne 0 ] || fail "suite succeeded despite FAKE_FAIL_SCENARIO=conformance with diagnostics enabled"
-[ "$diag_rc" -eq "$baseline_rc" ] \
-  || fail "diagnostics changed the suite exit status: baseline=$baseline_rc diagnostics=$diag_rc"
-
-# Only the registered container (main) is captured, and cleanup still runs.
-[ -f "$DIAG_LOGS/diagnostic-main.log" ] || fail "diagnostic-main.log was not written"
-for absent in topo2 hotplug disconnect; do
-  [ ! -e "$DIAG_LOGS/diagnostic-$absent.log" ] \
-    || fail "diagnostic-$absent.log exists although that container was never registered"
-done
-created=$(created_containers "$DLOG")
-[ "$created" = "test-native-main" ] \
-  || fail "unexpected containers in the diagnostics run: [$created]"
-removed=$(removed_containers "$DLOG")
-[ "$removed" = "$created" ] \
-  || fail "cleanup missed containers in the diagnostics run: created [$created] removed [$removed]"
-
-# The diagnostic log carries every required capture marker.
-DIAG="$DIAG_LOGS/diagnostic-main.log"
-for marker in \
-  '=== container ===' \
-  'test-native-main' \
-  '=== docker logs ===' \
-  'FAKE-CONTAINER-LOGS test-native-main' \
-  '=== display ===' \
-  '=== runtime dir ===' \
-  'srwxr-xr-x' \
-  '=== wayland socket selection ===' \
-  '/tmp/xdg-runtime/wayland-0' \
-  '=== sway log ===' \
-  'FAKE-SWAY-LOG' \
-  '=== wayvnc log ===' \
-  'FAKE-WAYVNC-LOG' \
-  '=== processes ===' \
-  'sway --config /etc/kadre/sway.conf' \
-  '=== wayland libraries ===' \
-  'libwayland-client.so.0' \
-  'libxkbcommon.so.0' \
-  '=== distribution jar hashes ===' \
-  'fake-dist.jar' \
-  '=== native probe ===' \
-  'WAYLAND_DISPLAY=<wayland-0>' \
-  'unix_connect=ok' \
-  'wl_display_connect_null=false' \
-  'probe_exit=0'; do
-  grep -qF "$marker" "$DIAG" || fail "diagnostic-main.log is missing marker: $marker"
-done
-# The jar hash section carries a real SHA-256 hex digest.
-grep -qE '[0-9a-f]{64}  /opt/kadre-conformance/' "$DIAG" \
-  || fail "diagnostic-main.log jar hash section has no SHA-256 digest"
-# The native probe section is last, so it cannot erase earlier evidence.
-probe_section=$(line_of "$DIAG" '=== native probe ===')
-[ -n "$probe_section" ] || fail "diagnostic-main.log has no native probe section"
-sections_after_probe=$(awk -v p="$probe_section" '/^=== / && NR > p { n++ } END { print n + 0 }' "$DIAG")
-[ "$sections_after_probe" -eq 0 ] \
-  || fail "a capture section follows the native probe section in diagnostic-main.log"
-# The display section specifically carries the raw display-file value.
-awk '/^=== display ===$/{f=1;next} /^=== /{f=0} f && index($0,"wayland-0"){found=1} END{exit !found}' "$DIAG" \
-  || fail "diagnostic-main.log display section does not contain wayland-0"
-
-# The native probe is copied into the container and run with the same
-# XDG_RUNTIME_DIR and WAYLAND_DISPLAY as the scenario client.
-count=$(count_of "$DLOG" 'WaylandNativeProbe')
-[ "$count" -eq 2 ] \
-  || fail "expected exactly one probe cp and one probe exec, found $count WaylandNativeProbe lines"
-awk '$1 == "cp" && index($0, "docker/wayland-preview/WaylandNativeProbe.java") && index($0, "test-native-main:/tmp/WaylandNativeProbe.java") { found=1 } END { exit !found }' "$DLOG" \
-  || fail "probe source was not copied into test-native-main"
-awk '$1 == "exec" && index($0, "WaylandNativeProbe") && index($0, "test-native-main") && index($0, "XDG_RUNTIME_DIR=/tmp/xdg-runtime") && index($0, "WAYLAND_DISPLAY=wayland-0") { found=1 } END { exit !found }' "$DLOG" \
-  || fail "probe did not run on test-native-main with the scenario client environment"
-
-# Proof from DOCKER_LOG: every capture call precedes the first docker rm -f.
-first_rm=$(line_of "$DLOG" 'rm -f')
-[ -n "$first_rm" ] || fail "no docker rm -f recorded in the diagnostics run"
-late_capture=$(awk -v rm="$first_rm" '
-  /^logs / || /WaylandNativeProbe/ || /kadre-sway\.log/ || /kadre-wayvnc\.log/ || /ldconfig/ || /sha256sum/ || /wayland-\[0-9\]/ {
-    if (NR >= rm) n++
-  }
-  END { print n + 0 }' "$DLOG")
-[ "$late_capture" -eq 0 ] \
-  || fail "diagnostic capture ran at or after the first docker rm -f"
-early_capture=$(awk -v rm="$first_rm" '
-  /^logs / || /WaylandNativeProbe/ { if (NR < rm) n++ }
-  END { print n + 0 }' "$DLOG")
-[ "$early_capture" -gt 0 ] \
-  || fail "no diagnostic capture was recorded before the first docker rm -f"
-
-# The protected developer containers are never referenced.
-if grep -qE '(^| )kadre-wayland(-decoration-test)?(:| |$)' "$DLOG"; then
-  fail "a protected kadre-wayland container was referenced"
-fi
-
-printf 'PASS: KADRE_NATIVE_DIAGNOSTICS=1 failure run\n'
-
-# --- Test 6: diagnostics gating (unset, other value, opt-in success) ----------
-
-printf '== diagnostics gating: unset vs other value vs opt-in success ==\n'
-
-# (i) Unset + failure: no capture; reference exit status and call sequence.
-DLOG="$TMP/docker-gate-unset.log"
-: > "$DLOG"
-unset_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native FAKE_FAIL_SCENARIO=conformance \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-gate-unset" || unset_rc=$?
-[ "$unset_rc" -ne 0 ] || fail "gate run (unset) succeeded despite FAKE_FAIL_SCENARIO=conformance"
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "capture path ran with KADRE_NATIVE_DIAGNOSTICS unset"
-[ -z "$(find "$TMP/logs-gate-unset" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic logs written with KADRE_NATIVE_DIAGNOSTICS unset"
-
-# (ii) Any other value (0) + failure: same status, byte-identical call sequence.
-DLOG="$TMP/docker-gate-zero.log"
-: > "$DLOG"
-zero_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native \
-  KADRE_NATIVE_DIAGNOSTICS=0 FAKE_FAIL_SCENARIO=conformance \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-gate-zero" || zero_rc=$?
-[ "$zero_rc" -eq "$unset_rc" ] \
-  || fail "KADRE_NATIVE_DIAGNOSTICS=0 changed the exit status: unset=$unset_rc zero=$zero_rc"
-cmp -s "$TMP/docker-gate-unset.log" "$DLOG" \
-  || fail "KADRE_NATIVE_DIAGNOSTICS=0 changed the fake-Docker call sequence"
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "capture path ran with KADRE_NATIVE_DIAGNOSTICS=0"
-[ -z "$(find "$TMP/logs-gate-zero" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic logs written with KADRE_NATIVE_DIAGNOSTICS=0"
-
-# (iii) Opt-in with a zero suite exit: no capture.
-DLOG="$TMP/docker-gate-success.log"
-: > "$DLOG"
-success_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native KADRE_NATIVE_DIAGNOSTICS=1 \
-  bash "$SUITE" "$TMP/dist" fake-image "$TMP/logs-gate-success" || success_rc=$?
-[ "$success_rc" -eq 0 ] || fail "opt-in success run exited $success_rc"
-[ "$(capture_calls "$DLOG")" -eq 0 ] \
-  || fail "capture path ran on a zero suite exit status"
-[ -z "$(find "$TMP/logs-gate-success" -name 'diagnostic-*.log' -print)" ] \
-  || fail "diagnostic logs written on a zero suite exit status"
-
-printf 'PASS: diagnostics gating\n'
-
-# --- Test 7: diagnostics are fail-safe when the probe itself fails -----------
-
-printf '== diagnostics fail-safety: FAKE_PROBE_EXIT=7 FAKE_FAIL_SCENARIO=hotplug ==\n'
-DLOG="$TMP/docker-diag-probe-fail.log"
-: > "$DLOG"
-SAFE_LOGS="$TMP/logs-diag-probe-fail"
-safe_rc=0
-PATH="$TMP/bin:$PATH" DOCKER_LOG="$DLOG" KADRE_NATIVE_PREFIX=test-native \
-  KADRE_NATIVE_DIAGNOSTICS=1 FAKE_FAIL_SCENARIO=hotplug FAKE_PROBE_EXIT=7 \
-  bash "$SUITE" "$TMP/dist" fake-image "$SAFE_LOGS" || safe_rc=$?
-[ "$safe_rc" -ne 0 ] || fail "suite succeeded despite FAKE_FAIL_SCENARIO=hotplug"
-# hotplug_rc is the default-off exit status captured in test 2 above.
-[ "$safe_rc" -eq "$hotplug_rc" ] \
-  || fail "probe failure replaced the suite exit status: default-off=$hotplug_rc diagnostics=$safe_rc"
-
-# Every registered container is still captured despite the failing probe, and
-# the failure is recorded without erasing the earlier sections.
-for suffix in main topo2 hotplug; do
-  [ -f "$SAFE_LOGS/diagnostic-$suffix.log" ] \
-    || fail "diagnostic-$suffix.log missing; a failed probe must not stop later captures"
-  grep -qF 'probe_exit=7' "$SAFE_LOGS/diagnostic-$suffix.log" \
-    || fail "diagnostic-$suffix.log does not record probe_exit=7"
-  grep -qF 'FAKE-SWAY-LOG' "$SAFE_LOGS/diagnostic-$suffix.log" \
-    || fail "diagnostic-$suffix.log lost earlier captures after the probe failure"
-  grep -qF 'WAYLAND_DISPLAY=<wayland-0>' "$SAFE_LOGS/diagnostic-$suffix.log" \
-    || fail "diagnostic-$suffix.log is missing the probe output"
-done
-[ ! -e "$SAFE_LOGS/diagnostic-disconnect.log" ] \
-  || fail "diagnostic-disconnect.log exists although disconnect was never registered"
-
-# Cleanup still removes every registered container, and capture still precedes it.
-created=$(created_containers "$DLOG")
-expected_created=$(printf '%s\n' test-native-main test-native-topo2 test-native-hotplug | sort)
-[ "$created" = "$expected_created" ] \
-  || fail "unexpected containers in the fail-safety run: [$created]"
-removed=$(removed_containers "$DLOG")
-[ "$removed" = "$created" ] \
-  || fail "probe failure prevented cleanup: created [$created] removed [$removed]"
-count=$(count_of "$DLOG" 'WaylandNativeProbe')
-[ "$count" -eq 6 ] \
-  || fail "expected probe cp+exec on each of the 3 containers, found $count WaylandNativeProbe lines"
-first_rm=$(line_of "$DLOG" 'rm -f')
-[ -n "$first_rm" ] || fail "no docker rm -f recorded in the fail-safety run"
-late_capture=$(awk -v rm="$first_rm" '
-  /^logs / || /WaylandNativeProbe/ || /kadre-sway\.log/ || /kadre-wayvnc\.log/ || /ldconfig/ || /sha256sum/ || /wayland-\[0-9\]/ {
-    if (NR >= rm) n++
-  }
-  END { print n + 0 }' "$DLOG")
-[ "$late_capture" -eq 0 ] \
-  || fail "diagnostic capture ran at or after the first docker rm -f in the fail-safety run"
-
-printf 'PASS: diagnostics fail-safety run\n'
 
 printf 'PASS: all run-native-suite orchestration tests passed\n'
