@@ -5,15 +5,20 @@ package org.graphiks.kadre.appkit
 import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.MouseButton
+import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
+import org.graphiks.kadre.Scancode
 import org.graphiks.kadre.ScrollDelta
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kffi.objc.CGPoint
 import org.graphiks.kffi.objc.CGSize
 import org.graphiks.kffi.objc.NSEvent
+import org.graphiks.kffi.objc.NSEventModifierFlags
 import org.graphiks.kffi.objc.NSEventType
 import org.graphiks.kffi.objc.NSPoint
 import org.graphiks.kffi.objc.NSRect
@@ -178,7 +183,121 @@ class AppKitWindowInputTest {
             input.drain(),
         )
     }
+
+    @Test
+    fun windowLessNonScrollEventKeepsWindowCoordinatePath() {
+        // Review I-3: AppKitEventPump reroutes only window-less SCROLL events, so only they carry
+        // screen-space locations. A window-less non-scroll event must keep the window-coordinate
+        // path instead of being converted through its absent window. With the fake view's bounds
+        // (0,0,100,100) and scale 1, the window-coordinate location (37,42) maps to (37,58); the
+        // screen-conversion branch would map it through a nil window to (0,100).
+        val input = AppKitWindowInput()
+
+        input.send(NSEventType.NSEventTypeMouseMoved, x = 37.0, y = 42.0, windowNumber = 0L)
+
+        val events = input.drain()
+        assertEquals(1, events.size)
+        assertEquals(WindowEvent.PointerMoved(PhysicalPosition(37, 58)), events.single())
+    }
+
+    @Test
+    fun commandQWithHostCallbackFiresItOnceAndKeepsKeyQWithoutLocalClose() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(1, callbackCount)
+        val events = input.drain()
+        val key = events.filterIsInstance<WindowEvent.Key>().single()
+        assertEquals(PhysicalKey.Named(Scancode.Q), key.physical)
+        assertEquals(ButtonState.PRESSED, key.state)
+        assertTrue(key.modifiers.meta)
+        assertTrue(events.none { it == WindowEvent.CloseRequested })
+    }
+
+    @Test
+    fun commandQWithoutHostCallbackFallsBackToExactlyOneLocalCloseAfterKeyQ() {
+        val input = AppKitWindowInput()
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        val events = input.drain()
+        assertEquals(2, events.size)
+        assertTrue(events[0] is WindowEvent.Key)
+        assertEquals(WindowEvent.CloseRequested, events[1])
+    }
+
+    @Test
+    fun qWithoutCommandAndCommandWithAnotherKeyDoNotRequestClose() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = COMMAND_Q_KEY)
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = A_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        assertEquals(0, callbackCount)
+        assertTrue(input.drain().none { it == WindowEvent.CloseRequested })
+    }
+
+    @Test
+    fun closeClearsTheHostCallbackEdgeAndCmdQBeforeCloseIsUnchanged() {
+        var callbackCount = 0
+        val input = AppKitWindowInput(onCommandQ = { callbackCount++ })
+        // Reflection on the internal field avoids adding a production test API; no GC is involved,
+        // so the retention proof is deterministic.
+        val callbackField = AppKitWindowInput::class.java.getDeclaredField("onCommandQ").apply {
+            isAccessible = true
+        }
+
+        // Before close the host callback edge is present and Cmd-Q routes through it (unchanged).
+        assertNotNull(callbackField.get(input))
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+        assertEquals(1, callbackCount)
+
+        // After close the strong host back-reference is cleared, so a consumer retaining a closed
+        // window cannot retain the host through window -> input -> callback -> host.
+        input.close()
+        assertNull(callbackField.get(input))
+
+        // A closed input ignores further events, so the cleared edge is never invoked again.
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = COMMAND_Q_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+        assertEquals(1, callbackCount)
+    }
 }
+
+private const val COMMAND_Q_KEY: Short = 12
+private const val A_KEY: Short = 0
 
 private fun AppKitWindowInput.send(
     type: NSEventType,
@@ -187,6 +306,9 @@ private fun AppKitWindowInput.send(
     button: Long = 0L,
     deltaX: Double = 0.0,
     deltaY: Double = 0.0,
+    windowNumber: Long = 1L,
+    keyCode: Short = 0,
+    modifiers: NSEventModifierFlags = NSEventModifierFlags(0L),
 ) {
     onEvent(
         FakeEvent(
@@ -195,6 +317,9 @@ private fun AppKitWindowInput.send(
             button = button,
             deltaX = deltaX,
             deltaY = deltaY,
+            windowNumber = windowNumber,
+            keyCode = keyCode,
+            modifiers = modifiers,
         ),
         FakeView(),
         scale = 1.0,
@@ -207,10 +332,24 @@ private class FakeEvent(
     private val button: Long,
     private val deltaX: Double,
     private val deltaY: Double,
+    private val windowNumber: Long = 1L,
+    private val keyCode: Short = 0,
+    private val modifiers: NSEventModifierFlags = NSEventModifierFlags(0L),
 ) : NSEvent(MemorySegment.ofAddress(0x1000L)) {
     override fun type(): NSEventType = eventType
 
     override fun locationInWindow(): NSPoint = location
+
+    override fun modifierFlags(): NSEventModifierFlags = modifiers
+
+    override fun keyCode(): Short = keyCode
+
+    override fun isARepeat(): Boolean = false
+
+    // Defaults to a targeted event (window-space location); window-less events pass 0 and model
+    // screen-space locations. Every selector production messages is overridden, so the bogus
+    // fake pointer is never dereferenced.
+    override fun windowNumber(): Long = windowNumber
 
     override fun buttonNumber(): Long = button
 
@@ -225,6 +364,10 @@ private class FakeEvent(
 
 private class FakeView : NSView(MemorySegment.ofAddress(0x2000L)) {
     override fun convertPoint_fromView(point: NSPoint, view: MemorySegment): NSPoint = point
+
+    // ABI-safe stand-in for a window-less event's absent window: messaging nil is defined AppKit
+    // behavior (zero return), unlike messaging the bogus fake pointer, which would crash.
+    override fun window(): MemorySegment = MemorySegment.NULL
 
     override fun bounds(): NSRect = NSRect(
         CGPoint(0.0, 0.0),

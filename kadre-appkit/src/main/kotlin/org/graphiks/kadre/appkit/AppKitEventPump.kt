@@ -15,6 +15,7 @@ import org.graphiks.kffi.objc.NSEventMask
 import org.graphiks.kffi.objc.NSEventModifierFlags
 import org.graphiks.kffi.objc.NSEventType
 import org.graphiks.kffi.objc.NSPoint
+import org.graphiks.kffi.objc.NSView
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
@@ -117,16 +118,60 @@ internal class AppKitEventPump : AutoCloseable {
 
     private fun dispatch(event: NSEvent) {
         if (event.windowNumber() == 0L && event.type() == NSEventType.NSEventTypeScrollWheel) {
-            val keyWindow = application.keyWindow()
-            if (keyWindow != MemorySegment.NULL) {
-                // CoreGraphics scroll events have no responder target. Other window-less events keep
-                // NSApplication's normal routing, notably system-defined and application-defined ones.
-                NSWindow(keyWindow).sendEvent(event.ptr)
+            // CoreGraphics scroll events have no responder target. Other window-less events keep
+            // NSApplication's normal routing, notably system-defined and application-defined ones.
+            val target = scrollTargetWindow(event)
+            if (target != MemorySegment.NULL) {
+                deliverScrollToWindow(NSWindow(target), event)
                 return
             }
         }
         application.sendEvent(event.ptr)
     }
+
+    /**
+     * Delivers a window-less scroll to [window]'s managed content view, which is the input surface
+     * this backend registers for every window.
+     *
+     * `NSApplication.sendEvent` drops window-less scrolls (no responder target), and
+     * `NSWindow.sendEvent` hit-tests the event's `locationInWindow` as window coordinates even
+     * though a window-less event reports screen coordinates — measured empirically: delivery
+     * succeeds only when the window's frame sits at the screen origin, where the two spaces
+     * coincide. Invoking the content view's `scrollWheel:` directly is the delivery path that
+     * reaches the hovered window at any frame position; [AppKitWindowInput] converts the
+     * screen-space location for window-less events.
+     */
+    private fun deliverScrollToWindow(window: NSWindow, event: NSEvent) {
+        val contentView = NSView(window.contentView())
+        ObjCRuntime.msgSend(null, contentView.ptr, ObjCRuntime.sel("scrollWheel:"), event.ptr)
+    }
+
+    /**
+     * The window a window-less scroll belongs to: the own window hit-testing the event-time
+     * location, with the key window only as fallback when the point resolves to no own window
+     * (empty desktop or a foreign window). Returns NULL when there is no target at all, preserving
+     * the [NSApplication.sendEvent] fall-through.
+     */
+    private fun scrollTargetWindow(event: NSEvent): MemorySegment {
+        val point = eventTimeScreenPoint(event)
+        val hoveredNumber = NSWindow.windowNumberAtPoint_belowWindowWithWindowNumber(point, 0L)
+        if (hoveredNumber != 0L) {
+            val hovered = application.windowWithWindowNumber(hoveredNumber)
+            if (hovered != MemorySegment.NULL) return hovered
+        }
+        return application.keyWindow()
+    }
+
+    /**
+     * The event-time location in AppKit's bottom-left screen space, which is the space
+     * `windowNumberAtPoint:belowWindowWithWindowNumber:` expects. A window-less event reports its
+     * location in screen coordinates through [NSEvent.locationInWindow].
+     *
+     * `eventRef()` was measured to read back (0,0) for events created with `eventWithCGEvent:` even
+     * when the CoreGraphics event carries a location, so the NSEvent's own location is the reliable
+     * event-time point here; [NSEvent.mouseLocation] would read the cursor at dispatch time instead.
+     */
+    private fun eventTimeScreenPoint(event: NSEvent): NSPoint = event.locationInWindow()
 }
 
 internal enum class AppKitPumpResult {

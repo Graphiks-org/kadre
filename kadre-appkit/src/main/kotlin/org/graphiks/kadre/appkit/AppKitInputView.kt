@@ -28,6 +28,9 @@ internal class AppKitInputView(
 ) : AutoCloseable {
     private val instance = inputViewClass.createInstance {
         onBoolean("acceptsFirstResponder", fallback = true) { true }
+        // The activating click on a background window must reach the responder chain as a real
+        // mouseDown:/mouseUp:, not only focus the window (multi-window routing requirement).
+        onBooleanObject("acceptsFirstMouse:", fallback = true) { true }
         onVoid("resetCursorRects") { cursor.resetCursorRects() }
         EVENT_SELECTORS.forEach { selector ->
             onVoidObject(selector) { event ->
@@ -69,6 +72,7 @@ private val EVENT_SELECTORS = listOf(
 private val inputViewClass: ObjCManagedClass by lazy {
     val methods = buildMap<String, ObjCMethodSignature<*>> {
         put("acceptsFirstResponder", ObjCMethodSignatures.Boolean)
+        put("acceptsFirstMouse:", ObjCMethodSignatures.BooleanObject)
         put("resetCursorRects", ObjCMethodSignatures.Void)
         EVENT_SELECTORS.forEach { selector -> put(selector, ObjCMethodSignatures.VoidObject) }
     }
