@@ -27,7 +27,8 @@ public sealed interface WindowEvent {
      * The window may be drawn to now. Delivered per window under that window's [WindowId] and
      * coalesced to at most one per window per turn. On AppKit it is produced by
      * [Window.requestRedraw] rather than by native display or vsync callbacks; it requests a
-     * callback, not presentation.
+     * callback, not presentation. On AppKit, a request pending on a window that is closed before the
+     * next turn is discarded.
      */
     public data object RedrawRequested : WindowEvent
 

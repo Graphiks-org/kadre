@@ -65,7 +65,8 @@ requires them.
 |---------|---------|---------|
 | `kadre` headless | Every core target | Deterministic contract and consumer tests |
 | `kadre-appkit` | JVM on macOS | Real `NSWindow` and `CAMetalLayer` surfaces |
-| `kadre-wayland` | JVM on Linux | Real `xdg_toplevel` and `wl_surface` handles |
+| `kadre-win32` | JVM on Windows | Real `HWND` windows; chrome, positioning and decorations |
+| `kadre-wayland` | JVM on Linux | Real `xdg_toplevel` and `wl_surface` handles; source only, not published |
 | `kadre-evdev` | JVM on Linux | Linux `KEY_*` numbering of the key vocabulary, shared by the Linux backends |
 
 ## Consuming kadre
@@ -95,6 +96,35 @@ variants are resolved by Gradle from the Kotlin Multiplatform metadata.
 
 The dependency gives access to the portable contract. Platform backends are
 separate modules, so a consumer only pulls the window system it actually uses.
+
+### Consuming the AppKit backend
+
+On macOS, add the AppKit backend next to the core coordinate:
+
+```kotlin
+implementation("org.graphiks:kadre-appkit:1.0.0-SNAPSHOT")
+```
+
+The snapshot line also resolves the kffi runtime dependencies
+(`org.graphiks.kffi:objc` and `org.graphiks.kffi:posix` in `1.0.0-SNAPSHOT`)
+from the Sonatype snapshots repository, so declare it next to `mavenCentral()`:
+
+```kotlin
+repositories {
+    mavenCentral()
+    maven("https://central.sonatype.com/repository/maven-snapshots/") {
+        mavenContent { snapshotsOnly() }
+    }
+}
+```
+
+Start the JVM on the process main thread with `-XstartOnFirstThread` (AppKit
+gates window creation on the main thread) and
+`--enable-native-access=ALL-UNNAMED` (the kffi bindings use the FFM API), and
+call `EventLoop.runBlocking` on that same thread; at most one AppKit event
+loop may be active per process. See the
+[AppKit consumer guide](docs/docs/appkit-guide.md) for the complete compiled
+example, the delivery guarantees and the current limits.
 
 ## Current library contract
 
@@ -151,15 +181,16 @@ Pull requests targeting `master` also run the deep multiplatform CI checks.
 
 ## Project architecture
 
-This repository is a standalone Kotlin Multiplatform build with four library
+This repository is a standalone Kotlin Multiplatform build with five library
 modules and one documentation module:
 
 | Module | Purpose |
 |--------|---------|
 | `:kadre` | The portable windowing contract and its headless backend |
 | `:kadre-appkit` | The macOS AppKit backend, published as `org.graphiks:kadre-appkit` |
+| `:kadre-win32` | The JVM Win32 backend, published as `org.graphiks:kadre-win32` |
 | `:kadre-evdev` | The Linux evdev keycode vocabulary, published as `org.graphiks:kadre-evdev` |
-| `:kadre-wayland` | The JVM Wayland backend, with native conformance tests against a real compositor |
+| `:kadre-wayland` | The JVM Wayland backend, with native conformance tests against a real compositor; source only, not published |
 | `:docs` | Dokka API output, MkDocs content, and contributor documentation |
 | `buildSrc` | Internal Kotlin and publication conventions |
 
@@ -195,7 +226,7 @@ documentation, policy validation, and publication:
 - **Documentation deployment** generates Dokka output, embeds it into MkDocs,
   builds the Material site, and deploys it to GitHub Pages.
 - **Publication** runs `publishToMavenCentral`, which covers every published
-  module (`:kadre`, `:kadre-appkit` and `:kadre-evdev`), with the configured
+  module (`:kadre`, `:kadre-appkit`, `:kadre-evdev` and `:kadre-win32`), with the configured
   Maven Central and signing credentials. The snapshot line resolves `kffi` from the Sonatype
   snapshots repository; a release line needs a released `kffi` first.
 - **PR policy** validates the branch prefix, Conventional Commit title and
@@ -347,11 +378,18 @@ itself is pinned by the portable tests, not by this old input tool.
 ./gradlew :kadre:jvmTest
 ```
 
-### Run all target tests
+### Run all target tests (`:kadre` only)
 
 ```bash
 ./gradlew allTests
 ```
+
+`allTests` is defined by the Kotlin Multiplatform plugin on `:kadre` only: it
+runs that module's targets and skips the JVM modules. To verify every module,
+run `./gradlew jvmCheck` (fast lane) or `./gradlew check` (full, including the
+ABI validation). The AppKit backend's verification entry point is
+`./gradlew :kadre-appkit:test`, which forks the conformance driver and the
+native scenarios on the process main thread.
 
 ### Build all modules
 
