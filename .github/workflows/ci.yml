@@ -84,6 +84,9 @@ jobs:
       - name: Build Wayland preview image
         run: docker build -t "kadre-wayland-preview-ci:${GITHUB_SHA}" docker/wayland-preview
 
+      - name: Test Wayland session socket selection
+        run: bash .github/scripts/test-wayland-session.sh "kadre-wayland-preview-ci:${GITHUB_SHA}"
+
       - name: Run native Wayland suite
         env:
           KADRE_NATIVE_PREFIX: kadre-wayland-${{ github.run_id }}-${{ github.run_attempt }}

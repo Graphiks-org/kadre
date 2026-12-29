@@ -14,7 +14,12 @@ sway_pid=$!
 
 socket=""
 for _ in $(seq 1 150); do
-    socket=$(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-[0-9]*' 2>/dev/null | head -1)
+    while IFS= read -r candidate; do
+        if [ -S "$candidate" ]; then
+            socket=$candidate
+            break
+        fi
+    done < <(find "$XDG_RUNTIME_DIR" -maxdepth 1 -name 'wayland-[0-9]*' 2>/dev/null)
     [ -n "$socket" ] && break
     if ! kill -0 "$sway_pid" 2>/dev/null; then
         echo "sway exited before publishing a socket:" >&2
