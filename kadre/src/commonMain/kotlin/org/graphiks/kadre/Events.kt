@@ -125,10 +125,9 @@ public sealed interface DeviceEvent {
  * Display topology changes, delivered through [Application.onDeviceEvent].
  *
  * [Added] arrives when an output appears, [Removed] when it disappears (carrying the last known
- * state), and [Changed] when its portable fields — name, size, scale, modes — differ from the
- * previous snapshot. After any of these is delivered, [ApplicationHost.displays] returns the
- * current topology: the identifier of an [Added] or [Changed] is present, that of a [Removed]
- * is absent.
+ * state), and [Changed] when its portable state differs according to [MonitorSnapshot] value
+ * equality. After any of these is delivered, [ApplicationHost.displays] returns the current
+ * topology: the identifier of an [Added] or [Changed] is present, that of a [Removed] is absent.
  */
 public sealed interface DisplayEvent : DeviceEvent {
     public data class Added(public val monitor: MonitorSnapshot) : DisplayEvent
