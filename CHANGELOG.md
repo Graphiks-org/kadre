@@ -284,6 +284,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and vendor keys evdev does not define — instead of a fabricated number.
 
 ### Fixed
+- `kadre-appkit` preserves events beyond the 256-event pump limit. The pump
+  previously dequeued one additional event before stopping, dropping it; it now
+  leaves the next event queued for the following turn, preserving FIFO order.
 - `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes
   key, so icon/visibility state is not lost across a resign/regain cycle and the stale
   default arrow does not reappear; focus-invalidation failures are deferred to the loop

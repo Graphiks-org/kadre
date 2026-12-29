@@ -133,6 +133,7 @@ fun main(args: Array<String>) {
             "waituntil-deadline-wake" -> runWaitUntilDeadlineWake(log)
             "input" -> runInput(log)
             "input-burst" -> runInputBurst(log)
+            "pump-burst" -> runPumpBurst(log)
             "fullscreen" -> runFullscreen(log)
             "fullscreen-rapid" -> runFullscreenRapid(log)
             "thread-title" -> runThreadTitle(log)
@@ -172,6 +173,7 @@ private val SCENARIO_TIMEOUTS = mapOf(
     "waituntil-deadline-wake" to 15L,
     "input" to 30L,
     "input-burst" to 15L,
+    "pump-burst" to 40L,
     "fullscreen" to 35L,
     "fullscreen-rapid" to 25L,
     "thread-title" to 15L,
@@ -2905,6 +2907,182 @@ private class InputBurstApplication(
         )
     }
 }
+
+private fun runPumpBurst(log: ScenarioLog) {
+    val loop = AppKitEventLoop(
+        CoreGraphicsPointerNative,
+        NSEventMask.NSEventMaskLeftMouseDown + NSEventMask.NSEventMaskLeftMouseUp,
+    )
+    try {
+        loop.runBlocking(PumpBurstApplication(log))
+    } finally {
+        loop.close()
+    }
+}
+
+private enum class PumpBurstPhase {
+    MAPPING,
+    SETTLE,
+    DRAINING,
+    DONE,
+}
+
+/** Exercises the real NSApplication queue and the bounded AppKitEventPump dispatch loop. */
+private class PumpBurstApplication(
+    private val log: ScenarioLog,
+) : Application {
+    private var phase = PumpBurstPhase.MAPPING
+    private var phaseDeadline = 0L
+    private var settleTurns = 0
+    private var burstIndex = 0
+    private var posted = false
+    private var surfaceCreated = false
+    private var windowId: WindowId? = null
+    private var windowNumber = 0L
+    private val receivedStates = mutableListOf<ButtonState>()
+
+    override fun onStart(host: ApplicationHost) {
+        host.controlFlow = ControlFlow.Poll
+        val result = host.createWindow(
+            WindowAttributes(
+                title = "kadre pump burst scenario",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+                resizable = true,
+            ),
+        )
+        val created = result.getOrNull()
+        log.verify("pump burst window creation succeeds", created != null, result.toString())
+        if (created == null) {
+            phase = PumpBurstPhase.DONE
+            host.exit()
+            return
+        }
+        windowId = created.id
+        beginPhase(PumpBurstPhase.MAPPING, PUMP_BURST_MAPPING_TIMEOUT_SECONDS)
+    }
+
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        if (window != windowId) return
+        when (event) {
+            is WindowEvent.Surface -> {
+                if (event.event is SurfaceEvent.Created) surfaceCreated = true
+            }
+
+            is WindowEvent.PointerButton -> {
+                if (posted) receivedStates += event.state
+            }
+
+            else -> Unit
+        }
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        when (phase) {
+            PumpBurstPhase.MAPPING -> advanceMapping(host)
+            PumpBurstPhase.SETTLE -> advanceSettle()
+            PumpBurstPhase.DRAINING -> advanceDraining(host)
+            PumpBurstPhase.DONE -> Unit
+        }
+    }
+
+    private fun advanceMapping(host: ApplicationHost) {
+        val native = AppKitNativeWindowLookup.onlyKadreWindow()
+        val number = native?.windowNumber() ?: 0L
+        if (surfaceCreated && native?.isVisible() == true && number != 0L) {
+            windowNumber = number
+            log.verify("pump burst window maps before its deadline", true, "windowNumber=$number")
+            settleTurns = 0
+            beginPhase(PumpBurstPhase.SETTLE, PUMP_BURST_DRAIN_TIMEOUT_SECONDS)
+            return
+        }
+        if (System.nanoTime() >= phaseDeadline) {
+            log.verify(
+                "pump burst window maps before its deadline",
+                false,
+                "created=$surfaceCreated visible=${native?.isVisible()} windowNumber=$number",
+            )
+            phase = PumpBurstPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun advanceSettle() {
+        settleTurns += 1
+        if (settleTurns < PUMP_BURST_SETTLE_TURNS) return
+        postCurrentBurst()
+    }
+
+    private fun postCurrentBurst() {
+        val size = PUMP_BURST_SIZES[burstIndex]
+        val application = NSApplication(NSApplication.sharedApplication())
+        receivedStates.clear()
+        posted = false
+        for (index in 0 until size) {
+            val down = index % 2 == 0
+            postMouseEvent(
+                application = application,
+                type = if (down) {
+                    NSEventType.NSEventTypeLeftMouseDown
+                } else {
+                    NSEventType.NSEventTypeLeftMouseUp
+                },
+                windowNumber = windowNumber,
+                clickCount = 1L,
+                pressure = if (down) 1.0f else 0.0f,
+            )
+        }
+        // Posting only queues the events. Delivery starts on the following pump turn.
+        posted = true
+        beginPhase(PumpBurstPhase.DRAINING, PUMP_BURST_DRAIN_TIMEOUT_SECONDS)
+    }
+
+    private fun advanceDraining(host: ApplicationHost) {
+        val expected = expectedPumpBurstStates(PUMP_BURST_SIZES[burstIndex])
+        if (receivedStates.size >= expected.size) {
+            val matches = receivedStates == expected
+            log.verify(
+                "pump burst ${expected.size} events arrive intact and in order",
+                matches,
+                "received=${receivedStates.size} expected=${expected.size}",
+            )
+            if (matches && burstIndex + 1 < PUMP_BURST_SIZES.size) {
+                burstIndex += 1
+                posted = false
+                settleTurns = 0
+                beginPhase(PumpBurstPhase.SETTLE, PUMP_BURST_DRAIN_TIMEOUT_SECONDS)
+            } else {
+                phase = PumpBurstPhase.DONE
+                host.exit()
+            }
+            return
+        }
+        if (System.nanoTime() >= phaseDeadline) {
+            log.verify(
+                "pump burst ${expected.size} events arrive intact and in order",
+                false,
+                "received=${receivedStates.size} expected=${expected.size}",
+            )
+            phase = PumpBurstPhase.DONE
+            host.exit()
+        }
+    }
+
+    private fun beginPhase(next: PumpBurstPhase, timeoutSeconds: Long) {
+        phase = next
+        phaseDeadline = System.nanoTime() + timeoutSeconds * NANOS_PER_SECOND
+    }
+}
+
+private val PUMP_BURST_SIZES = listOf(257, 512)
+private const val PUMP_BURST_MAPPING_TIMEOUT_SECONDS = 5L
+private const val PUMP_BURST_DRAIN_TIMEOUT_SECONDS = 10L
+private const val PUMP_BURST_SETTLE_TURNS = 2
+
+private fun expectedPumpBurstStates(size: Int): List<ButtonState> =
+    List(size) { index ->
+        if (index % 2 == 0) ButtonState.PRESSED else ButtonState.RELEASED
+    }
 
 private fun runThreadTitle(log: ScenarioLog) {
     val loop = AppKitToolkit().createEventLoop(EventLoopConfig())

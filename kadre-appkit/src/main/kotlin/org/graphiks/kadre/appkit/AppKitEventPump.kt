@@ -76,6 +76,9 @@ internal class AppKitEventPump : AutoCloseable {
                     dispatch(nativeEvent)
                 }
                 dispatched++
+                // `dequeue=true` would otherwise remove the next event without dispatching it.
+                // Leave it in NSApplication's queue for the next pump turn.
+                if (dispatched >= MAX_EVENTS_PER_TURN) break
                 event = application.nextEventMatchingMask_untilDate_inMode_dequeue(
                     mask,
                     NSDate_distantPast(),

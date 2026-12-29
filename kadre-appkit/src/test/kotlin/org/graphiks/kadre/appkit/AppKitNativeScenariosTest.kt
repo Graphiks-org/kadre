@@ -86,6 +86,16 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun pumpBurstScenario() {
+        runScenario(
+            "pump-burst",
+            PUMP_BURST_TIMEOUT_SECONDS,
+            "pump burst 257 events arrive intact and in order",
+            "pump burst 512 events arrive intact and in order",
+        )
+    }
+
+    @Test
     fun fullscreenRapidScenario() {
         runScenario("fullscreen-rapid", FULLSCREEN_RAPID_TIMEOUT_SECONDS)
     }
@@ -125,7 +135,7 @@ class AppKitNativeScenariosTest {
         runScenario("surface-loss", SURFACE_LOSS_TIMEOUT_SECONDS)
     }
 
-    private fun runScenario(scenario: String, timeoutSeconds: Long, expectedLabel: String? = null) {
+    private fun runScenario(scenario: String, timeoutSeconds: Long, vararg expectedLabels: String) {
         assumeTrue(
             System.getProperty("os.name")?.startsWith("Mac OS") == true,
             "the AppKit backend is macOS-only",
@@ -182,10 +192,10 @@ class AppKitNativeScenariosTest {
         assertTrue(finished, "the $scenario scenario exceeded ${timeoutSeconds}s:\n$text")
         assertEquals(0, process.exitValue(), "the $scenario scenario failed:\n$text")
         assertTrue(output.hasResultOk(), "the $scenario scenario never reported RESULT ok:\n$text")
-        if (expectedLabel != null) {
+        expectedLabels.forEach { label ->
             assertTrue(
-                text.contains(expectedLabel),
-                "the $scenario scenario never reported '$expectedLabel':\n$text",
+                label in text,
+                "the $scenario scenario never reported '$label':\n$text",
             )
         }
     }
@@ -222,6 +232,7 @@ class AppKitNativeScenariosTest {
         const val INPUT_TIMEOUT_SECONDS: Long = 40L
         const val FULLSCREEN_TIMEOUT_SECONDS: Long = 45L
         const val INPUT_BURST_TIMEOUT_SECONDS: Long = 20L
+        const val PUMP_BURST_TIMEOUT_SECONDS: Long = 45L
         const val FULLSCREEN_RAPID_TIMEOUT_SECONDS: Long = 30L
         const val THREAD_TITLE_TIMEOUT_SECONDS: Long = 20L
         const val DISPLAY_MODES_TIMEOUT_SECONDS: Long = 15L
