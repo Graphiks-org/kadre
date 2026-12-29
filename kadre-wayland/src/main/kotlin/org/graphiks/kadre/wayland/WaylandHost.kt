@@ -25,7 +25,7 @@ import org.graphiks.kffi.wayland.managed.WaylandXdgSurface
 
 internal class WaylandHost(
     private val client: WaylandClient,
-    private val topology: WaylandDisplays,
+    private val tracker: WaylandOutputTracker,
     private val wakeup: PosixWakeup,
     seat: WaylandSeat?,
     capabilities: SeatCapabilities,
@@ -117,7 +117,7 @@ internal class WaylandHost(
 
     override fun window(id: WindowId): Window? = windows.firstOrNull { it.id == id && !it.isClosed }
 
-    override fun displays(): DisplayTopology = topology
+    override fun displays(): DisplayTopology = tracker.topology
 
     override fun gamepads(): GamepadSource? = null
 

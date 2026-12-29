@@ -23,7 +23,7 @@ import org.graphiks.kffi.wayland.managed.WaylandWindowingException
  */
 public class WaylandToolkit private constructor(
     private val client: WaylandClient,
-    private val displays: WaylandDisplays,
+    private val tracker: WaylandOutputTracker,
     private val seat: WaylandSeat?,
     private val capabilities: SeatCapabilities,
     private val ownerThread: Thread,
@@ -44,12 +44,13 @@ public class WaylandToolkit private constructor(
         check(config.anyThread || Thread.currentThread() === ownerThread) {
             "a Wayland event loop must run on the thread that connected, unless EventLoopConfig.anyThread is set"
         }
-        return WaylandEventLoop(client, displays, seat, capabilities)
+        return WaylandEventLoop(client, tracker, seat, capabilities)
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        tracker.close()
         client.close()
     }
 
@@ -60,14 +61,17 @@ public class WaylandToolkit private constructor(
          * that falls back to software rendering needs it, and a backend that reports a capability
          * set is responsible for the ground it stands on.
          */
-        private val REQUIRED_GLOBALS: List<String> = listOf("wl_compositor", "wl_shm", "xdg_wm_base")
+        internal val REQUIRED_GLOBALS: List<String> = listOf("wl_compositor", "wl_shm", "xdg_wm_base")
 
         // WINDOW_CHROME and DECORATIONS stay unclaimed: server-side decorations are negotiated at
         // creation on request, but the runtime decorations toggle is stored rather than applied,
         // and visible and level are enforced nowhere. The chrome object remains available for the
-        // properties that work.
-        private val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
+        // properties that work. DISPLAY_HOTPLUG is claimed because the tracker keeps the registry
+        // listener installed for the connection's lifetime, publishes every batch before delivery
+        // and gives every monitor a stable identity.
+        internal val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
             Capability.DISPLAY_TOPOLOGY,
+            Capability.DISPLAY_HOTPLUG,
         )
 
         /**
@@ -91,39 +95,43 @@ public class WaylandToolkit private constructor(
                     globals += AdvertisedGlobal(name, interfaceName, version)
                 },
             )
+            // The output tracker installs its persistent registry listener before the initial
+            // roundtrip, so no output announcement can fall between the roundtrip and the listener
+            // installation. Runtime failures are reported on stderr; they never tear down a
+            // working connection.
+            val tracker = WaylandOutputTracker.connect(client) { message ->
+                System.err.println("kadre: $message")
+            }
             if (!client.roundtrip()) {
                 globalsListener.revoke()
+                tracker.close()
                 client.close()
                 return RequestResult.Failure(
                     RequestError.Platform(0L, "the compositor closed the connection during the initial roundtrip"),
                 )
             }
 
-            val missing = REQUIRED_GLOBALS.filterNot { required ->
-                globals.any { it.interfaceName == required }
-            }
+            val missing = missingRequiredGlobals(globals)
             if (missing.isNotEmpty()) {
                 globalsListener.revoke()
+                tracker.close()
                 client.close()
                 return RequestResult.Failure(
                     RequestError.Unsupported("compositor does not advertise: ${missing.joinToString()}"),
                 )
             }
 
-            val monitors: List<WaylandMonitor>
             val seat: WaylandSeat?
             try {
-                monitors = bindOutputs(
-                    globals = globals,
-                    bind = { name, version -> client.bindOutput(name, maxVersion = version) },
-                    createMonitor = { output ->
-                        WaylandMonitor().also { monitor -> output.addListener(onState = monitor::accept) }
-                    },
-                    roundtrip = client::roundtrip,
-                )
-                seat = bindInputSeat(client, globals)
+                // Adopts the outputs announced so far as the delivered baseline; a failed initial
+                // resolution fails the connection rather than starting on a partial topology.
+                tracker.drainInitial()
+                // The seat is optional: a headless or nested compositor may expose none, and the
+                // absence stays visible (no window ever receives focus) instead of being hidden.
+                seat = globals.seatGlobal()?.let { client.bindSeat(it.name) }
             } catch (failure: WaylandWindowingException) {
                 globalsListener.revoke()
+                tracker.close()
                 client.close()
                 return RequestResult.Failure(
                     RequestError.Platform(
@@ -134,49 +142,18 @@ public class WaylandToolkit private constructor(
             }
             globalsListener.revoke()
             return RequestResult.Success(
-                WaylandToolkit(client, WaylandDisplays(monitors), seat, SeatCapabilities(), Thread.currentThread()),
+                WaylandToolkit(client, tracker, seat, SeatCapabilities(), Thread.currentThread()),
             )
-        }
-
-        /**
-         * Bind the seat, when the compositor advertises one.
-         *
-         * Optional rather than required: a headless or nested compositor may expose no seat at all,
-         * and a toolkit that refused to start without input would make such a session unusable. The
-         * absence stays visible — no window ever receives [org.graphiks.kadre.WindowEvent.Focused] —
-         * instead of being papered over with a stub.
-         */
-        private fun bindInputSeat(client: WaylandClient, globals: List<AdvertisedGlobal>): WaylandSeat? {
-            val global = globals.firstOrNull { it.interfaceName == "wl_seat" } ?: return null
-            return client.bindSeat(global.name)
         }
     }
 }
 
 internal data class AdvertisedGlobal(val name: Int, val interfaceName: String, val version: Int)
 
-/** Bind every output at most at v4, and never turn a failed bind or roundtrip into partial topology. */
-internal fun <T> bindOutputs(
-    globals: List<AdvertisedGlobal>,
-    bind: (Int, Int) -> T?,
-    createMonitor: (T) -> WaylandMonitor,
-    roundtrip: () -> Boolean,
-): List<WaylandMonitor> {
-    val monitors = mutableListOf<WaylandMonitor>()
-    for (global in globals) {
-        if (global.interfaceName != "wl_output") continue
-        val output = bind(global.name, minOf(global.version, 4))
-            ?: throw WaylandWindowingException("failed to bind 'wl_output' global ${global.name}")
-        monitors += createMonitor(output)
-    }
-    // Output state arrives as events: without a roundtrip the monitors stay empty until the
-    // application happens to pump, and `displays()` would lie for the first frame.
-    if (monitors.isNotEmpty()) requireRoundtrip("wl_output", roundtrip)
-    return monitors
-}
+/** The required globals this connection did not advertise, in requirement order. */
+internal fun missingRequiredGlobals(globals: List<AdvertisedGlobal>): List<String> =
+    WaylandToolkit.REQUIRED_GLOBALS.filterNot { required -> globals.any { it.interfaceName == required } }
 
-internal fun requireRoundtrip(interfaceName: String, roundtrip: () -> Boolean) {
-    if (!roundtrip()) {
-        throw WaylandWindowingException("wl_display roundtrip failed while resolving '$interfaceName'")
-    }
-}
+/** The first advertised seat, when the compositor exposes one. */
+internal fun List<AdvertisedGlobal>.seatGlobal(): AdvertisedGlobal? =
+    firstOrNull { it.interfaceName == "wl_seat" }
