@@ -306,6 +306,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `kadre-appkit` preserves events beyond the 256-event pump limit. The pump
   previously dequeued one additional event before stopping, dropping it; it now
   leaves the next event queued for the following turn, preserving FIFO order.
+- `kadre-appkit` records unexpected GameController physical-input observation
+  failures for `close()` instead of converting every kffi `Result.failure` into
+  no observation. Expected unavailable observations and controllers that disconnect
+  during installation still produce snapshot-only connections, so a normal unplug
+  race cannot fail loop teardown.
 - `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes
   key, so icon/visibility state is not lost across a resign/regain cycle and the stale
   default arrow does not reappear; focus-invalidation failures are deferred to the loop

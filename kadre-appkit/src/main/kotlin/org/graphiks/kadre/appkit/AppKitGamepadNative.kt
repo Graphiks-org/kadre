@@ -108,7 +108,13 @@ internal interface AppKitGamepadNativeSession : AutoCloseable {
     /** Snapshot of the controllers the native session already tracks, detached like callbacks. */
     fun controllers(): List<AppKitNativeGamepad>
 
-    /** Installs live input observation, or returns null when the controller exposes none. */
+    /**
+     * Installs live input observation. Returns null when the controller exposes no physical input
+     * or disappears before installation; the lifecycle disconnect remains responsible for teardown.
+     * Unexpected native failures are thrown so the manager can record and rethrow them at close.
+     *
+     * @throws IllegalStateException if a concurrent native close interrupts installation.
+     */
     fun observeInput(
         id: AppKitGamepadNativeId,
         onInput: (AppKitNativeInputEvent) -> Unit,
@@ -219,7 +225,19 @@ internal object KffiAppKitGamepadNativeOpener : AppKitGamepadNativeOpener {
                 }
             }
         }
-        return KffiAppKitGamepadNativeSession(monitor, owner)
+        return KffiAppKitGamepadNativeSession<GameControllerDeviceId>(
+            controllersSnapshot = { monitor.controllers.map(owner::detach) },
+            nativeIdFor = owner::kffiId,
+            observePhysicalInput = { id, kffiId, onInput ->
+                monitor.observePhysicalInput(kffiId) { event ->
+                    onInput(AppKitNativeInputEvent(id, event.input.toDetached()))
+                }.map { observation -> KffiAppKitNativeInputObservation(observation) }
+            },
+            closeSession = {
+                owner.clear()
+                monitor.close()
+            },
+        )
     }
 }
 
@@ -255,28 +273,40 @@ private class KffiGamepadDetachOwner {
     }
 }
 
-private class KffiAppKitGamepadNativeSession(
-    private val monitor: GameControllerMonitor,
-    private val owner: KffiGamepadDetachOwner,
+/**
+ * Detached native session whose kffi boundary is injectable. [controllersSnapshot] supplies
+ * existing pads, [nativeIdFor] resolves opaque identities, [observePhysicalInput] installs an
+ * observation and [closeSession] releases native resources.
+ */
+internal class KffiAppKitGamepadNativeSession<N>(
+    private val controllersSnapshot: () -> List<AppKitNativeGamepad>,
+    private val nativeIdFor: (AppKitGamepadNativeId) -> N?,
+    private val observePhysicalInput: (
+        AppKitGamepadNativeId,
+        N,
+        (AppKitNativeInputEvent) -> Unit,
+    ) -> Result<AppKitNativeInputObservation>,
+    private val closeSession: () -> Unit,
 ) : AppKitGamepadNativeSession {
-    override fun controllers(): List<AppKitNativeGamepad> =
-        monitor.controllers.map(owner::detach)
+    override fun controllers(): List<AppKitNativeGamepad> = controllersSnapshot()
 
     override fun observeInput(
         id: AppKitGamepadNativeId,
         onInput: (AppKitNativeInputEvent) -> Unit,
     ): AppKitNativeInputObservation? {
-        val kffiId = owner.kffiId(id) ?: return null
-        val observation = monitor.observePhysicalInput(kffiId) { event ->
-            onInput(AppKitNativeInputEvent(id, event.input.toDetached()))
-        }.getOrNull() ?: return null
-        return KffiAppKitNativeInputObservation(observation)
+        val nativeId = nativeIdFor(id) ?: return null
+        // kffi removes a disconnected controller before its lifecycle callback. Missing-controller
+        // and unavailable-observation failures stay null so a disconnect race cannot become a
+        // timing-dependent close failure; unexpected failures still reach the manager.
+        return observePhysicalInput(id, nativeId, onInput).getOrElse { failure ->
+            when (failure) {
+                is UnsupportedOperationException, is IllegalArgumentException -> null
+                else -> throw failure
+            }
+        }
     }
 
-    override fun close() {
-        owner.clear()
-        monitor.close()
-    }
+    override fun close() = closeSession()
 }
 
 private class KffiAppKitNativeInputObservation(
