@@ -147,8 +147,13 @@ backends; the latter creates real `xdg_toplevel` surfaces through `kffi-wayland`
 kept out of the portable core so its ABI stays platform-free.
 `kadre-win32` delivers committed text through a per-window TSF receiver, with
 deferred writeback and composition cancellation on focus loss or close. Preedit
-is not emitted as committed text; logical keys remain null. Real IME and
-keyboard-layout validation remains manual.
+is not emitted as committed text. Logical keys come from the active-layout
+`ToUnicodeEx` translation copied by KFFI before `TranslateMessage`; physical
+identity stays layout-independent and releases reuse their press value.
+Modifier/toggle transitions and unmatched releases expose `null`, while dead
+keys expose `Key.Dead` without driving composition. The current KFFI snapshot
+does not provide a standalone dead-key accent. Real IME, AZERTY/AltGr and
+dead-key hardware validation remains manual.
 The library exposes native handles and capabilities, not a rendering API.
 
 ## Versioning and publication

@@ -53,6 +53,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend fills `WindowEvent.Key.logical` from the active keyboard
+  layout using the `ToUnicodeEx` translation copied by kffi before
+  `TranslateMessage`. Physical identity and committed TSF text remain
+  independent. Printable single-UTF-16-unit translations become
+  `Key.Character`, editing and function keys use `Key.Named`, and dead keys use
+  `Key.Dead` without advancing composition. Modifier/toggle transitions and
+  unmatched releases expose `null`; unrepresentable translations expose
+  `Key.Unidentified`. Releases and focus-loss releases reuse the press value.
+  The current KFFI snapshot does not provide a standalone dead-key accent, so
+  it is `null`. Real AZERTY/AltGr and dead-key hardware validation remains
+  manual, and there is no public ABI change.
 - The AppKit backend fills `WindowEvent.Key.logical` from the active Unicode
   keyboard layout through kffi/`UCKeyTranslate`, while preserving physical key
   identity and the existing composed-text path. Logical values are cached per
@@ -112,9 +123,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the provisional snapshot, terminates the composition and restores the base document without a
   stale commit. Focus loss and window close cancel the receiver before HWND destruction, and a
   store can be reused after focus returns. Return produces one newline through the TSF submit
-  path. Logical keys remain null in this change. Real Japanese/Chinese IME, AZERTY/AltGr and
-  dead-key hardware validation remains manual and is not claimed from the synthetic native
-  scenarios.
+  path. That text-input change initially left logical keys null; the active-layout mapping is
+  described above. Real Japanese/Chinese IME, AZERTY/AltGr and dead-key hardware validation
+  remains manual and is not claimed from the synthetic native scenarios.
 - `Monitor.bounds` (`LogicalBounds?`, default `null`) and the new
   `LogicalBounds(origin, size)` value expose a display's full bounds in the global,
   primary-relative, top-left logical point space that `WindowChrome.setPosition` consumes.
@@ -171,8 +182,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   windows are accepted. Display topology exposes stable monitor handles, the
   native primary monitor and device names, and read-only video modes with their
   current mode. Keyboard input exposes physical key identities, modifiers,
-  repeat and focus-loss releases; logical keys stay null. Committed text is delivered through the
-  Win32 TSF receiver described below. Pointer input covers movement, buttons, entry/leave, multi-button
+  repeat and focus-loss releases; logical keys use the active-layout mapping described above.
+  Committed text is delivered through the Win32 TSF receiver described below. Pointer input covers movement, buttons, entry/leave, multi-button
   drag capture and line/pixel scrolling. Cursor icons use exact system resources
   and visibility uses an independent per-window transparent cursor. Pointer lock
   combines foreground Raw Input with owner-scoped cursor confinement, emits

@@ -14,7 +14,10 @@ import org.graphiks.kadre.PlatformName
  * the current monitor bounds, preserves the HWND and surface, and restores placement, frame
  * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
  * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
- * keys for system keys, track repeat and release held keys on focus loss; logical keys remain null.
+ * keys for system keys, track repeat and release held keys on focus loss. Logical keys come from
+ * KFFI's active-layout `ToUnicodeEx` snapshot: printable characters, named keys and dead keys use
+ * the portable `Key` vocabulary, modifier/toggle transitions and unmatched releases are `null`,
+ * and releases reuse their press value. Dead-key composition remains owned by the text session.
  * Committed text arrives through a per-window TSF receiver, with deferred application writeback,
  * UTF-16 character handling and composition cancellation on focus loss or close; preedit text is
  * not emitted as committed text. Pointer input covers movement, buttons, entry/leave,

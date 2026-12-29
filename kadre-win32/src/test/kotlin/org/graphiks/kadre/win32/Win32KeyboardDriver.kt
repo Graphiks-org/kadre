@@ -13,7 +13,9 @@ import org.graphiks.kadre.ButtonState
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.LogicalSize
+import org.graphiks.kadre.NamedKey
 import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.NativeSurface
 import org.graphiks.kadre.PhysicalKey
@@ -176,7 +178,6 @@ private fun verifyInitialEvents(events: List<WindowEvent>) {
     check(keys.map(::KeyObservation) == EXPECTED_INITIAL) {
         "unexpected initial key delivery: ${keys.map(::KeyObservation)}"
     }
-    check(keys.all { it.logical == null }) { "a translation became a logical key: $keys" }
     check(events.filterIsInstance<WindowEvent.Text>().map { it.text } == listOf("q", "q", "0")) {
         "posted keys produced unexpected committed text: $events"
     }
@@ -232,25 +233,43 @@ private data class KeyObservation(
     val physical: PhysicalKey,
     val state: ButtonState,
     val repeat: Boolean,
+    val logical: Key? = null,
 ) {
-    constructor(event: WindowEvent.Key) : this(event.physical, event.state, event.repeat)
+    constructor(event: WindowEvent.Key) : this(
+        event.physical,
+        event.state,
+        event.repeat,
+        event.logical,
+    )
 }
 
-private fun named(scancode: Scancode, state: ButtonState, repeat: Boolean = false) =
-    KeyObservation(PhysicalKey.Named(scancode), state, repeat)
+private fun named(
+    scancode: Scancode,
+    state: ButtonState,
+    repeat: Boolean = false,
+    logical: Key? = null,
+) = KeyObservation(PhysicalKey.Named(scancode), state, repeat, logical)
 
 private val EXPECTED_INITIAL = listOf(
-    named(Scancode.A, ButtonState.PRESSED),
-    named(Scancode.A, ButtonState.PRESSED, repeat = true),
-    named(Scancode.A, ButtonState.RELEASED),
-    named(Scancode.INSERT, ButtonState.PRESSED),
-    named(Scancode.INSERT, ButtonState.RELEASED),
-    named(Scancode.NUMPAD_0, ButtonState.PRESSED),
-    named(Scancode.NUMPAD_0, ButtonState.RELEASED),
-    named(Scancode.MEDIA_PLAY_PAUSE, ButtonState.PRESSED),
-    named(Scancode.MEDIA_PLAY_PAUSE, ButtonState.RELEASED),
-    KeyObservation(PhysicalKey.Native(0xFF), ButtonState.PRESSED, false),
-    KeyObservation(PhysicalKey.Native(0xFF), ButtonState.RELEASED, false),
+    named(Scancode.A, ButtonState.PRESSED, logical = Key.Character('q')),
+    named(Scancode.A, ButtonState.PRESSED, repeat = true, logical = Key.Character('q')),
+    named(Scancode.A, ButtonState.RELEASED, logical = Key.Character('q')),
+    named(
+        Scancode.INSERT,
+        ButtonState.PRESSED,
+        logical = Key.Named(NamedKey.INSERT),
+    ),
+    named(
+        Scancode.INSERT,
+        ButtonState.RELEASED,
+        logical = Key.Named(NamedKey.INSERT),
+    ),
+    named(Scancode.NUMPAD_0, ButtonState.PRESSED, logical = Key.Character('0')),
+    named(Scancode.NUMPAD_0, ButtonState.RELEASED, logical = Key.Character('0')),
+    named(Scancode.MEDIA_PLAY_PAUSE, ButtonState.PRESSED, logical = Key.Unidentified),
+    named(Scancode.MEDIA_PLAY_PAUSE, ButtonState.RELEASED, logical = Key.Unidentified),
+    KeyObservation(PhysicalKey.Native(0xFF), ButtonState.PRESSED, false, Key.Unidentified),
+    KeyObservation(PhysicalKey.Native(0xFF), ButtonState.RELEASED, false, Key.Unidentified),
     named(Scancode.CONTROL_LEFT, ButtonState.PRESSED),
     named(Scancode.CONTROL_RIGHT, ButtonState.PRESSED),
     named(Scancode.ALT_LEFT, ButtonState.PRESSED),
