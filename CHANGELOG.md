@@ -44,6 +44,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--refresh-dependencies`.
 
 ### Added
+- `Application.onSuspended` / `Application.onResumed` are now driven on AppKit.
+  The backend observes the application hide, unhide and occlusion-state
+  notifications and delivers suspend/resume on the main thread, in FIFO order,
+  de-duplicating overlapping causes. The suspended state is `hidden || occluded`:
+  the initial hidden state is sampled once after launch, occlusion is tracked from
+  notifications, and no synthetic initial or exit `onResumed` is delivered.
+  Closing the last window can suspend (a windowless application has no visible
+  window part and reads as occluded), and mapping a visible window can resume.
+  Intra-application focus changes alone do not suspend. Other backends are
+  unchanged.
 - `WindowAttributes.activateOnShow` lets an AppKit window be shown without being
   made key. The default `true` preserves the existing behavior; `false` shows the
   window with `orderFrontRegardless()` only, both at creation and through

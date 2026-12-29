@@ -71,18 +71,38 @@ public interface Application {
      */
     public fun onAboutToWait(host: ApplicationHost) {}
 
-    /** The host suspended the application; release GPU resources and pause. */
+    /**
+     * The host suspended the application; release GPU resources and pause.
+     *
+     * On AppKit this is delivered on the main thread when the application becomes hidden or occluded.
+     * The two causes are combined with logical OR and overlapping causes are de-duplicated, so one
+     * transition into the suspended state yields exactly one call even when hide and occlusion overlap.
+     * Closing the last window can suspend the application, because a windowless application has no
+     * visible window part and therefore reads as occluded. Intra-application focus changes alone never
+     * suspend. The initial hidden state is sampled once after launch; occlusion is tracked from
+     * notifications thereafter.
+     */
     public fun onSuspended(host: ApplicationHost) {}
 
-    /** The host resumed the application; recreate what [onSuspended] released. */
+    /**
+     * The host resumed the application; recreate what [onSuspended] released.
+     *
+     * On AppKit this is delivered on the main thread, in FIFO order with [onSuspended], when the
+     * application is neither hidden nor occluded — for example when a visible window is mapped after
+     * the application was windowless. No synthetic initial [onResumed] is delivered for an application
+     * that launches visible. Actual pending edges are delivered, in FIFO order, before [onExit]; no
+     * synthetic [onResumed] is delivered at exit.
+     */
     public fun onResumed(host: ApplicationHost) {}
 
     /**
      * Last callback. The loop is about to return; do not create windows here.
      *
      * On AppKit, windows still open at exit are closed first, and their final window and surface
-     * callbacks — including [SurfaceEvent.Lost] — are delivered before this runs; no callback is
-     * dispatched once [EventLoop.runBlocking] returns.
+     * callbacks — including [SurfaceEvent.Lost] — are delivered before this runs. Any actual pending
+     * suspend/resume edges are likewise delivered, in FIFO order, before this runs (never a synthetic
+     * [onResumed]); see [onSuspended] and [onResumed]. This remains the terminal callback: no callback
+     * is dispatched once [EventLoop.runBlocking] returns.
      */
     public fun onExit(host: ApplicationHost) {}
 }
