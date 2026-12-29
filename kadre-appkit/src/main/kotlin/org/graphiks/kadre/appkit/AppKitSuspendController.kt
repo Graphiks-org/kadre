@@ -11,7 +11,8 @@ import kotlin.concurrent.withLock
  * from the independent hidden and occluded causes. Native observer callbacks only convert, update,
  * enqueue and wake — they never call the [org.graphiks.kadre.Application] directly and never throw
  * across the native callback boundary; failures are recorded and rethrown on the loop thread at the
- * next [drain].
+ * next [drain]. A reader or negative-sentinel failure recorded while still open also wakes outside
+ * all locks, so a blocked Wait/WaitUntil loop rethrows it promptly instead of sleeping through it.
  *
  * Edges are queued FIFO and [wakeUp] is invoked once per enqueued edge, outside all locks, so a
  * blocked loop wakes promptly; duplicate causes produce neither an edge nor a wake. [drain] runs on
@@ -26,8 +27,9 @@ import kotlin.concurrent.withLock
  * occlusion notification arrives — so map-time occlusion-to-visible reads match the initial false
  * and produce no spurious edge.
  *
- * Same-app focus is deliberately not an input. [close] is idempotent, blocks late edges and wakes,
- * and preserves already-queued edges for the final drain; [clear] defensively empties the queue.
+ * Same-app focus is deliberately not an input. [close] is idempotent: it sets closed under the lock,
+ * blocking late edges and late reader-path failure records, issues no wake of its own, and preserves
+ * already-queued edges for the final drain; [clear] defensively empties the queue.
  */
 internal class AppKitSuspendController(
     initialHidden: Boolean,
@@ -70,9 +72,12 @@ internal class AppKitSuspendController(
      * cause update. The reader runs outside the lock and is never called at registration. A reader
      * failure skips this cause update and records the failure. Sentinel/error raw values (negative,
      * e.g. -1) are never converted: they record an [IllegalStateException], skip the cause update and
-     * produce no edge or wake, and are rethrown at the next [drain] exactly like a reader failure.
-     * Once closed the notification is ignored entirely — before any read or conversion — so a read
-     * racing teardown records nothing (the close/read race). `occluded = (raw and Visible) == 0`.
+     * fabricate no edge or state change. Both failure kinds record only while still open — close
+     * winning first means no record — and then wake outside all locks exactly when the record
+     * occurred, so a blocked loop rethrows the original failure promptly; a wake failure is
+     * suppressed into the original, which stays primary. Once closed the notification is ignored
+     * entirely — before any read or conversion — so a read racing teardown records nothing (the
+     * close/read race). `occluded = (raw and Visible) == 0`.
      */
     fun occlusionChanged() {
         // Fast path: never read a torn-down application once closed (the close/read race).
@@ -80,18 +85,23 @@ internal class AppKitSuspendController(
         val raw = try {
             readOcclusionRaw()
         } catch (error: Throwable) {
-            // A read that fails only because teardown raced in is not a defect; record when still open.
-            if (!lock.withLock { closed }) recordFailure(error)
+            // A read that fails only because teardown raced in is not a defect: close winning before
+            // the record means no record and no wake. The wake is earned only by an actual record and
+            // runs outside all locks, so a blocked loop rethrows the original failure promptly.
+            if (recordFailureIfOpen(error)) wakeOutsideLock()
+            return
+        }
+        // Sentinel/error raw values (negative, e.g. -1) are never converted: they record only when
+        // still open, skip this cause update, fabricate no edge and no state change, and wake outside
+        // all locks exactly when the record occurred; rethrown at the next drain like a read failure.
+        if (raw < 0L) {
+            if (recordFailureIfOpen(IllegalStateException("invalid occlusion raw value: $raw"))) {
+                wakeOutsideLock()
+            }
             return
         }
         val edge = lock.withLock {
             if (closed) return
-            // Sentinel/error raw values (negative, e.g. -1) are never converted: record, skip this
-            // cause update, and produce no edge or wake; rethrown at the next drain like a read failure.
-            if (raw < 0L) {
-                recordFailure(IllegalStateException("invalid occlusion raw value: $raw"))
-                return
-            }
             val occluded = (raw and OCCLUSION_VISIBLE_BIT) == 0L
             val emitted = transitions.occludedChanged(occluded)
             if (emitted != null) queue.addLast(emitted)
@@ -105,7 +115,7 @@ internal class AppKitSuspendController(
      * at a time until quiet, outside the lock. A throwing [deliver] leaves later edges queued.
      */
     fun drain(deliver: (AppKitSuspendTransition) -> Unit) {
-        takeFailure()?.let { throw it }
+        rethrowFailure()
         while (true) {
             val edge = lock.withLock { if (queue.isEmpty()) null else queue.removeFirst() }
             if (edge == null) return
@@ -113,7 +123,10 @@ internal class AppKitSuspendController(
         }
     }
 
-    /** Idempotent; blocks late edges and wakes but preserves already-queued edges for the final drain. */
+    /**
+     * Idempotent; sets closed under the lock, blocking late edges and late reader-path failure
+     * records. Issues no wake of its own and preserves already-queued edges for the final drain.
+     */
     fun close() {
         lock.withLock { closed = true }
     }
@@ -125,13 +138,41 @@ internal class AppKitSuspendController(
 
     /** Records a failure from the native callback path so it can be rethrown on the loop thread. */
     internal fun recordFailure(error: Throwable) {
-        lock.withLock {
-            val previous = failure
-            failure = if (previous == null) error else {
-                previous.addSuppressed(error)
-                previous
-            }
+        lock.withLock { recordFailureLocked(error) }
+    }
+
+    /**
+     * Atomically records [error] only when the controller is still open, under one lock acquisition.
+     * Returns true when the record occurred — and only then does the caller owe the outside-lock
+     * wake — or false when close won the race, in which case nothing is recorded and no wake occurs.
+     * An already-earned wake still runs if close races in afterward.
+     */
+    private fun recordFailureIfOpen(error: Throwable): Boolean = lock.withLock {
+        if (closed) return@withLock false
+        recordFailureLocked(error)
+        true
+    }
+
+    /**
+     * Records [error] under [lock], which the caller must hold, preserving first-failure primary and
+     * later-suppressed ordering. Generic [recordFailure] never wakes; only the reader/sentinel path
+     * earns a wake, through [recordFailureIfOpen].
+     */
+    private fun recordFailureLocked(error: Throwable) {
+        val previous = failure
+        failure = if (previous == null) error else {
+            previous.addSuppressed(error)
+            previous
         }
+    }
+
+    /**
+     * Rethrows any recorded failure exactly once without delivering edges. [drain] uses it, and so
+     * does the pre-start cleanup path, where no edge may be delivered but a failure recorded after
+     * observer registration must still propagate instead of being cleared without rethrow.
+     */
+    internal fun rethrowFailure() {
+        takeFailure()?.let { throw it }
     }
 
     /** Takes and clears the recorded failure so it is rethrown exactly once. */
@@ -141,7 +182,7 @@ internal class AppKitSuspendController(
         recorded
     }
 
-    /** Invokes [wakeUp] outside all locks; a failure leaves the edge queued and is recorded. */
+    /** Invokes [wakeUp] outside all locks; a wake failure is recorded, suppressed into any primary. */
     private fun wakeOutsideLock() {
         try {
             wakeUp()

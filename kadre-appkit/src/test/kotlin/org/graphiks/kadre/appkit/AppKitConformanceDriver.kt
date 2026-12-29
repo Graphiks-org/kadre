@@ -17,6 +17,7 @@ import org.graphiks.kffi.objc.NSArray
 import org.graphiks.kffi.objc.NSWindow
 import org.graphiks.kffi.objc.NSWindowStyleMask
 import org.graphiks.kffi.objc.NSSize
+import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kffi.objc.appkit.AppKitWindowGeometryReadResult
 import org.graphiks.kffi.objc.appkit.AppKitWindowGeometryServices
 import org.graphiks.kffi.objc.appkit.WindowOuterBoundsSnapshot
@@ -44,8 +45,10 @@ import org.graphiks.kadre.WindowId
 /**
  * Drives the AppKit backend through the contract the way a consumer would.
  *
- * Run through `appKitConformance`, never through a Gradle Test worker: AppKit gates window
- * creation on `pthread_main_np()`, which only the process first thread satisfies.
+ * Runs forked with `-XstartOnFirstThread` by `AppKitConformanceProcessTest` under
+ * `:kadre-appkit:test` — the single conformance-driver entry point — never inside a Gradle Test
+ * worker: AppKit gates window creation on `pthread_main_np()`, which only the process first
+ * thread satisfies.
  */
 private var failures = 0
 
@@ -203,6 +206,13 @@ fun main() {
     exitProcess(if (failures == 0) 0 else 1)
 }
 
+/** The one conformance window title, shared by creation and native lookup; identity is never index-based. */
+private const val CONFORMANCE_WINDOW_TITLE = "kadre appkit conformance"
+
+/** Bounded geometry readback poll: roughly 2 s timeout (a duration from poll start) at a short bounded interval. */
+private const val GEOMETRY_POLL_TIMEOUT_NANOS: Long = 2_000_000_000L
+private const val GEOMETRY_POLL_INTERVAL_NANOS: Long = 10_000_000L
+
 private class Driver(
     private val macOs26OrLater: Boolean,
 ) : Application {
@@ -309,7 +319,7 @@ private class Driver(
 
         val created = host.createWindow(
             WindowAttributes(
-                title = "kadre appkit conformance",
+                title = CONFORMANCE_WINDOW_TITLE,
                 size = LogicalSize(800.0, 500.0),
                 visible = true,
             ),
@@ -336,9 +346,27 @@ private class Driver(
         if (finishRequested) return
         frames++
         if (frames == 3) {
+            // The NSArray stays alive in this local for the whole lookup; titles are read in an
+            // autoreleasePool. Identity is the unique title, never the array index: closed windows
+            // can linger in NSApplication.windows() and ordering is not identity.
             val windows = NSArray(NSApplication(NSApplication.sharedApplication()).windows())
-            verify("AppKit lists the created window", windows.count() > 0, windows.count().toString())
-            val native = NSWindow(windows.objectAtIndex(0L))
+            val candidates = (0L until windows.count()).map { index -> NSWindow(windows.objectAtIndex(index)) }
+            val selection = selectExactlyOneByTitle(
+                candidates,
+                titleOf = { window -> autoreleasePool { window.titleAsString() } },
+                targetTitle = CONFORMANCE_WINDOW_TITLE,
+            )
+            verify(
+                "AppKit lists exactly one window titled '$CONFORMANCE_WINDOW_TITLE'",
+                selection.match != null,
+                "windows=${windows.count()} titleMatches=${selection.matchCount}",
+            )
+            val native = selection.match
+            if (native == null) {
+                // Fail cleanly: never resize, move or read another window when identity is ambiguous.
+                host.exit()
+                return
+            }
             nativeWindow = native
             val number = native.windowNumber()
             verify(
@@ -427,14 +455,25 @@ private class Driver(
             )
             val target = LogicalPosition(100.0, 50.0)
             val moved = chrome.setPosition(target)
-            AppKitRuntime.turnRunLoop()
-            val readback = AppKitWindowGeometryServices.readOuterBounds(native)
-            val bounds = (readback as? AppKitWindowGeometryReadResult.Read)?.bounds
+            // Publication is asynchronous: poll the same native window with the run loop turned
+            // before each read, bounded by a roughly 2 s timeout measured from poll start. A read
+            // completing at or after the budget times out (the deadline wins ties); timeout is
+            // never success, and the final assertion shares the strict predicate with the poll.
+            val poll = pollGeometryUntil(
+                target = target,
+                timeoutNanos = GEOMETRY_POLL_TIMEOUT_NANOS,
+                intervalNanos = GEOMETRY_POLL_INTERVAL_NANOS,
+                nowNanos = { System.nanoTime() },
+                turnRunLoop = { AppKitRuntime.turnRunLoop() },
+                read = { AppKitWindowGeometryServices.readOuterBounds(native) },
+                sleepNanos = { nanos -> Thread.sleep(nanos / 1_000_000L, (nanos % 1_000_000L).toInt()) },
+            )
             verify(
                 "setPosition moves the live outer frame in global primary points",
-                moved is RequestResult.Success && bounds != null &&
-                    abs(bounds.x - target.x) < 1.0 && abs(bounds.y - target.y) < 1.0,
-                "result=$moved readback=$readback",
+                moved is RequestResult.Success && !poll.timedOut &&
+                    geometryReadMatchesTarget(poll.lastRead, target),
+                "result=$moved finalReadback=${poll.lastRead} attempts=${poll.attempts} " +
+                    "timedOut=${poll.timedOut} elapsedMillis=${poll.elapsedNanos / 1_000_000.0}",
             )
         }
         host.exit()

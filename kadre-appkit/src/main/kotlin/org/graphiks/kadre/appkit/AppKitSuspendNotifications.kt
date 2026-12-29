@@ -21,7 +21,9 @@ import org.graphiks.kffi.objc.managed.observe
  * unexpected failures are recorded into the controller for rethrow on the loop thread. Observer
  * callbacks only convert, update, enqueue and wake — they never call the Application directly.
  * [close] is idempotent and safe after partial registration; on a partial-registration failure the
- * close failures are attached to the rethrown error, because the controller is not drained on that path.
+ * close failures are attached directly to the rethrown registration error, while any failure already
+ * recorded in the controller is propagated failure-only by the pre-start cleanup through the loop's
+ * cleanup accumulator.
  */
 internal class AppKitSuspendNotifications(
     private val controller: AppKitSuspendController,
@@ -44,9 +46,9 @@ internal class AppKitSuspendNotifications(
             }
         } catch (error: Throwable) {
             // Safe after partial registration: close what was registered and attach any close failures
-            // to the primary error. The controller is not drained when registration fails before
-            // startAttempted, so recording there would lose the diagnostics; suppressed on the
-            // rethrown error they always propagate.
+            // directly to the primary registration error. Any failure already recorded in the
+            // controller is not lost either: the pre-start cleanup rethrows it failure-only through
+            // the loop's cleanup accumulator, so both diagnostics always propagate.
             closeRegistered().forEach { closeFailure -> error.addSuppressed(closeFailure) }
             throw error
         }

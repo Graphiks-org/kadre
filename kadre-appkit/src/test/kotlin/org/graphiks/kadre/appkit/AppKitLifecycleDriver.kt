@@ -3,6 +3,7 @@
 package org.graphiks.kadre.appkit
 
 import kotlin.system.exitProcess
+import org.graphiks.kffi.objc.NSEventMask
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
@@ -28,6 +29,11 @@ private fun verify(label: String, ok: Boolean, detail: String = "") {
 fun main(args: Array<String>) {
     require(args.size == 1) { "expected one lifecycle scenario" }
     val scenario = args.single()
+    if (scenario == "pre-start-observer-failure") {
+        runPreStartObserverFailureScenario()
+        println(if (failures == 0) "RESULT ok" else "RESULT $failures failure(s)")
+        exitProcess(if (failures == 0) 0 else 1)
+    }
     val driver = LifecycleDriver(scenario)
     val loop = AppKitToolkit().createEventLoop()
     val failure = try {
@@ -184,3 +190,116 @@ private class LifecycleDriver(
 private class LifecycleFailure(message: String) : RuntimeException(message)
 
 private class CleanupFailure(message: String) : RuntimeException(message)
+
+/**
+ * Drives the F1 pre-start window: the constructor hook runs after suspend-observer registration
+ * and before delegate creation and `startAttempted`. It records a distinct observer failure,
+ * queues a suspend edge and throws a distinct startup failure. The recorded observer failure must
+ * reach the caller suppressed into the startup failure; no edge and no application callback may be
+ * delivered before start, and the active-loop guard must be released so a sequential loop can run.
+ */
+private fun runPreStartObserverFailureScenario() {
+    val observerFailure = PreStartObserverFailure("expected pre-start observer failure")
+    val startupFailure = PreStartStartupFailure("expected pre-start startup failure")
+    var hookCalls = 0
+    val loop = AppKitEventLoop(
+        pointerNative = CoreGraphicsPointerNative,
+        eventMask = NSEventMask.NSEventMaskAny,
+        preStartHook = { controller ->
+            hookCalls++
+            controller.recordFailure(observerFailure)
+            controller.hiddenChanged(true)
+            throw startupFailure
+        },
+    )
+    val driver = PreStartDriver()
+    val failure = try {
+        loop.runBlocking(driver)
+        null
+    } catch (error: Throwable) {
+        error
+    } finally {
+        loop.close()
+    }
+
+    verify("the pre-start hook ran exactly once", hookCalls == 1, "calls=$hookCalls")
+    verify(
+        "the startup failure is the primary failure",
+        failure === startupFailure,
+        failure?.toString() ?: "null",
+    )
+    verify(
+        "the recorded observer failure is suppressed into the startup failure",
+        failure?.suppressedExceptions?.any { it === observerFailure } == true,
+        failure?.suppressedExceptions?.toString() ?: "null",
+    )
+    verify("onStart never ran", driver.startCalls == 0, "calls=${driver.startCalls}")
+    verify("onExit never ran without a start", driver.exitCalls == 0, "calls=${driver.exitCalls}")
+    verify(
+        "the queued suspend edge was never delivered",
+        driver.suspendCalls == 0 && driver.resumeCalls == 0,
+        "suspended=${driver.suspendCalls} resumed=${driver.resumeCalls}",
+    )
+
+    // The outer finally must have released the active-loop guard: a sequential loop can run.
+    val sequentialLoop = AppKitEventLoop(CoreGraphicsPointerNative)
+    val sequentialFailure = try {
+        sequentialLoop.runBlocking(PreStartSequentialDriver())
+        null
+    } catch (error: Throwable) {
+        error
+    } finally {
+        sequentialLoop.close()
+    }
+    verify(
+        "a sequential loop runs after the pre-start failure",
+        sequentialFailure == null,
+        sequentialFailure?.toString() ?: "null",
+    )
+}
+
+/** Records every application callback so pre-start delivery can be asserted absent. */
+private class PreStartDriver : Application {
+    var startCalls = 0
+        private set
+
+    var exitCalls = 0
+        private set
+
+    var suspendCalls = 0
+        private set
+
+    var resumeCalls = 0
+        private set
+
+    override fun onStart(host: ApplicationHost) {
+        startCalls++
+    }
+
+    override fun onSuspended(host: ApplicationHost) {
+        suspendCalls++
+    }
+
+    override fun onResumed(host: ApplicationHost) {
+        resumeCalls++
+    }
+
+    override fun onExit(host: ApplicationHost) {
+        exitCalls++
+    }
+}
+
+/** Minimal windowless application for the sequential-loop guard-release check. */
+private class PreStartSequentialDriver : Application {
+    override fun onStart(host: ApplicationHost) {
+        host.controlFlow = ControlFlow.Poll
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        host.exit()
+    }
+}
+
+private class PreStartObserverFailure(message: String) : RuntimeException(message)
+
+private class PreStartStartupFailure(message: String) : RuntimeException(message)

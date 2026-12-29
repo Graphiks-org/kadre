@@ -64,17 +64,35 @@ class AppKitSuspendResumeScenarioTest {
             output.lineSequence().any { it.trim() == "RESULT ok" },
             "the suspend/resume scenario never reported RESULT ok:\n$output",
         )
-        // The wrapper grants only that the characterization path ran to completion and returned
-        // RESULT ok. Exact notification-order assertions are reserved for controller review of the
-        // direct stdout evidence, so no MEASURE content is asserted here beyond its presence.
+        // The wrapper grants that the characterization path ran to completion, returned RESULT ok
+        // and printed MEASURE evidence; notification-order assertions remain reserved for
+        // controller review of the direct stdout evidence.
         assertTrue(
             "MEASURE " in output,
             "the suspend/resume scenario printed no MEASURE evidence:\n$output",
         )
+        // Stable PASS labels for every global check: deleting or bypassing one of these checks in
+        // the scenario removes its PASS line and fails this wrapper even when RESULT ok remains.
+        for (label in REQUIRED_PASS_LABELS) {
+            assertTrue(
+                output.lineSequence().any { line ->
+                    val trimmed = line.trim()
+                    trimmed == "PASS  $label" || trimmed.startsWith("PASS  $label  [")
+                },
+                "the suspend/resume scenario never reported PASS '$label':\n$output",
+            )
+        }
     }
 
     private companion object {
         const val SCENARIO_TIMEOUT_SECONDS: Long = 75L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 10L
+        val REQUIRED_PASS_LABELS = listOf(
+            "no notification record contains a <record-error: marker",
+            "every notification record is main-thread (startup/exit/cleanup included)",
+            "every application suspend/resume callback record is main-thread",
+            "long wait returned early within 500ms (noncausal timing; no cause claimed)",
+            "long wait returned early with DidHide and SUSPENDED evidence present",
+        )
     }
 }
