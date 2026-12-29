@@ -16,6 +16,21 @@ class AppKitNativeScenariosTest {
     }
 
     @Test
+    fun activeLoopRefusalScenario() {
+        runScenario("active-loop-refusal", ACTIVE_LOOP_REFUSAL_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun activeLoopNestedScenario() {
+        runScenario("active-loop-nested", ACTIVE_LOOP_NESTED_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun activeLoopSequentialScenario() {
+        runScenario("active-loop-sequential", ACTIVE_LOOP_SEQUENTIAL_TIMEOUT_SECONDS)
+    }
+
+    @Test
     fun wakeScenario() {
         runScenario("wake", WAKE_TIMEOUT_SECONDS)
     }
@@ -172,6 +187,9 @@ class AppKitNativeScenariosTest {
 
     private companion object {
         const val ACTIVATION_TIMEOUT_SECONDS: Long = 15L
+        const val ACTIVE_LOOP_REFUSAL_TIMEOUT_SECONDS: Long = 15L
+        const val ACTIVE_LOOP_NESTED_TIMEOUT_SECONDS: Long = 15L
+        const val ACTIVE_LOOP_SEQUENTIAL_TIMEOUT_SECONDS: Long = 20L
         const val WAKE_TIMEOUT_SECONDS: Long = 15L
         const val PROGRAMMATIC_CREATE_WAIT_TIMEOUT_SECONDS: Long = 11L
         const val PROGRAMMATIC_CREATE_WAITUNTIL_TIMEOUT_SECONDS: Long = 13L

@@ -85,12 +85,17 @@ public class AppKitToolkit() : DesktopToolkit {
 }
 
 /**
- * AppKit's event loop.
+ * AppKit's event loop. At most one loop may be active in this process. Nested or concurrent
+ * `runBlocking` calls are refused before AppKit launch. The outer `finally` releases ownership
+ * after teardown, including exceptional unwind, so sequential loops may run afterward. Native
+ * AppKit modal run loops are distinct and are not covered by this guard.
  *
  * [ControlFlow.Poll] drains pending events without blocking, [ControlFlow.WaitUntil] waits until its
  * deadline or the next event, and [ControlFlow.Wait] blocks until the next event. [wakeUp] posts an
  * application-defined event and wakes the main CoreFoundation run loop, so it can interrupt either
- * waiting mode from a secondary thread. Every turn also commits pending AppKit window transactions.
+ * waiting mode from a secondary thread. [close] requests termination but does not release the
+ * active-loop guard; only the active `runBlocking` outer `finally` releases it. Every turn also
+ * commits pending AppKit window transactions.
  */
 public class AppKitEventLoop internal constructor(
     private val pointerNative: AppKitPointerNative,
@@ -113,52 +118,56 @@ public class AppKitEventLoop internal constructor(
         check(DarwinProcess.isMainThread()) {
             "AppKit requires the process main thread; start the JVM with -XstartOnFirstThread"
         }
+        AppKitActiveLoopGuard.acquire()
+        try {
+            AppKitApplication.ensureLaunched()
+            val eventPump = AppKitEventPump()
+            pump = eventPump
+            val host = AppKitHost(onWakeUp = ::wakeUp, pointerNative = pointerNative)
+            var applicationDelegate: AppKitApplicationDelegate? = null
+            var startAttempted = false
+            var failure: Throwable? = null
 
-        AppKitApplication.ensureLaunched()
-        val eventPump = AppKitEventPump()
-        pump = eventPump
-        val host = AppKitHost(onWakeUp = ::wakeUp, pointerNative = pointerNative)
-        var applicationDelegate: AppKitApplicationDelegate? = null
-        var startAttempted = false
-        var failure: Throwable? = null
-
-        fun cleanup(action: () -> Unit) {
-            try {
-                action()
-            } catch (error: Throwable) {
-                val previous = failure
-                failure = if (previous == null) {
-                    error
-                } else {
-                    previous.addSuppressed(error)
-                    previous
+            fun cleanup(action: () -> Unit) {
+                try {
+                    action()
+                } catch (error: Throwable) {
+                    val previous = failure
+                    failure = if (previous == null) {
+                        error
+                    } else {
+                        previous.addSuppressed(error)
+                        previous
+                    }
                 }
             }
-        }
 
-        try {
-            applicationDelegate = AppKitApplicationDelegate(
-                NSApplication(NSApplication.sharedApplication()),
-                onTerminate = host::requestCloseFromApplication,
-            )
-            startAttempted = true
-            application.onStart(host)
-            while (!host.exitRequested && !closed) {
-                step(host, application, eventPump)
+            try {
+                applicationDelegate = AppKitApplicationDelegate(
+                    NSApplication(NSApplication.sharedApplication()),
+                    onTerminate = host::requestCloseFromApplication,
+                )
+                startAttempted = true
+                application.onStart(host)
+                while (!host.exitRequested && !closed) {
+                    step(host, application, eventPump)
+                }
+            } catch (error: Throwable) {
+                failure = error
+            } finally {
+                host.finish()
+                if (startAttempted) cleanup { application.onExit(host) }
+                cleanup { host.closeAllWindows() }
+                cleanup { host.closeExclusiveRecoveries() }
+                pump = null
+                cleanup { applicationDelegate?.close() }
+                cleanup { eventPump.close() }
+                wakeUpRequested.set(false)
             }
-        } catch (error: Throwable) {
-            failure = error
+            failure?.let { throw it }
         } finally {
-            host.finish()
-            if (startAttempted) cleanup { application.onExit(host) }
-            cleanup { host.closeAllWindows() }
-            cleanup { host.closeExclusiveRecoveries() }
-            pump = null
-            cleanup { applicationDelegate?.close() }
-            cleanup { eventPump.close() }
-            wakeUpRequested.set(false)
+            AppKitActiveLoopGuard.release()
         }
-        failure?.let { throw it }
     }
 
     override fun wakeUp() {
@@ -213,7 +222,10 @@ public class AppKitEventLoop internal constructor(
     }
 }
 
-/** Launches the shared application once per process, as AppKit requires before any window exists. */
+/**
+ * Launches the shared application once per process, as AppKit requires before any window exists.
+ * `launched` is a one-way application-launch flag, not an active-event-loop guard.
+ */
 internal object AppKitApplication {
     private var launched: Boolean = false
 
