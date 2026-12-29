@@ -9,6 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import org.graphiks.kadre.FullscreenMode
+import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.RequestError
@@ -315,6 +316,48 @@ class AppKitChromeCorrectnessTest {
 
         assertEquals(listOf("orderFrontRegardless"), window.calls)
     }
+
+    @Test
+    fun secondMonitorBoundsDriveSetPosition() {
+        // Second monitor fixture (H = 1080): raw AppKit frame origin (1920, 300), size 1440x900
+        // at scale 2, so its logical bounds start at (1920, 1080 - 300 - 900) = (1920, -120)
+        // with the exact logical size 1440x900. The debug target sits 24/32 points inside.
+        val secondMonitorBounds = LogicalBounds(
+            origin = LogicalPosition(1920.0, -120.0),
+            size = LogicalSize(1440.0, 900.0),
+        )
+        val target = LogicalPosition(
+            secondMonitorBounds.origin.x + 24.0,
+            secondMonitorBounds.origin.y + 32.0,
+        )
+        assertTrue(
+            target.x >= secondMonitorBounds.origin.x &&
+                target.x < secondMonitorBounds.origin.x + secondMonitorBounds.size.width &&
+                target.y >= secondMonitorBounds.origin.y &&
+                target.y < secondMonitorBounds.origin.y + secondMonitorBounds.size.height,
+            "target $target must sit inside the second monitor bounds",
+        )
+
+        val window = RecordingWindow()
+        val chrome = ChromeHarness().chrome(
+            window,
+            isMainThread = { true },
+            mainDisplayHeight = { MAIN_HEIGHT },
+        )
+
+        val result = chrome.setPosition(target)
+
+        assertSuccess(result)
+        // Hand-computed expected AppKit point: top-left y = 1080 - (-88) = 1168.
+        assertEquals(listOf(1944.0 to 1168.0), window.frameTopLeftPoints)
+        // Independent raw-frame round-trip: a 200-point-high window lands with raw frame origin
+        // y = 1168 - 200 = 968, and the inverse reads the target back: 1080 - 968 - 200 = -88.
+        val simulatedRawFrameOriginY = 1168.0 - WINDOW_HEIGHT
+        assertEquals(
+            target,
+            appKitFrameOriginToLogicalTopLeft(1944.0, simulatedRawFrameOriginY, WINDOW_HEIGHT, MAIN_HEIGHT),
+        )
+    }
 }
 
 private class ChromeHarness {
@@ -330,6 +373,7 @@ private class ChromeHarness {
         window: NSWindow,
         isMainThread: () -> Boolean,
         initialActivateOnShow: Boolean = true,
+        mainDisplayHeight: () -> Double = { MAIN_HEIGHT },
     ): AppKitChrome = AppKitChrome(
         native = window,
         initialTitle = "initial",
@@ -340,6 +384,7 @@ private class ChromeHarness {
         initialActivateOnShow = initialActivateOnShow,
         exclusiveServices = services,
         isMainThread = isMainThread,
+        mainDisplayHeight = mainDisplayHeight,
     )
 }
 
@@ -354,6 +399,7 @@ private class RecordingWindow : NSWindow(MemorySegment.ofAddress(0x1234L)) {
     private var windowLevel = 0L
     var stringTitleCalls = 0
     var segmentTitleCalls = 0
+    val frameTopLeftPoints = mutableListOf<Pair<Double, Double>>()
 
     val toggleCount: Int get() = calls.count { it == "toggle" }
     val styleMaskWriteCount: Int get() = calls.count { it == "setStyleMask" }
@@ -420,6 +466,7 @@ private class RecordingWindow : NSWindow(MemorySegment.ofAddress(0x1234L)) {
 
     override fun setFrameTopLeftPoint(point: NSPoint) {
         calls += "setFrameTopLeftPoint"
+        frameTopLeftPoints += point.x to point.y
     }
 
     override fun setContentMinSize(value: NSSize) {
@@ -443,3 +490,6 @@ private fun assertInvalid(result: RequestResult<*>) {
 private fun assertSuccess(result: RequestResult<*>) {
     assertTrue(result is RequestResult.Success<*>, result.toString())
 }
+
+private const val MAIN_HEIGHT = 1080.0
+private const val WINDOW_HEIGHT = 200.0

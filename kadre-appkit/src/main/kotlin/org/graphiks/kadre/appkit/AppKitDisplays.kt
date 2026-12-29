@@ -9,6 +9,8 @@ import org.graphiks.kffi.objc.NSScreen
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
 import org.graphiks.kadre.DisplayTopology
+import org.graphiks.kadre.LogicalBounds
+import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.Monitor
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
@@ -26,8 +28,52 @@ internal data class ScreenReading(
     val name: String?,
     val scale: ScaleFactor,
     val sizePx: PhysicalSize,
+    val bounds: LogicalBounds? = null,
     val displayId: Int? = null,
 )
+
+/**
+ * The geometry captured from one complete `NSScreen.frame()` sample: the rounded physical size
+ * rendering uses, and the exact logical bounds in the global top-left point space.
+ */
+internal data class ScreenFrameGeometry(
+    val sizePx: PhysicalSize,
+    val bounds: LogicalBounds?,
+)
+
+/**
+ * Converts one raw AppKit screen frame into its [ScreenFrameGeometry].
+ *
+ * The origin flips from AppKit's bottom-left space into the contract's global top-left space
+ * with the main display height, and the logical size is the exact frame size: deriving it back
+ * from the rounded [PhysicalSize] would lose fractional points at non-integer scales. When the
+ * frame or the main display height cannot produce an honest origin, [ScreenFrameGeometry.bounds]
+ * is `null` and no zero origin is fabricated. The [ScreenFrameGeometry.sizePx] rounding is the
+ * pre-existing rendering behavior and still rejects a negative or non-finite frame size
+ * eagerly, like the inline computation it replaces.
+ */
+internal fun captureScreenFrameGeometry(
+    frameOriginX: Double,
+    frameOriginY: Double,
+    frameWidth: Double,
+    frameHeight: Double,
+    scale: ScaleFactor,
+    mainDisplayHeight: Double,
+): ScreenFrameGeometry {
+    val origin = appKitFrameOriginToLogicalTopLeft(frameOriginX, frameOriginY, frameHeight, mainDisplayHeight)
+    val sizeIsUsable = frameWidth.isFinite() && frameHeight.isFinite() &&
+        frameWidth >= 0.0 && frameHeight >= 0.0
+    val bounds = if (origin != null && sizeIsUsable) {
+        LogicalBounds(origin, LogicalSize(frameWidth, frameHeight))
+    } else {
+        null
+    }
+    val sizePx = PhysicalSize(
+        (frameWidth * scale.value).roundToInt(),
+        (frameHeight * scale.value).roundToInt(),
+    )
+    return ScreenFrameGeometry(sizePx, bounds)
+}
 
 /**
  * The displays AppKit reports, sampled on every query.
@@ -97,27 +143,42 @@ internal object AppKitScreens {
      * happens inside a pool, and everything that escapes is a Kotlin value rather than a native
      * pointer.
      */
-    fun read(): List<ScreenReading> {
+    fun read(): List<ScreenReading> = read(::readMainDisplayHeight)
+
+    /**
+     * Samples every screen of one complete pass against a single [mainDisplayHeight] reading,
+     * taken once per sample so a mid-sample change of the main display cannot tear the origins
+     * of that sample. The height supplier is injectable for deterministic tests; the production
+     * entry point passes [readMainDisplayHeight].
+     */
+    fun read(mainDisplayHeight: () -> Double): List<ScreenReading> {
         // CGDirectDisplayID is a macOS 26 selector. Calling it on an older system raises an
         // unrecognized-selector exception, so sample the OS gate once before reading any screen.
         val displayIdsAvailable = appKitIsMacOs26OrLater()
         return autoreleasePool {
             val array = NSArray(NSScreen.screens())
             val count = array.count()
+            val mainHeight = mainDisplayHeight()
             (0 until count).map { index ->
                 val screen = NSScreen(array.objectAtIndex(index))
                 // A window that is between screens reports 0 while AppKit reconfigures it; the contract
                 // requires a strictly positive factor, and 1 is the honest reading of "unknown".
                 val scale = ScaleFactor(screen.backingScaleFactor().coerceAtLeast(1.0))
-                val frame = screen.frame().size
+                val frame = screen.frame()
+                val geometry = captureScreenFrameGeometry(
+                    frameOriginX = frame.origin.x,
+                    frameOriginY = frame.origin.y,
+                    frameWidth = frame.size.width,
+                    frameHeight = frame.size.height,
+                    scale = scale,
+                    mainDisplayHeight = mainHeight,
+                )
                 ScreenReading(
                     address = screen.ptr.address(),
                     name = readName(screen),
                     scale = scale,
-                    sizePx = PhysicalSize(
-                        (frame.width * scale.value).roundToInt(),
-                        (frame.height * scale.value).roundToInt(),
-                    ),
+                    sizePx = geometry.sizePx,
+                    bounds = geometry.bounds,
                     displayId = if (displayIdsAvailable) screen.CGDirectDisplayID() else null,
                 )
             }
@@ -145,6 +206,9 @@ internal class AppKitMonitor(
     override var sizePx: PhysicalSize = reading.sizePx
         private set
 
+    override var bounds: LogicalBounds? = reading.bounds
+        private set
+
     private var sampledDisplayId: Int? = reading.displayId
 
     /** The CoreGraphics display ID of this screen, null when the system did not report one. */
@@ -155,6 +219,7 @@ internal class AppKitMonitor(
         name = reading.name
         scale = reading.scale
         sizePx = reading.sizePx
+        bounds = reading.bounds
         sampledDisplayId = reading.displayId
     }
 

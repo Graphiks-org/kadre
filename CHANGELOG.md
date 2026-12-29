@@ -53,6 +53,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- `Monitor.bounds` (`LogicalBounds?`, default `null`) and the new
+  `LogicalBounds(origin, size)` value expose a display's full bounds in the global,
+  primary-relative, top-left logical point space that `WindowChrome.setPosition` consumes.
+  The AppKit backend captures the complete `NSScreen.frame()` atomically — exact logical size
+  from the frame, bottom-left origin converted with the main display height read once per
+  sample — and refreshes `bounds` on the stable monitor handle; other backends keep the
+  default `null` rather than a fabricated `(0, 0)` origin. Compatibility: the default getter
+  preserves Kotlin source compatibility for recompiled implementors, but this is not a
+  blanket binary-compatibility guarantee — precompiled and klib implementors must be
+  recompiled and validated, and a generic `bounds` name can collide with an implementor
+  member. Multi-monitor placement is validated with deterministic fake-source tests only
+  (single-display development machine); a real two-display run remains a manual follow-up.
 - Consumer documentation for the AppKit backend: the new
   `docs/docs/appkit-guide.md` guide (coordinates and snapshot repository, JVM
   startup flags, a compiled game + debug window example, secondary-thread

@@ -21,6 +21,16 @@ public interface Monitor {
 
     public val scale: ScaleFactor
 
+    /**
+     * Full display bounds in the global, primary-relative, top-left logical point space that
+     * [LogicalPosition] and [WindowChrome.setPosition] use.
+     *
+     * `null` when the backend cannot honestly provide that space; a consumer must not
+     * substitute a fabricated origin such as `(0, 0)`. Backends that do not sample the complete
+     * native display frame keep this default.
+     */
+    public val bounds: LogicalBounds? get() = null
+
     public fun videoModes(): List<VideoMode>
 
     public fun currentVideoMode(): VideoMode?
