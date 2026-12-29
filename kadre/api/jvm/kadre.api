@@ -65,6 +65,7 @@ public final class org/graphiks/kadre/Capability : java/lang/Enum {
 	public static final field CURSOR_ICON Lorg/graphiks/kadre/Capability;
 	public static final field CURSOR_POSITION Lorg/graphiks/kadre/Capability;
 	public static final field DECORATIONS Lorg/graphiks/kadre/Capability;
+	public static final field DISPLAY_HOTPLUG Lorg/graphiks/kadre/Capability;
 	public static final field DISPLAY_TOPOLOGY Lorg/graphiks/kadre/Capability;
 	public static final field EXCLUSIVE_FULLSCREEN Lorg/graphiks/kadre/Capability;
 	public static final field EXTERNAL_SURFACE Lorg/graphiks/kadre/Capability;
@@ -206,6 +207,42 @@ public final class org/graphiks/kadre/DeviceEvent$RawPointerMotion : org/graphik
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDx ()D
 	public final fun getDy ()D
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class org/graphiks/kadre/DisplayEvent : org/graphiks/kadre/DeviceEvent {
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Added : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Added;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Added;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Added;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Changed : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Changed;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Changed;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Changed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/DisplayEvent$Removed : org/graphiks/kadre/DisplayEvent {
+	public fun <init> (Lorg/graphiks/kadre/MonitorSnapshot;)V
+	public final fun component1 ()Lorg/graphiks/kadre/MonitorSnapshot;
+	public final fun copy (Lorg/graphiks/kadre/MonitorSnapshot;)Lorg/graphiks/kadre/DisplayEvent$Removed;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/DisplayEvent$Removed;Lorg/graphiks/kadre/MonitorSnapshot;ILjava/lang/Object;)Lorg/graphiks/kadre/DisplayEvent$Removed;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonitor ()Lorg/graphiks/kadre/MonitorSnapshot;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
@@ -529,6 +566,7 @@ public final class org/graphiks/kadre/Modifiers$Companion {
 public abstract interface class org/graphiks/kadre/Monitor {
 	public abstract fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
 	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
+	public fun getId-DUHcoyE ()Ljava/lang/String;
 	public abstract fun getName ()Ljava/lang/String;
 	public abstract fun getScale-bYRMArA ()D
 	public abstract fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
@@ -537,6 +575,36 @@ public abstract interface class org/graphiks/kadre/Monitor {
 
 public final class org/graphiks/kadre/Monitor$DefaultImpls {
 	public static fun getBounds (Lorg/graphiks/kadre/Monitor;)Lorg/graphiks/kadre/LogicalBounds;
+	public static fun getId-DUHcoyE (Lorg/graphiks/kadre/Monitor;)Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/MonitorId {
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lorg/graphiks/kadre/MonitorId;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/MonitorSnapshot : org/graphiks/kadre/Monitor {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
+	public synthetic fun getId-DUHcoyE ()Ljava/lang/String;
+	public fun getId-zIhw2DI ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public fun getScale-bYRMArA ()D
+	public fun getSizePx ()Lorg/graphiks/kadre/PhysicalSize;
+	public fun hashCode ()I
+	public fun videoModes ()Ljava/util/List;
 }
 
 public final class org/graphiks/kadre/MouseButton : java/lang/Enum {
@@ -1378,6 +1446,10 @@ public final class org/graphiks/kadre/WindowLevel : java/lang/Enum {
 }
 
 public final class org/graphiks/kadre/headless/HeadlessEventLoop : org/graphiks/kadre/EventLoop {
+	public final fun addMonitor-UQ_zSQI (Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;)Ljava/lang/String;
+	public static synthetic fun addMonitor-UQ_zSQI$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;ILjava/lang/Object;)Ljava/lang/String;
+	public final fun changeMonitor-z3tJC3c (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;)V
+	public static synthetic fun changeMonitor-z3tJC3c$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;ILjava/lang/Object;)V
 	public fun close ()V
 	public final fun createSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
 	public static synthetic fun createSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
@@ -1385,6 +1457,7 @@ public final class org/graphiks/kadre/headless/HeadlessEventLoop : org/graphiks/
 	public final fun enqueue (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/WindowEvent;)V
 	public final fun getWakeUps ()I
 	public final fun loseSurface (Lorg/graphiks/kadre/Window;)V
+	public final fun removeMonitor-nZxxr-c (Ljava/lang/String;)V
 	public final fun resizeSurface-tWxaLaU (Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;D)V
 	public static synthetic fun resizeSurface-tWxaLaU$default (Lorg/graphiks/kadre/headless/HeadlessEventLoop;Lorg/graphiks/kadre/Window;Lorg/graphiks/kadre/PhysicalSize;DILjava/lang/Object;)V
 	public fun runBlocking (Lorg/graphiks/kadre/Application;)V

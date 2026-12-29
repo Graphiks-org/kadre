@@ -282,6 +282,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the same physical keys under their Windows names, and a shared code would have made the reverse
   lookup ambiguous. Eight entries report no code — the Brazilian ABNT keys, Windows virtual keys
   and vendor keys evdev does not define — instead of a fabricated number.
+- `Monitor.id` carries an opaque `MonitorId` that is stable for the continuous
+  presence of a display and changes when the display is unplugged and plugged
+  back in. The default is `null`, so backends that do not track display identity
+  compile unchanged. `MonitorSnapshot` is an immutable `Monitor` reading with a
+  defensively copied mode list and value equality over every portable field.
+  `DisplayEvent.Added`, `DisplayEvent.Removed` and `DisplayEvent.Changed` are
+  delivered through `Application.onDeviceEvent` and carry these snapshots, with
+  `Removed` holding the last known state; a refresh that changes no portable
+  field delivers no `Changed`. `Capability.DISPLAY_HOTPLUG` is claimed only by
+  backends that deliver these events, guarantee non-null identifiers and publish
+  a fresh immutable topology from `displays()` after each event. The headless
+  backend claims it; the Wayland and AppKit backends do not. Adding `Monitor.id`
+  to the interface and the new public types regenerates all `kadre` ABI dumps;
+  no AppKit source or dump changes.
 
 ### Fixed
 - `kadre-appkit` re-invalidates per-window cursor rectangles whenever a window becomes

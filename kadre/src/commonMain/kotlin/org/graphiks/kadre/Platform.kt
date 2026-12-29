@@ -34,6 +34,13 @@ public enum class Capability {
     DISPLAY_TOPOLOGY,
 
     /**
+     * [DisplayEvent] topology changes are delivered through [Application.onDeviceEvent], every
+     * reported [Monitor] has a non-null [Monitor.id], and [ApplicationHost.displays] returns a
+     * fresh immutable topology after each event. Claimed only when all three hold.
+     */
+    DISPLAY_HOTPLUG,
+
+    /**
      * [WindowEvent.Key] is delivered.
      *
      * Not universal, which is why it is claimed: a Wayland compositor can advertise no `wl_seat`,

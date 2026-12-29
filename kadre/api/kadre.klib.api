@@ -38,6 +38,7 @@ final enum class org.graphiks.kadre/Capability : kotlin/Enum<org.graphiks.kadre/
     enum entry CURSOR_ICON // org.graphiks.kadre/Capability.CURSOR_ICON|null[0]
     enum entry CURSOR_POSITION // org.graphiks.kadre/Capability.CURSOR_POSITION|null[0]
     enum entry DECORATIONS // org.graphiks.kadre/Capability.DECORATIONS|null[0]
+    enum entry DISPLAY_HOTPLUG // org.graphiks.kadre/Capability.DISPLAY_HOTPLUG|null[0]
     enum entry DISPLAY_TOPOLOGY // org.graphiks.kadre/Capability.DISPLAY_TOPOLOGY|null[0]
     enum entry EXCLUSIVE_FULLSCREEN // org.graphiks.kadre/Capability.EXCLUSIVE_FULLSCREEN|null[0]
     enum entry EXTERNAL_SURFACE // org.graphiks.kadre/Capability.EXTERNAL_SURFACE|null[0]
@@ -428,6 +429,8 @@ abstract interface org.graphiks.kadre/Monitor { // org.graphiks.kadre/Monitor|nu
         abstract fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/Monitor.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
     open val bounds // org.graphiks.kadre/Monitor.bounds|{}bounds[0]
         open fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/Monitor.bounds.<get-bounds>|<get-bounds>(){}[0]
+    open val id // org.graphiks.kadre/Monitor.id|{}id[0]
+        open fun <get-id>(): org.graphiks.kadre/MonitorId? // org.graphiks.kadre/Monitor.id.<get-id>|<get-id>(){}[0]
 
     abstract fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/Monitor.currentVideoMode|currentVideoMode(){}[0]
     abstract fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/Monitor.videoModes|videoModes(){}[0]
@@ -639,6 +642,47 @@ sealed interface org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DeviceEv
         final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DeviceEvent.RawPointerMotion.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // org.graphiks.kadre/DeviceEvent.RawPointerMotion.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // org.graphiks.kadre/DeviceEvent.RawPointerMotion.toString|toString(){}[0]
+    }
+}
+
+sealed interface org.graphiks.kadre/DisplayEvent : org.graphiks.kadre/DeviceEvent { // org.graphiks.kadre/DisplayEvent|null[0]
+    final class Added : org.graphiks.kadre/DisplayEvent { // org.graphiks.kadre/DisplayEvent.Added|null[0]
+        constructor <init>(org.graphiks.kadre/MonitorSnapshot) // org.graphiks.kadre/DisplayEvent.Added.<init>|<init>(org.graphiks.kadre.MonitorSnapshot){}[0]
+
+        final val monitor // org.graphiks.kadre/DisplayEvent.Added.monitor|{}monitor[0]
+            final fun <get-monitor>(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Added.monitor.<get-monitor>|<get-monitor>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Added.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/MonitorSnapshot = ...): org.graphiks.kadre/DisplayEvent.Added // org.graphiks.kadre/DisplayEvent.Added.copy|copy(org.graphiks.kadre.MonitorSnapshot){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DisplayEvent.Added.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DisplayEvent.Added.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DisplayEvent.Added.toString|toString(){}[0]
+    }
+
+    final class Changed : org.graphiks.kadre/DisplayEvent { // org.graphiks.kadre/DisplayEvent.Changed|null[0]
+        constructor <init>(org.graphiks.kadre/MonitorSnapshot) // org.graphiks.kadre/DisplayEvent.Changed.<init>|<init>(org.graphiks.kadre.MonitorSnapshot){}[0]
+
+        final val monitor // org.graphiks.kadre/DisplayEvent.Changed.monitor|{}monitor[0]
+            final fun <get-monitor>(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Changed.monitor.<get-monitor>|<get-monitor>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Changed.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/MonitorSnapshot = ...): org.graphiks.kadre/DisplayEvent.Changed // org.graphiks.kadre/DisplayEvent.Changed.copy|copy(org.graphiks.kadre.MonitorSnapshot){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DisplayEvent.Changed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DisplayEvent.Changed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DisplayEvent.Changed.toString|toString(){}[0]
+    }
+
+    final class Removed : org.graphiks.kadre/DisplayEvent { // org.graphiks.kadre/DisplayEvent.Removed|null[0]
+        constructor <init>(org.graphiks.kadre/MonitorSnapshot) // org.graphiks.kadre/DisplayEvent.Removed.<init>|<init>(org.graphiks.kadre.MonitorSnapshot){}[0]
+
+        final val monitor // org.graphiks.kadre/DisplayEvent.Removed.monitor|{}monitor[0]
+            final fun <get-monitor>(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Removed.monitor.<get-monitor>|<get-monitor>(){}[0]
+
+        final fun component1(): org.graphiks.kadre/MonitorSnapshot // org.graphiks.kadre/DisplayEvent.Removed.component1|component1(){}[0]
+        final fun copy(org.graphiks.kadre/MonitorSnapshot = ...): org.graphiks.kadre/DisplayEvent.Removed // org.graphiks.kadre/DisplayEvent.Removed.copy|copy(org.graphiks.kadre.MonitorSnapshot){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/DisplayEvent.Removed.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // org.graphiks.kadre/DisplayEvent.Removed.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // org.graphiks.kadre/DisplayEvent.Removed.toString|toString(){}[0]
     }
 }
 
@@ -1216,11 +1260,14 @@ final class org.graphiks.kadre.headless/HeadlessEventLoop : org.graphiks.kadre/E
     final var wakeUps // org.graphiks.kadre.headless/HeadlessEventLoop.wakeUps|{}wakeUps[0]
         final fun <get-wakeUps>(): kotlin/Int // org.graphiks.kadre.headless/HeadlessEventLoop.wakeUps.<get-wakeUps>|<get-wakeUps>(){}[0]
 
+    final fun addMonitor(kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ..., kotlin.collections/List<org.graphiks.kadre/VideoMode> = ..., org.graphiks.kadre/VideoMode? = ...): org.graphiks.kadre/MonitorId // org.graphiks.kadre.headless/HeadlessEventLoop.addMonitor|addMonitor(kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?){}[0]
+    final fun changeMonitor(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ..., kotlin.collections/List<org.graphiks.kadre/VideoMode> = ..., org.graphiks.kadre/VideoMode? = ...) // org.graphiks.kadre.headless/HeadlessEventLoop.changeMonitor|changeMonitor(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?){}[0]
     final fun close() // org.graphiks.kadre.headless/HeadlessEventLoop.close|close(){}[0]
     final fun createSurface(org.graphiks.kadre/Window, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ...) // org.graphiks.kadre.headless/HeadlessEventLoop.createSurface|createSurface(org.graphiks.kadre.Window;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
     final fun enqueue(org.graphiks.kadre/DeviceEvent) // org.graphiks.kadre.headless/HeadlessEventLoop.enqueue|enqueue(org.graphiks.kadre.DeviceEvent){}[0]
     final fun enqueue(org.graphiks.kadre/Window, org.graphiks.kadre/WindowEvent) // org.graphiks.kadre.headless/HeadlessEventLoop.enqueue|enqueue(org.graphiks.kadre.Window;org.graphiks.kadre.WindowEvent){}[0]
     final fun loseSurface(org.graphiks.kadre/Window) // org.graphiks.kadre.headless/HeadlessEventLoop.loseSurface|loseSurface(org.graphiks.kadre.Window){}[0]
+    final fun removeMonitor(org.graphiks.kadre/MonitorId) // org.graphiks.kadre.headless/HeadlessEventLoop.removeMonitor|removeMonitor(org.graphiks.kadre.MonitorId){}[0]
     final fun resizeSurface(org.graphiks.kadre/Window, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor = ...) // org.graphiks.kadre.headless/HeadlessEventLoop.resizeSurface|resizeSurface(org.graphiks.kadre.Window;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor){}[0]
     final fun runBlocking(org.graphiks.kadre/Application) // org.graphiks.kadre.headless/HeadlessEventLoop.runBlocking|runBlocking(org.graphiks.kadre.Application){}[0]
     final fun step(org.graphiks.kadre/Application): kotlin/Boolean // org.graphiks.kadre.headless/HeadlessEventLoop.step|step(org.graphiks.kadre.Application){}[0]
@@ -1368,6 +1415,26 @@ final class org.graphiks.kadre/LogicalSize { // org.graphiks.kadre/LogicalSize|n
     final fun hashCode(): kotlin/Int // org.graphiks.kadre/LogicalSize.hashCode|hashCode(){}[0]
     final fun toPhysical(org.graphiks.kadre/ScaleFactor): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/LogicalSize.toPhysical|toPhysical(org.graphiks.kadre.ScaleFactor){}[0]
     final fun toString(): kotlin/String // org.graphiks.kadre/LogicalSize.toString|toString(){}[0]
+}
+
+final class org.graphiks.kadre/MonitorSnapshot : org.graphiks.kadre/Monitor { // org.graphiks.kadre/MonitorSnapshot|null[0]
+    constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?, org.graphiks.kadre/LogicalBounds? = ...) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?;org.graphiks.kadre.LogicalBounds?){}[0]
+
+    final val bounds // org.graphiks.kadre/MonitorSnapshot.bounds|{}bounds[0]
+        final fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/MonitorSnapshot.bounds.<get-bounds>|<get-bounds>(){}[0]
+    final val id // org.graphiks.kadre/MonitorSnapshot.id|{}id[0]
+        final fun <get-id>(): org.graphiks.kadre/MonitorId // org.graphiks.kadre/MonitorSnapshot.id.<get-id>|<get-id>(){}[0]
+    final val name // org.graphiks.kadre/MonitorSnapshot.name|{}name[0]
+        final fun <get-name>(): kotlin/String? // org.graphiks.kadre/MonitorSnapshot.name.<get-name>|<get-name>(){}[0]
+    final val scale // org.graphiks.kadre/MonitorSnapshot.scale|{}scale[0]
+        final fun <get-scale>(): org.graphiks.kadre/ScaleFactor // org.graphiks.kadre/MonitorSnapshot.scale.<get-scale>|<get-scale>(){}[0]
+    final val sizePx // org.graphiks.kadre/MonitorSnapshot.sizePx|{}sizePx[0]
+        final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/MonitorSnapshot.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
+
+    final fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/MonitorSnapshot.currentVideoMode|currentVideoMode(){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/MonitorSnapshot.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/MonitorSnapshot.hashCode|hashCode(){}[0]
+    final fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/MonitorSnapshot.videoModes|videoModes(){}[0]
 }
 
 final class org.graphiks.kadre/PhysicalPosition { // org.graphiks.kadre/PhysicalPosition|null[0]
@@ -1533,6 +1600,17 @@ final value class org.graphiks.kadre/Modifiers { // org.graphiks.kadre/Modifiers
         final val NONE // org.graphiks.kadre/Modifiers.Companion.NONE|{}NONE[0]
             final fun <get-NONE>(): org.graphiks.kadre/Modifiers // org.graphiks.kadre/Modifiers.Companion.NONE.<get-NONE>|<get-NONE>(){}[0]
     }
+}
+
+final value class org.graphiks.kadre/MonitorId { // org.graphiks.kadre/MonitorId|null[0]
+    constructor <init>(kotlin/String) // org.graphiks.kadre/MonitorId.<init>|<init>(kotlin.String){}[0]
+
+    final val value // org.graphiks.kadre/MonitorId.value|{}value[0]
+        final fun <get-value>(): kotlin/String // org.graphiks.kadre/MonitorId.value.<get-value>|<get-value>(){}[0]
+
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/MonitorId.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/MonitorId.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/MonitorId.toString|toString(){}[0]
 }
 
 final value class org.graphiks.kadre/NativeAddress { // org.graphiks.kadre/NativeAddress|null[0]

@@ -135,7 +135,10 @@ The portable `org.graphiks.kadre` package contains:
 - `Window`, `WindowAttributes` and optional chrome, pointer-lock and cursor capabilities;
 - `NativeSurface` handles for Vulkan, Metal, D3D12, WebGPU or software rendering;
 - keyboard, pointer, touch, scroll and surface-lifecycle events;
-- `RequestResult` failures instead of silent no-ops.
+- `RequestResult` failures instead of silent no-ops;
+- `DisplayTopology` and `Monitor` for display enumeration, with `MonitorId`
+  stable identity, immutable `MonitorSnapshot` readings and `DisplayEvent`
+  topology change notifications delivered through `Application.onDeviceEvent`.
 
 `org.graphiks.kadre.headless` provides a manual clock and deterministic event
 injection for consumer tests. `kadre-appkit` and `kadre-wayland` are JVM

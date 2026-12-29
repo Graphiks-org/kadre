@@ -38,8 +38,15 @@ appliquées, et les erreurs de requête sont typées.
 surface à la déconnexion. `WindowAttributes.appId` contrôle le `app_id` Wayland ;
 sa valeur vide par défaut le laisse non défini.
 
-Cette première version fixe l’échelle à 1, ne suit pas le hotplug des écrans et
-n’applique pas encore `visible`, `decorations` ou `level`. L’identité logique des
+Cette première version fixe l’échelle à 1, ne suit pas le hotplug des écrans
+sous Wayland et n’applique pas encore `visible`, `decorations` ou `level`. Le
+contrat portable définit les notifications `DisplayEvent` de changement de
+topologie avec identité stable `MonitorId` et lectures immuables
+`MonitorSnapshot`, délivrées via `Application.onDeviceEvent`. Le backend
+headless délivre ces événements et revendique `Capability.DISPLAY_HOTPLUG` ; le
+backend Wayland ne revendique pas cette capacité et rapporte des identités de
+moniteur nulles.
+ L’identité logique des
 touches et le texte nécessitent des bindings xkbcommon pas encore exposés. Le
 CHANGELOG détaille les limites et le README décrit le preview Docker/VNC ainsi
 que les scénarios natifs de vivacité.

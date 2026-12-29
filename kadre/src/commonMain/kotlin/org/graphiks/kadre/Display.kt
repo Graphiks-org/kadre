@@ -1,5 +1,7 @@
 package org.graphiks.kadre
 
+import kotlin.jvm.JvmInline
+
 /** A display mode, as reported by [Monitor.videoModes]. */
 public data class VideoMode(
     public val size: PhysicalSize,
@@ -12,8 +14,75 @@ public data class VideoMode(
     public val refreshRateHertz: Double get() = refreshRateMilliHertz / 1000.0
 }
 
+/**
+ * Opaque stable identity of a monitor for its continuous presence.
+ *
+ * The identifier does not depend on the name, mode or scale: it survives state refreshes and
+ * changes when the display is unplugged and plugged back in within the same session. Backends
+ * that do not track display identity leave [Monitor.id] `null`.
+ */
+@JvmInline
+public value class MonitorId(public val value: String)
+
+/**
+ * An immutable snapshot of one monitor at a point in time.
+ *
+ * Every field is captured at construction; later topology changes never mutate a published
+ * snapshot. The modes list is defensively copied, so mutating a list the caller passed after
+ * construction cannot change a snapshot already handed out. Equality and hash code cover every
+ * portable field, which is what lets a backend compare two snapshots to decide whether a
+ * [DisplayEvent.Changed] is due. [DisplayEvent] variants carry these snapshots so a consumer can
+ * inspect the state that triggered the event without re-querying the backend.
+ */
+public class MonitorSnapshot(
+    override val id: MonitorId,
+    override val name: String?,
+    override val sizePx: PhysicalSize,
+    override val scale: ScaleFactor,
+    modes: List<VideoMode>,
+    currentMode: VideoMode?,
+    override val bounds: LogicalBounds? = null,
+) : Monitor {
+    private val modes: List<VideoMode> = modes.toList()
+    private val currentMode: VideoMode? = currentMode
+
+    override fun videoModes(): List<VideoMode> = modes
+
+    override fun currentVideoMode(): VideoMode? = currentMode
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is MonitorSnapshot) return false
+        return id == other.id &&
+            name == other.name &&
+            sizePx == other.sizePx &&
+            scale == other.scale &&
+            bounds == other.bounds &&
+            modes == other.modes &&
+            currentMode == other.currentMode
+    }
+
+    override fun hashCode(): Int {
+        var result = id.hashCode()
+        result = 31 * result + (name?.hashCode() ?: 0)
+        result = 31 * result + sizePx.hashCode()
+        result = 31 * result + scale.hashCode()
+        result = 31 * result + (bounds?.hashCode() ?: 0)
+        result = 31 * result + modes.hashCode()
+        result = 31 * result + (currentMode?.hashCode() ?: 0)
+        return result
+    }
+}
+
 /** A physical display. Handles are stable for the lifetime of the [DisplayTopology] that produced them. */
 public interface Monitor {
+    /**
+     * Stable identity for the continuous presence of this display, `null` when the backend does
+     * not track one. A backend claiming [Capability.DISPLAY_HOTPLUG] guarantees a non-null value
+     * on every monitor it reports.
+     */
+    public val id: MonitorId? get() = null
+
     /** Platform-provided name when there is one; `null` otherwise. */
     public val name: String?
 
