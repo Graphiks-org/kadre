@@ -65,6 +65,88 @@ class AppKitPointerLockTest {
         manager.close()
     }
 
+    // Characterization: pins the existing focus-loss contract (expected GREEN, not an artificial RED).
+    @Test
+    fun characterizationFocusLossDropsPendingMotionAndRestoresAssociation() {
+        val native = FakePointerNative()
+        val manager = AppKitPointerLockManager(native = native, isMainThread = { true })
+        val lock = manager.forWindow(WindowId(1L))
+        assertSuccess(lock.setLocked(true))
+        native.emit(CGEventType.kCGEventMouseMoved, 7L, -3L)
+        native.emit(CGEventType.kCGEventLeftMouseDragged, -2L, 5L)
+
+        lock.onFocus(false)
+
+        assertFalse(lock.isLocked)
+        assertEquals(listOf(false, true), native.associations)
+        assertEquals(1, native.taps.single().closeCount)
+        assertTrue(manager.drain().isEmpty())
+        native.emit(CGEventType.kCGEventMouseMoved, 100L, 100L)
+        assertTrue(manager.drain().isEmpty())
+        manager.close()
+    }
+
+    // Characterization: pins the existing fresh tap/token relock path (expected GREEN).
+    @Test
+    fun characterizationExplicitRelockDeliversNewlyInjectedMotionWithNewSums() {
+        val native = FakePointerNative()
+        val manager = AppKitPointerLockManager(native = native, isMainThread = { true })
+        val lock = manager.forWindow(WindowId(1L))
+        assertSuccess(lock.setLocked(true))
+        native.emit(CGEventType.kCGEventMouseMoved, 7L, -3L)
+        assertEquals(
+            listOf<DeviceEvent>(DeviceEvent.RawPointerMotion(7.0, -3.0)),
+            manager.drain(),
+        )
+
+        assertSuccess(lock.setLocked(false))
+        native.emit(CGEventType.kCGEventMouseMoved, 100L, 100L)
+        assertTrue(manager.drain().isEmpty())
+
+        assertSuccess(lock.setLocked(true))
+
+        assertEquals(2, native.taps.size)
+        assertEquals(listOf(false, true, false), native.associations)
+        assertEquals(1, native.taps[0].closeCount)
+        assertEquals(0, native.taps[1].closeCount)
+        native.emit(CGEventType.kCGEventMouseMoved, 6L, -8L)
+        native.emit(CGEventType.kCGEventLeftMouseDragged, -1L, 3L)
+        assertEquals(
+            listOf<DeviceEvent>(DeviceEvent.RawPointerMotion(5.0, -5.0)),
+            manager.drain(),
+        )
+        assertTrue(manager.drain().isEmpty())
+        manager.close()
+    }
+
+    // Characterization: pins the existing (0,0) suppression (expected GREEN).
+    @Test
+    fun characterizationZeroDeltaProducesNoEventAndNoWake() {
+        val native = FakePointerNative()
+        var wakes = 0
+        val manager = AppKitPointerLockManager(
+            native = native,
+            isMainThread = { true },
+            onQueue = { wakes++ },
+        )
+        val lock = manager.forWindow(WindowId(1L))
+        assertSuccess(lock.setLocked(true))
+
+        native.emit(CGEventType.kCGEventMouseMoved, 0L, 0L)
+
+        assertTrue(manager.drain().isEmpty())
+        assertEquals(0, wakes)
+
+        native.emit(CGEventType.kCGEventMouseMoved, 0L, 4L)
+
+        assertEquals(
+            listOf<DeviceEvent>(DeviceEvent.RawPointerMotion(0.0, 4.0)),
+            manager.drain(),
+        )
+        assertEquals(1, wakes)
+        manager.close()
+    }
+
     @Test
     fun permissionDeniedDoesNotTouchNativeAssociation() {
         val native = FakePointerNative(permissionGranted = false)

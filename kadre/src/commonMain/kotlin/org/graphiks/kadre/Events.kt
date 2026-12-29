@@ -86,6 +86,15 @@ public enum class TouchPhase {
  * motion: it is the deltas a first-person camera integrates, not a cursor position.
  */
 public sealed interface DeviceEvent {
+    /**
+     * Relative unaccelerated pointer motion, not a cursor position. Positive [dx] points right and
+     * positive [dy] points down. A delivered value may coalesce several native events: [dx] and
+     * [dy] are sums since the previous drain, not per-native-event or fixed-per-frame quantities.
+     * Units are backend-native unaccelerated values; no portable physical-pixel/point conversion
+     * or cross-backend magnitude equality is implied. On AppKit the lock has one process-wide
+     * owner, so the stream carries no [WindowId]: it belongs to that owner rather than to
+     * whichever window is under the cursor.
+     */
     public data class RawPointerMotion(public val dx: Double, public val dy: Double) : DeviceEvent
 
     public data class GamepadConnected(public val id: GamepadId) : DeviceEvent

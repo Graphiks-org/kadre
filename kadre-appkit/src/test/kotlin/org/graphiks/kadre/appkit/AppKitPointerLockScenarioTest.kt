@@ -74,6 +74,7 @@ class AppKitPointerLockScenarioTest {
                 "post-unlock sentinel reaches the tap",
                 "no raw motion arrives after unlock",
                 "pointer can be locked again",
+                "post-relock marked motion reaches application with fresh sums",
             ).forEach { label ->
                 assertTrue(label in output, "the granted pointer path did not run: $label\n$output")
             }
