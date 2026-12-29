@@ -30,6 +30,7 @@ val win32KeyboardScenario = providers.gradleProperty("win32KeyboardScenario").or
 val win32TextInputScenario = providers.gradleProperty("win32TextInputScenario")
     .orElse("committed-input")
     .get()
+val win32GamepadScenario = providers.gradleProperty("win32GamepadScenario").orElse("wiring").get()
 val win32PointerScenario = providers.gradleProperty("win32PointerScenario").orElse("posted-pointer").get()
 val win32CursorScenario = providers.gradleProperty("win32CursorScenario").orElse("cursor-state").get()
 val win32PointerLockScenario = providers.gradleProperty("win32PointerLockScenario")
@@ -205,6 +206,23 @@ tasks.register<JavaExec>("win32TextInput") {
     outputs.upToDateWhen { false }
 
     onlyIf("Win32 text scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32Gamepads") {
+    group = "verification"
+    description = "Drives one detached-event Win32 gamepad scenario in a separate native process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32GamepadDriverKt")
+    args(win32GamepadScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 gamepad scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }

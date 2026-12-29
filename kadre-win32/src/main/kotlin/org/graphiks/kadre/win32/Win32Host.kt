@@ -35,6 +35,7 @@ internal class Win32Host(
     private val windowRegistry: MutableList<Win32Window> = mutableListOf()
     private val displayTopology = Win32DisplayTopology()
     private val pointerLocks = Win32PointerLockManager()
+    private var gamepadManager: Win32GamepadManager? = null
     internal var textRuntime: Win32TextRuntime? = null
     private var nextWindowId: Long = 1L
     private var finished: Boolean = false
@@ -93,7 +94,28 @@ internal class Win32Host(
 
     override fun displays(): DisplayTopology = displayTopology
 
-    override fun gamepads(): GamepadSource? = null
+    override fun gamepads(): GamepadSource? = gamepadManager
+
+    /** Opens XInput before `onStart`; the manager waits for its initial detached snapshot. */
+    internal fun openGamepads(
+        opener: Win32GamepadMonitorOpener,
+        isCancelled: () -> Boolean,
+    ) {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 gamepads must be opened on the event loop thread"
+        }
+        check(!finished && gamepadManager == null) { "Win32 gamepads are already open or closed" }
+        gamepadManager = Win32GamepadManager(
+            opener = opener,
+            onWakeUp = onWakeUp,
+            isLoopThread = { Thread.currentThread() === ownerThread },
+            isCancelled = isCancelled,
+        )
+    }
+
+    internal fun rethrowGamepadFailure() {
+        gamepadManager?.rethrowFailure()
+    }
 
     override fun wakeUp() {
         onWakeUp()
@@ -122,12 +144,19 @@ internal class Win32Host(
         enqueue(Win32HostCommand.Window(window, event))
     }
 
-    /** Drain commands on the loop thread, never from the native callback that produced them. */
-    internal fun dispatchPending(application: Application, includeExiting: Boolean = false) {
-        if (includeExiting || !exitRequested) {
+    /** Drain on the loop thread, rechecking cancellation between commands during normal delivery. */
+    internal fun dispatchPending(
+        application: Application,
+        includeExiting: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+    ) {
+        if (includeExiting || (!exitRequested && !isCancelled())) {
             pointerLocks.drain().forEach { pending.addLast(Win32HostCommand.Device(it)) }
+            gamepadManager?.drain()?.forEach { pending.addLast(Win32HostCommand.Gamepad(it)) }
         }
-        while (pending.isNotEmpty() && (includeExiting || !exitRequested)) {
+        while (pending.isNotEmpty() &&
+            (includeExiting || (!exitRequested && !isCancelled()))
+        ) {
             when (val command = pending.removeFirst()) {
                 Win32HostCommand.Wake -> Unit
                 is Win32HostCommand.Window -> {
@@ -138,11 +167,12 @@ internal class Win32Host(
                     }
                 }
                 is Win32HostCommand.Device -> application.onDeviceEvent(command.event)
+                is Win32HostCommand.Gamepad -> application.onDeviceEvent(command.event)
             }
         }
     }
 
-    /** Close every native window, then deliver final losses before Application.onExit. */
+    /** Close gamepads and windows, drop undelivered gamepad events, then deliver final losses. */
     internal fun finish(application: Application?) {
         if (finished) return
         finished = true
@@ -158,6 +188,11 @@ internal class Win32Host(
             }
         }
 
+        try {
+            closeGamepads()
+        } catch (error: Throwable) {
+            capture(error)
+        }
         for (window in windowRegistry.toList()) {
             try {
                 window.close()
@@ -182,6 +217,16 @@ internal class Win32Host(
         failure?.let { throw it }
     }
 
+    private fun closeGamepads() {
+        pending.removeAll { command -> command is Win32HostCommand.Gamepad }
+        val manager = gamepadManager ?: return
+        try {
+            manager.close()
+        } finally {
+            gamepadManager = null
+        }
+    }
+
     internal fun clearQueue() {
         pending.clear()
     }
@@ -198,4 +243,5 @@ internal sealed interface Win32HostCommand {
     data object Wake : Win32HostCommand
     data class Window(val window: Win32Window, val event: WindowEvent) : Win32HostCommand
     data class Device(val event: DeviceEvent) : Win32HostCommand
+    data class Gamepad(val event: DeviceEvent) : Win32HostCommand
 }

@@ -20,7 +20,14 @@ import org.graphiks.kadre.PlatformName
  * and releases reuse their press value. Dead-key composition remains owned by the text session.
  * Committed text arrives through a per-window TSF receiver, with deferred application writeback,
  * UTF-16 character handling and composition cancellation on focus loss or close; preedit text is
- * not emitted as committed text. Pointer input covers movement, buttons, entry/leave,
+ * not emitted as committed text. Standard XInput gamepads are exposed through `GamepadSource` and
+ * `Capability.GAMEPAD`: initial pads are visible during `onStart`, each `Connected` is followed by
+ * the recognized button/axis snapshot, and detached native events wake the loop through a locked
+ * FIFO. A full standard pad reports 16 buttons and 6 axes, without an invented `HOME` or name.
+ * Trigger buttons use threshold 30; stick deadzones are 7849 and 8689. Observed reconnections
+ * receive fresh portable IDs, while close drops undelivered events. Non-standard subtypes are
+ * ignored and rumble is unsupported; physical hotplug and replacement between polls are not
+ * hardware-certified. Pointer input covers movement, buttons, entry/leave,
  * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
  * per window. Pointer lock combines foreground raw input with owner-scoped cursor confinement,
  * coalesced raw motion and focus/close restoration. Cursor positioning and exclusive fullscreen
@@ -48,6 +55,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.POINTER,
             Capability.CURSOR_ICON,
             Capability.POINTER_LOCK,
+            Capability.GAMEPAD,
         )
     }
 }

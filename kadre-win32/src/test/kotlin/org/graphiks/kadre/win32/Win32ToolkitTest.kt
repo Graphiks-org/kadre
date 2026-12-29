@@ -27,6 +27,7 @@ class Win32ToolkitTest {
             Capability.POINTER,
             Capability.CURSOR_ICON,
             Capability.POINTER_LOCK,
+            Capability.GAMEPAD,
         )
         assertEquals(expected, Capability.entries.filter { toolkit.supports(it) }.toSet())
     }
