@@ -87,6 +87,7 @@ jobs:
       - name: Run native Wayland suite
         env:
           KADRE_NATIVE_PREFIX: kadre-wayland-${{ github.run_id }}-${{ github.run_attempt }}
+          KADRE_NATIVE_DIAGNOSTICS: '1'
         run: >-
           bash docker/wayland-preview/run-native-suite.sh
           "$GITHUB_WORKSPACE/kadre-wayland/build/wayland-conformance"
