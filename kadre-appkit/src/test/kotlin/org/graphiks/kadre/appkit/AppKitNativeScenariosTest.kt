@@ -72,7 +72,11 @@ class AppKitNativeScenariosTest {
 
     @Test
     fun inputScenario() {
-        runScenario("input", INPUT_TIMEOUT_SECONDS)
+        runScenario(
+            "input",
+            INPUT_TIMEOUT_SECONDS,
+            "logical A follows the current layout and is stable across release",
+        )
     }
 
     @Test

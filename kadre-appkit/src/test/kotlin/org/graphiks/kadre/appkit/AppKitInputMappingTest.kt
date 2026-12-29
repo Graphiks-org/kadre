@@ -8,6 +8,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.PhysicalKey
@@ -207,6 +208,80 @@ class AppKitInputMappingTest {
         val state = AppKitInputState()
 
         assertNull(state.flagsChanged(0x3F, down = true, modifiers = Modifiers.NONE))
+    }
+
+    @Test
+    fun releaseReusesThePressTimeLogicalKey() {
+        var current: Key? = Key.Character('a')
+        val state = AppKitInputState { _, _ -> current }
+        val press = state.key(0x00, true, false, Modifiers.NONE)
+        current = Key.Character('q')
+
+        val release = state.key(0x00, false, false, Modifiers.NONE)
+
+        assertEquals(Key.Character('a'), press.logical)
+        assertEquals(Key.Character('a'), release.logical)
+    }
+
+    @Test
+    fun releaseAllKeepsTheStoredLogicalKey() {
+        val state = AppKitInputState { _, _ -> Key.Character('a') }
+        state.key(0x00, true, false, Modifiers.NONE)
+
+        val released = state.releaseAll()
+
+        assertEquals(1, released.size)
+        assertEquals(Key.Character('a'), released.single().logical)
+        assertEquals(Modifiers.NONE, released.single().modifiers)
+    }
+
+    @Test
+    fun flagsChangedNeverConsultsTheLogicalMapper() {
+        var calls = 0
+        val state = AppKitInputState { _, _ ->
+            calls++
+            Key.Character('a')
+        }
+        val shift = appKitModifiers(NSEventModifierFlags.NSEventModifierFlagShift)
+
+        state.flagsChanged(0x38, down = true, modifiers = shift)
+        state.flagsChanged(0x38, down = false, modifiers = Modifiers.NONE)
+        assertNull(state.flagsChanged(0x3F, down = true, modifiers = Modifiers.NONE))
+
+        assertEquals(0, calls)
+    }
+
+    @Test
+    fun logicalMappingDoesNotChangeRepeatTracking() {
+        val state = AppKitInputState { _, _ -> Key.Character('a') }
+
+        val first = state.key(0x00, true, false, Modifiers.NONE)
+        val repeat = state.key(0x00, true, false, Modifiers.NONE)
+        val release = state.key(0x00, false, false, Modifiers.NONE)
+
+        assertFalse(first.repeat)
+        assertTrue(repeat.repeat)
+        assertFalse(release.repeat)
+        assertEquals(Key.Character('a'), first.logical)
+        assertEquals(Key.Character('a'), repeat.logical)
+        assertEquals(Key.Character('a'), release.logical)
+    }
+
+    @Test
+    fun autoRepeatUsesCurrentModifiersAndReleaseKeepsTheLatestPressValue() {
+        val state = AppKitInputState { _, modifiers ->
+            Key.Character(if (modifiers.shift) 'A' else 'a')
+        }
+        val shift = Modifiers(Modifiers.SHIFT)
+
+        val first = state.key(0x00, true, false, Modifiers.NONE)
+        val repeat = state.key(0x00, true, false, shift)
+        val release = state.key(0x00, false, false, Modifiers.NONE)
+
+        assertEquals(Key.Character('a'), first.logical)
+        assertEquals(Key.Character('A'), repeat.logical)
+        assertEquals(Key.Character('A'), release.logical)
+        assertTrue(repeat.repeat)
     }
 
     private fun key(

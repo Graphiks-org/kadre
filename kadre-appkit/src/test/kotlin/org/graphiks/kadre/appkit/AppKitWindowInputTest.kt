@@ -11,6 +11,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.MouseButton
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.PhysicalPosition
@@ -736,6 +737,67 @@ class AppKitWindowInputTest {
         assertEquals(
             listOf(WindowEvent.Text("\n")),
             input.drain().filterIsInstance<WindowEvent.Text>(),
+        )
+    }
+
+    @Test
+    fun logicalMappingKeepsOneKeyPerTransitionAndOneCommittedText() {
+        val input = AppKitWindowInput(logicalKey = { _, _ -> Key.Character('a') })
+        input.interpreter = { input.onInsertText("a", TextRange(0L, 0L)) }
+
+        input.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        input.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        val events = input.drain()
+        val keys = events.filterIsInstance<WindowEvent.Key>()
+        assertEquals(3, events.size)
+        assertEquals(2, keys.size)
+        assertEquals(listOf(Key.Character('a'), Key.Character('a')), keys.map { it.logical })
+        assertEquals(WindowEvent.Text("a"), events[1])
+        assertEquals(1, events.filterIsInstance<WindowEvent.Text>().size)
+    }
+
+    @Test
+    fun commandKeyDownKeepsLogicalButSkipsInterpretation() {
+        var interpretations = 0
+        val input = AppKitWindowInput(logicalKey = { _, _ -> Key.Character('a') })
+        input.interpreter = { interpretations++ }
+
+        input.send(
+            NSEventType.NSEventTypeKeyDown,
+            x = 0.0,
+            y = 0.0,
+            keyCode = A_KEY,
+            modifiers = NSEventModifierFlags.NSEventModifierFlagCommand,
+        )
+
+        val events = input.drain()
+        val key = events.filterIsInstance<WindowEvent.Key>().single()
+        assertEquals(Key.Character('a'), key.logical)
+        assertEquals(0, interpretations)
+        assertTrue(events.none { it is WindowEvent.Text })
+    }
+
+    @Test
+    fun twoWindowsKeepIndependentPressTimeLogicalValues() {
+        var current: Key? = Key.Character('a')
+        val provider: AppKitLogicalKey = { _, _ -> current }
+        val first = AppKitWindowInput(logicalKey = provider)
+        val second = AppKitWindowInput(logicalKey = provider)
+
+        first.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        current = Key.Character('q')
+        second.send(NSEventType.NSEventTypeKeyDown, x = 0.0, y = 0.0, keyCode = A_KEY)
+        first.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+        second.send(NSEventType.NSEventTypeKeyUp, x = 0.0, y = 0.0, keyCode = A_KEY)
+
+        assertEquals(
+            listOf(Key.Character('a'), Key.Character('a')),
+            first.drain().filterIsInstance<WindowEvent.Key>().map { it.logical },
+        )
+        assertEquals(
+            listOf(Key.Character('q'), Key.Character('q')),
+            second.drain().filterIsInstance<WindowEvent.Key>().map { it.logical },
         )
     }
 }
