@@ -53,10 +53,25 @@ import org.graphiks.kadre.WindowId
  * locking uses a listen-only CoreGraphics tap and reports unaccelerated motion as
  * [DeviceEvent.RawPointerMotion]. Cursor positioning and adopted host views remain absent, so their
  * requests report `Unsupported`. Exclusive fullscreen is reported only on macOS 26 and later.
+ *
+ * Gamepads are supported on macOS 13 and later only: [Capability.GAMEPAD] and a non-null
+ * [ApplicationHost.gamepads] follow that gate, and pre-13 opens no native factory. A connected pad
+ * emits [DeviceEvent.GamepadConnected] followed by a complete initial button/axis snapshot —
+ * neutral values included — delivered as snapshot notifications, not physical transitions during
+ * launch; a fully mapped standard pad reports 17 buttons and 6 axes. Standard controls are mapped
+ * from the actual GameController element names (A/B/X/Y to SOUTH/EAST/WEST/NORTH, shoulders to
+ * bumpers, stick clicks to LEFT/RIGHT_STICK, triggers to both digital button and analog axis,
+ * Menu/Options/Home to START/SELECT/HOME, dpad to four digital buttons, thumbsticks to four axes
+ * with Y positive up, clamped to the contract ranges); unknown, ambiguous or kind-mismatched inputs
+ * are ignored without changing the recognized counts. Portable `GamepadId`s are allocated by the
+ * backend, and a reconnect gets a fresh id and a fresh snapshot. Rumble is not implemented:
+ * [GamepadSource.setRumble] returns [RequestError.Unsupported] while the source is active and
+ * [RequestError.Invalid] after close, and makes no haptics calls.
  */
 public class AppKitToolkit() : DesktopToolkit {
     private var pointerNative: AppKitPointerNative = CoreGraphicsPointerNative
     private var isMacOs26OrLater: () -> Boolean = ::appKitIsMacOs26OrLater
+    private var isMacOs13OrLater: () -> Boolean = ::appKitIsMacOs13OrLater
 
     internal constructor(pointerNative: AppKitPointerNative) : this() {
         this.pointerNative = pointerNative
@@ -66,16 +81,25 @@ public class AppKitToolkit() : DesktopToolkit {
         this.isMacOs26OrLater = isMacOs26OrLater
     }
 
+    internal constructor(
+        isMacOs26OrLater: () -> Boolean,
+        isMacOs13OrLater: () -> Boolean,
+    ) : this() {
+        this.isMacOs26OrLater = isMacOs26OrLater
+        this.isMacOs13OrLater = isMacOs13OrLater
+    }
+
     override val platform: PlatformName get() = PlatformName.MACOS
 
     override fun supports(capability: Capability): Boolean =
-        if (capability == Capability.EXCLUSIVE_FULLSCREEN) {
-            isMacOs26OrLater()
-        } else {
-            capability in SUPPORTED_CAPABILITIES
+        when (capability) {
+            Capability.EXCLUSIVE_FULLSCREEN -> isMacOs26OrLater()
+            Capability.GAMEPAD -> isMacOs13OrLater()
+            else -> capability in SUPPORTED_CAPABILITIES
         }
 
-    override fun createEventLoop(config: EventLoopConfig): EventLoop = AppKitEventLoop(pointerNative)
+    override fun createEventLoop(config: EventLoopConfig): EventLoop =
+        AppKitEventLoop(pointerNative, gamepadFactory = AppKitKffiGamepadFactory(isMacOs13OrLater))
 
     private companion object {
         val SUPPORTED_CAPABILITIES: Set<Capability> = setOf(
@@ -108,23 +132,36 @@ public class AppKitToolkit() : DesktopToolkit {
  * commits pending AppKit window transactions. Frame pacing stops at this boundary: the loop waits
  * and dispatches per the control flow and [WindowEvent.RedrawRequested] originates from
  * [Window.requestRedraw]; no display link, vsync or presentation callback exists here, and
- * `CAMetalLayer` presentation remains renderer-owned.
+ * `CAMetalLayer` presentation remains renderer-owned. The internal `gamepadFactory` constructor seam
+ * injects the gamepad manager factory: production toolkits pass the macOS-13-gated kffi factory,
+ * while the existing native scenario drivers pass [NoAppKitGamepadFactory] and keep their exact
+ * previous behavior. The manager starts after AppKit launch and host creation and before `onStart`,
+ * drains on the loop thread after pointer events, and closes its observations then session during
+ * terminal cleanup before window teardown, so no gamepad callback can race the final window `Lost`
+ * or `onExit`.
  */
 public class AppKitEventLoop internal constructor(
     private val pointerNative: AppKitPointerNative,
     private val eventMask: NSEventMask,
     private val preStartHook: (AppKitSuspendController) -> Unit,
+    private val gamepadFactory: AppKitGamepadFactory,
 ) : EventLoop {
     internal constructor(pointerNative: AppKitPointerNative) : this(
         pointerNative,
         NSEventMask.NSEventMaskAny,
         {},
+        NoAppKitGamepadFactory,
     )
 
     internal constructor(
         pointerNative: AppKitPointerNative,
         eventMask: NSEventMask,
-    ) : this(pointerNative, eventMask, {})
+    ) : this(pointerNative, eventMask, {}, NoAppKitGamepadFactory)
+
+    internal constructor(
+        pointerNative: AppKitPointerNative,
+        gamepadFactory: AppKitGamepadFactory,
+    ) : this(pointerNative, NSEventMask.NSEventMaskAny, {}, gamepadFactory)
 
     @Volatile
     private var closed: Boolean = false
@@ -149,6 +186,7 @@ public class AppKitEventLoop internal constructor(
             var failure: Throwable? = null
             var suspendController: AppKitSuspendController? = null
             var suspendNotifications: AppKitSuspendNotifications? = null
+            var gamepadManager: AppKitGamepadManager? = null
 
             fun cleanup(action: () -> Unit) {
                 try {
@@ -185,6 +223,13 @@ public class AppKitEventLoop internal constructor(
                     nsApplication,
                     onTerminate = host::requestCloseFromApplication,
                 )
+                // Gamepads start after AppKit launch and host creation and before onStart, so the
+                // initial snapshot is already visible there. The factory opens no native session
+                // when the macOS 13+ gate fails; a native startup failure is fail-fast before
+                // startAttempted, like the pre-start hook.
+                val manager = gamepadFactory.create(onWakeUp = ::wakeUp)
+                gamepadManager = manager
+                host.gamepadSource = manager
                 startAttempted = true
                 application.onStart(host)
                 while (!host.exitRequested && !closed) {
@@ -198,6 +243,10 @@ public class AppKitEventLoop internal constructor(
                 // enqueue occlusion edges; already-queued edges are preserved for the drain below.
                 cleanup { suspendNotifications?.close() }
                 cleanup { suspendController?.close() }
+                // Gamepad observations then session close before window teardown, so no gamepad
+                // callback can race the final window Lost or onExit; close drops pending events
+                // without emitting synthetic disconnects.
+                cleanup { gamepadManager?.close() }
                 cleanup { host.closeAllWindows() }
                 // Final window and surface callbacks are delivered before onExit on every unwind
                 // path, so onExit observes closed windows and current == null.
@@ -345,11 +394,18 @@ internal object AppKitApplication {
     }
 }
 
-private class AppKitHost(
+internal class AppKitHost(
     private val onWakeUp: () -> Unit,
     pointerNative: AppKitPointerNative,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
+
+    /**
+     * Installed by the event loop after AppKit launch and before `onStart`; null when the macOS 13+
+     * gate opened no native gamepad factory. Internal so host wiring stays unit-testable; it is not
+     * part of the public ABI.
+     */
+    internal var gamepadSource: AppKitGamepadManager? = null
 
     private val windows: MutableList<AppKitWindow> = mutableListOf()
     private val readScreens: () -> List<ScreenReading> = AppKitScreens::read
@@ -425,7 +481,7 @@ private class AppKitHost(
 
     override fun displays(): DisplayTopology = topology
 
-    override fun gamepads(): GamepadSource? = null
+    override fun gamepads(): GamepadSource? = gamepadSource
 
     override fun wakeUp() {
         onWakeUp()
@@ -498,7 +554,7 @@ private class AppKitHost(
         failure?.let { throw it }
     }
 
-    fun drainDeviceEvents(): List<DeviceEvent> = pointerLocks.drain()
+    fun drainDeviceEvents(): List<DeviceEvent> = drainAppKitDeviceEvents(pointerLocks, gamepadSource)
 
     fun requestCloseFromApplication() {
         openWindows().forEach { window -> window.requestClose() }
@@ -519,3 +575,12 @@ private class AppKitHost(
     private fun wrongThread(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid(WINDOW_REQUEST_WRONG_THREAD))
 }
+
+/**
+ * The device-event drain composition: pointer events first, then gamepad events, preserving each
+ * source's own FIFO order. Extracted so the ordering is unit-testable without a native tap.
+ */
+internal fun drainAppKitDeviceEvents(
+    pointerLocks: AppKitPointerLockManager,
+    gamepadSource: AppKitGamepadManager?,
+): List<DeviceEvent> = pointerLocks.drain() + gamepadSource?.drain().orEmpty()

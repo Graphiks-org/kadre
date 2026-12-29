@@ -211,6 +211,7 @@ private fun runPreStartObserverFailureScenario() {
             controller.hiddenChanged(true)
             throw startupFailure
         },
+        gamepadFactory = NoAppKitGamepadFactory,
     )
     val driver = PreStartDriver()
     val failure = try {
