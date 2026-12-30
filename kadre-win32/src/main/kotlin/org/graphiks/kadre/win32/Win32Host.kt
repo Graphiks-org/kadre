@@ -30,6 +30,8 @@ import org.graphiks.kffi.win32.managed.Win32DisplayDeviceEvent
  */
 internal class Win32Host(
     internal val displayTracker: Win32DisplayTracker = Win32DisplayTracker(),
+    private val exclusiveRecoveries: Win32ExclusiveRecoveryRegistry =
+        Win32ExclusiveRecoveryRegistry { System.nanoTime() },
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
@@ -131,6 +133,35 @@ internal class Win32Host(
 
     internal fun rethrowGamepadFailure() {
         gamepadManager?.rethrowFailure()
+    }
+
+    /** Remaining time to the next exclusive retry, used to bound the native wait. */
+    internal val exclusiveRecoveryRemainingNanos: Long?
+        get() {
+            check(Thread.currentThread() === ownerThread) {
+                "Win32 exclusive recovery requires the event loop thread"
+            }
+            return exclusiveRecoveries.remainingUntilNextAttemptNanos()
+        }
+
+    /** Retries due leases on the owner thread; transient reports remain owned by the registry. */
+    internal fun retryExclusiveRecoveries() {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 exclusive recovery requires the event loop thread"
+        }
+        exclusiveRecoveries.retry()
+    }
+
+    /** Attempts every remaining owner once and reports unresolved terminal cleanup. */
+    internal fun closeExclusiveRecoveries() {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 exclusive recovery requires the event loop thread"
+        }
+        val report = exclusiveRecoveries.close()
+        if (report.failures.isEmpty() && report.pendingCount == 0) return
+        val detail = (listOf("pendingCount=${report.pendingCount}") + report.failures)
+            .joinToString("; ")
+        throw IllegalStateException("exclusive display recovery close failed: $detail")
     }
 
     override fun wakeUp() {

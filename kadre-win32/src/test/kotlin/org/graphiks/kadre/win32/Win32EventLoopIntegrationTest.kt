@@ -8,6 +8,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -18,6 +20,8 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
 import org.graphiks.kffi.win32.managed.Win32DpiAwareness
 import org.graphiks.kffi.win32.managed.Win32DpiContext
+import org.graphiks.kffi.win32.managed.Win32DisplayModeReleaseResult
+import org.graphiks.kffi.win32.managed.Win32DisplayModeTerminal
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
 class Win32EventLoopIntegrationTest {
@@ -209,6 +213,170 @@ class Win32EventLoopIntegrationTest {
     }
 
     @Test
+    fun dueRecoveryRunsBeforeLoopCallbacks() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val lease = integrationRecoveryLease()
+        val events = onLoopThread(registry) { loop ->
+            val callbacks = mutableListOf<String>()
+            loop.runBlocking(
+                object : Application {
+                    override fun onStart(host: ApplicationHost) {
+                        registry.add(lease)
+                        callbacks += "start"
+                        host.controlFlow = ControlFlow.Poll
+                    }
+
+                    override fun onAboutToWait(host: ApplicationHost) {
+                        callbacks += "wait:${lease.releaseCalls}"
+                        host.exit()
+                    }
+
+                    override fun onExit(host: ApplicationHost) {
+                        callbacks += "exit:${lease.releaseCalls}"
+                    }
+                },
+            )
+            callbacks
+        }
+
+        assertEquals(listOf("start", "wait:1", "exit:1"), events)
+        assertEquals(0, registry.pendingCount)
+    }
+
+    @Test
+    fun finalRecoveryRunsAfterOnExitAndReportsPendingOwners() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val lease = integrationRecoveryLease()
+        lease.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        val result = onLoopThread(registry) { loop ->
+            var releaseCallsAtExit = -1
+            val failure = assertFailsWith<IllegalStateException> {
+                loop.runBlocking(
+                    object : Application {
+                        override fun onStart(host: ApplicationHost) {
+                            registry.add(lease)
+                            host.exit()
+                        }
+
+                        override fun onExit(host: ApplicationHost) {
+                            releaseCallsAtExit = lease.releaseCalls
+                        }
+                    },
+                )
+            }
+            Triple(failure, releaseCallsAtExit, lease.releaseCalls)
+        }
+
+        assertEquals(0, result.second)
+        assertEquals(1, result.third)
+        assertEquals(1, registry.pendingCount)
+        assertTrue(result.first.message!!.contains("pendingCount=1"), result.first.message!!)
+        assertTrue(result.first.message!!.contains("Unknown"), result.first.message!!)
+    }
+
+    @Test
+    fun recoveryCloseFailureIsSuppressedBehindPrimaryFailure() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val lease = integrationRecoveryLease()
+        lease.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        val failure = onLoopThread(registry) { loop ->
+            assertFailsWith<IllegalArgumentException> {
+                loop.runBlocking(
+                    object : Application {
+                        override fun onStart(host: ApplicationHost) {
+                            registry.add(lease)
+                            throw IllegalArgumentException("primary startup failure")
+                        }
+                    },
+                )
+            }
+        }
+
+        assertEquals("primary startup failure", failure.message)
+        assertTrue(
+            failure.suppressed.any { error ->
+                error.message?.contains("pendingCount=1") == true
+            },
+            failure.suppressed.contentToString(),
+        )
+    }
+
+    @Test
+    fun sharedCallbackFailureKeepsPrimaryAndRunsFinalRecovery() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val lease = integrationRecoveryLease()
+        lease.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        val shared = IllegalStateException("shared callback failure")
+        val failure = onLoopThread(registry) { loop ->
+            assertFailsWith<IllegalStateException> {
+                loop.runBlocking(
+                    object : Application {
+                        override fun onStart(host: ApplicationHost) {
+                            host.controlFlow = ControlFlow.Poll
+                        }
+
+                        override fun onAboutToWait(host: ApplicationHost) {
+                            registry.add(lease)
+                            throw shared
+                        }
+
+                        override fun onExit(host: ApplicationHost) {
+                            throw shared
+                        }
+                    },
+                )
+            }
+        }
+
+        assertSame(shared, failure)
+        assertEquals(1, lease.releaseCalls)
+        assertEquals(1, registry.pendingCount)
+        assertTrue(
+            failure.suppressed.any { error ->
+                error.message?.contains("pendingCount=1") == true
+            },
+            failure.suppressed.contentToString(),
+        )
+    }
+
+    @Test
+    fun startupCloseStillReportsFinalRecoveryFailure() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val lease = integrationRecoveryLease()
+        lease.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        registry.add(lease)
+        val result = onLoopThread(registry, closeDuringStartup = true) { loop ->
+            var started = false
+            val failure = assertFailsWith<IllegalStateException> {
+                loop.runBlocking(
+                    object : Application {
+                        override fun onStart(host: ApplicationHost) {
+                            started = true
+                        }
+                    },
+                )
+            }
+            failure to started
+        }
+
+        assertEquals(false, result.second)
+        assertEquals(1, lease.releaseCalls)
+        assertTrue(result.first.message!!.contains("pendingCount=1"), result.first.message!!)
+    }
+
+    @Test
     fun perMonitorContextIsScopedToTheLoopAndCallerContextIsRestored() {
         onLoopThread { loop ->
             val callerContext = Win32DpiAwareness.currentThreadContext()
@@ -242,15 +410,40 @@ class Win32EventLoopIntegrationTest {
         }
     }
 
+    private fun integrationRecoveryLease(): FakeExclusiveLease {
+        val mode = exclusiveMode(key = 99L)
+        val sample = exclusiveSample(modes = listOf(mode), current = mode)
+        return FakeExclusiveLease(exclusiveTarget(sample, mode))
+    }
+
     /** Run on a daemon owner thread and bound every native scenario with a watchdog. */
-    private fun <T> onLoopThread(block: (EventLoop) -> T): T {
+    private fun <T> onLoopThread(
+        exclusiveRecoveries: Win32ExclusiveRecoveryRegistry? = null,
+        closeDuringStartup: Boolean = false,
+        block: (EventLoop) -> T,
+    ): T {
         val executor = Executors.newSingleThreadExecutor { task ->
             Thread(task, "kadre-win32-loop-test").apply { isDaemon = true }
         }
         val loopReference = AtomicReference<EventLoop>()
         val future = executor.submit(
             Callable {
-                val loop = Win32Toolkit().createEventLoop(EventLoopConfig())
+                val loop = if (exclusiveRecoveries == null) {
+                    Win32Toolkit().createEventLoop(EventLoopConfig())
+                } else {
+                    Win32EventLoop(
+                        ownerThread = Thread.currentThread(),
+                        gamepadMonitorOpener = FakeWin32GamepadMonitorOpener(
+                            beforeReturn = {
+                                if (closeDuringStartup) loopReference.get()?.close()
+                            },
+                        ).opener,
+                        displayTrackerFactory = {
+                            Win32DisplayTracker(read = { emptyList() })
+                        },
+                        exclusiveRecoveries = exclusiveRecoveries,
+                    )
+                }
                 loopReference.set(loop)
                 block(loop)
             },

@@ -42,4 +42,34 @@ class Win32TimeoutTest {
             win32TimeoutMillis(ControlFlow.WaitUntil(30.days), Duration.ZERO),
         )
     }
+
+    @Test
+    fun recoveryDeadlinesBoundWaitAndWaitUntil() {
+        val now = 1000.milliseconds
+        assertEquals(0, win32TimeoutMillis(ControlFlow.Poll, now, 5_000_000L))
+        assertEquals(-1, win32TimeoutMillis(ControlFlow.Wait, now))
+        assertEquals(0, win32TimeoutMillis(ControlFlow.Wait, now, 0L))
+        assertEquals(5, win32TimeoutMillis(ControlFlow.Wait, now, 5_000_000L))
+        assertEquals(
+            5,
+            win32TimeoutMillis(ControlFlow.WaitUntil(now + 16.milliseconds), now, 5_000_000L),
+        )
+        assertEquals(
+            16,
+            win32TimeoutMillis(ControlFlow.WaitUntil(now + 16.milliseconds), now, 20_000_000L),
+        )
+        assertEquals(
+            0,
+            win32TimeoutMillis(ControlFlow.WaitUntil(now), now, 5_000_000L),
+        )
+    }
+
+    @Test
+    fun recoverySubMillisecondsAndLongDelaysAreSafe() {
+        assertEquals(1, win32TimeoutMillis(ControlFlow.Wait, Duration.ZERO, 500L))
+        assertEquals(
+            Int.MAX_VALUE,
+            win32TimeoutMillis(ControlFlow.Wait, Duration.ZERO, Long.MAX_VALUE),
+        )
+    }
 }

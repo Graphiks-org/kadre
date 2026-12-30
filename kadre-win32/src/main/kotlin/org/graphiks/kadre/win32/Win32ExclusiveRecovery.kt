@@ -26,6 +26,15 @@ internal class Win32ExclusiveRecoveryRegistry(
 
     val pendingCount: Int get() = pending.size
 
+    /**
+     * Nanoseconds until the earliest retry, coerced to zero when due, or null when no lease is
+     * pending. The injected clock is shared with [retry], so the pump cannot mix clock epochs.
+     */
+    fun remainingUntilNextAttemptNanos(): Long? {
+        val nextAttempt = pending.minOfOrNull { it.nextAttemptNanos } ?: return null
+        return (nextAttempt - nowNanos()).coerceAtLeast(0L)
+    }
+
     fun add(lease: Win32DisplayModeLease) {
         if (pending.none { it.lease === lease }) {
             pending += PendingLease(lease, nextAttemptNanos = nowNanos())
