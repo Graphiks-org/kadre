@@ -23,6 +23,7 @@ class Win32ToolkitTest {
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.DISPLAY_HOTPLUG,
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,

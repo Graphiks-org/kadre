@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-/** Forks the read-only display inventory so native state is checked at process exit. */
+/** Forks read-only display scenarios so native state and callback cleanup are checked at exit. */
 class Win32DisplaysProcessTest {
     @BeforeTest
     fun nativeGate() {
@@ -18,7 +18,26 @@ class Win32DisplaysProcessTest {
     }
 
     @Test
-    fun inventoryIsReadOnlyAndMonitorHandlesAreStable() {
+    fun inventoryIsReadOnlyAndPublishesStableImmutableSnapshots() {
+        runScenario("inventory")
+    }
+
+    @Test
+    fun sentNotificationsAreClassifiedWithoutChangingDisplayState() {
+        runScenario("notifications")
+    }
+
+    @Test
+    fun waitWakesAndPublishesBeforeDisplayCallbacks() {
+        runScenario("loop")
+    }
+
+    @Test
+    fun sequentialRunsUseFreshDisplayBaselines() {
+        runScenario("sequential")
+    }
+
+    private fun runScenario(scenario: String) {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
             java,
@@ -26,7 +45,7 @@ class Win32DisplaysProcessTest {
             "-cp",
             System.getProperty("java.class.path"),
             "org.graphiks.kadre.win32.Win32DisplaysDriverKt",
-            "inventory",
+            scenario,
         )
             .redirectErrorStream(true)
             .start()
@@ -34,7 +53,7 @@ class Win32DisplaysProcessTest {
         val drain = Thread {
             process.inputStream.bufferedReader().forEachLine(lines::add)
         }.apply {
-            name = "win32-displays-inventory-output"
+            name = "win32-displays-$scenario-output"
             isDaemon = true
             start()
         }
@@ -54,12 +73,12 @@ class Win32DisplaysProcessTest {
         }
 
         val output = synchronized(lines) { lines.joinToString(System.lineSeparator()) }
-        assertTrue(reaped && !process.isAlive, "could not reap the inventory scenario:\n$output")
-        assertTrue(drain.isAlive.not(), "the inventory output drain did not finish:\n$output")
-        assertTrue(finished, "the inventory scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
-        assertEquals(0, process.exitValue(), "the inventory scenario failed:\n$output")
-        assertTrue("Exception in thread" !in output, "the inventory reported an uncaught exception:\n$output")
-        assertTrue("RESULT ok" in output, "the inventory never reported RESULT ok:\n$output")
+        assertTrue(reaped && !process.isAlive, "could not reap the display scenario:\n$output")
+        assertTrue(!drain.isAlive, "the display output drain did not finish:\n$output")
+        assertTrue(finished, "the display scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
+        assertEquals(0, process.exitValue(), "the display scenario failed:\n$output")
+        assertTrue("Exception in thread" !in output, "uncaught callback failure:\n$output")
+        assertTrue("RESULT ok" in output, "the display scenario never reported RESULT ok:\n$output")
     }
 
     private companion object {

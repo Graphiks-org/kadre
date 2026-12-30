@@ -154,6 +154,20 @@ Modifier/toggle transitions and unmatched releases expose `null`, while dead
 keys expose `Key.Dead` without driving composition. The current KFFI snapshot
 does not provide a standalone dead-key accent. Real IME, AZERTY/AltGr and
 dead-key hardware validation remains manual.
+`kadre-win32` publishes immutable `MonitorSnapshot` topologies and delivers
+`DisplayEvent.Added`, `Changed` and `Removed` through
+`Capability.DISPLAY_HOTPLUG`. Initial monitors are visible during `onStart`.
+Canonical QDC `monitorDevicePath` values joined to GDI device names correlate
+presence; `HMONITOR`, friendly names and enumeration order never allocate an ID.
+An owned hidden HWND copies arrival/removal payloads, consecutive notifications
+are coalesced into one loop-thread sample, and the final topology is published
+before application callbacks. Retired presences receive a fresh process-local
+ID on reappearance, even when the canonical path and portable values are
+unchanged. A coherent zero inventory publishes an empty topology. Clone,
+duplicate, missing or ambiguous mappings fail closed and retain the last good
+topology; close emits no synthetic removal. Unobserved ABA transitions between
+native calls cannot be excluded, and physical unplug/replug is not claimed as
+hardware-certified. Mixed-DPI logical bounds remain `null`.
 `kadre-win32` also exposes standard XInput gamepads through `GamepadSource` and
 `Capability.GAMEPAD`. Initial pads are visible during `onStart`; `Connected` is
 followed by the recognized button/axis snapshot in stable enum order, and native

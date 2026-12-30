@@ -8,6 +8,8 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.win32.managed.Win32ControlWindow
 import org.graphiks.kffi.win32.managed.Win32DpiAwareness
 import org.graphiks.kffi.win32.managed.Win32DpiContext
+import org.graphiks.kffi.win32.managed.Win32DisplayDeviceEvent
+import org.graphiks.kffi.win32.managed.Win32DisplayNotification
 import org.graphiks.kffi.win32.managed.Win32XInputMonitor
 
 /** Owner-thread event loop for the Win32 runtime. */
@@ -15,6 +17,12 @@ internal class Win32EventLoop(
     private val ownerThread: Thread,
     private val gamepadMonitorOpener: Win32GamepadMonitorOpener = { onFailure, onEvent ->
         Win32XInputMonitor.open(onFailure = onFailure, onEvent = onEvent)
+    },
+    private val displayTrackerFactory: () -> Win32DisplayTracker = { Win32DisplayTracker() },
+    private val openDisplayNotifications: (
+        (Win32DisplayNotification, Win32DisplayDeviceEvent?) -> Unit
+    ) -> Win32DisplayNotificationSource = { onNotification ->
+        Win32DisplayNotificationSource.open(onNotification)
     },
 ) : EventLoop {
     private val closed = AtomicBoolean(false)
@@ -31,9 +39,11 @@ internal class Win32EventLoop(
         check(!closed.get()) { "this event loop has been closed" }
         check(running.compareAndSet(false, true)) { "this event loop is already running" }
 
-        val host = Win32Host(onWakeUp = ::wakeUp)
+        val displayTracker = displayTrackerFactory()
+        val host = Win32Host(displayTracker = displayTracker, onWakeUp = ::wakeUp)
         var messagePump: Win32MessagePump? = null
         var textRuntime: Win32TextRuntime? = null
+        var displayNotifications: Win32DisplayNotificationSource? = null
         var started = false
         var dpiContextToRestore: Win32DpiContext? = null
         try {
@@ -71,11 +81,18 @@ internal class Win32EventLoop(
             )
             messagePump = createdPump
             pump = createdPump
+            val createdDisplayNotifications = openDisplayNotifications { _, deviceEvent ->
+                host.enqueueDisplayRefresh(deviceEvent)
+                createdPump.wakeUp()
+            }
+            displayNotifications = createdDisplayNotifications
+            host.openDisplays()
             host.openGamepads(
                 opener = gamepadMonitorOpener,
                 isCancelled = { closed.get() },
             )
             if (closed.get()) return
+            createdDisplayNotifications.rethrowFailure()
 
             application.onStart(host)
             started = true
@@ -89,6 +106,7 @@ internal class Win32EventLoop(
                 // A secondary-thread close wins over any queued application callback.
                 if (closed.get()) break
                 createdTextRuntime.rethrowFailure()
+                createdDisplayNotifications.rethrowFailure()
                 host.rethrowGamepadFailure()
                 if (result == Win32PumpResult.QUIT) host.exit()
                 host.dispatchPending(application, isCancelled = { closed.get() })
@@ -113,12 +131,17 @@ internal class Win32EventLoop(
                 host.clearQueue()
                 try {
                     try {
-                        textRuntime?.close()
+                        displayNotifications?.close()
                     } finally {
-                        messagePump?.close()
+                        try {
+                            textRuntime?.close()
+                        } finally {
+                            messagePump?.close()
+                        }
                     }
                 } finally {
                     pump = null
+                    displayNotifications = null
                     running.set(false)
                     wakeUpRequested.set(false)
                     val originalDpiContext = dpiContextToRestore

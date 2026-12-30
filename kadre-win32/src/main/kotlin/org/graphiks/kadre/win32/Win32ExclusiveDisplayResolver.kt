@@ -39,7 +39,7 @@ internal fun interface Win32ExclusiveTargetResolver {
  * current-settings key is not accepted by the display-mode lease.
  */
 internal class Win32ExclusiveDisplayResolver(
-    private val topology: Win32DisplayTopology,
+    private val tracker: Win32DisplayTracker,
     private val readSamples: () -> List<Win32DisplaySample> = ::readWin32Displays,
 ) : Win32ExclusiveTargetResolver {
     override fun resolve(
@@ -48,7 +48,11 @@ internal class Win32ExclusiveDisplayResolver(
     ): RequestResult<Win32ExclusiveTarget> = try {
         when (val selected = selectMonitor(windowBounds, request.monitor)) {
             is RequestResult.Failure -> selected
-            is RequestResult.Success -> resolveDisplay(selected.value, request.mode)
+            is RequestResult.Success -> resolveDisplay(
+                selected.value,
+                request.mode,
+                windowBounds.takeIf { request.monitor == null },
+            )
         }
     } catch (failure: RuntimeException) {
         RequestResult.Failure(
@@ -59,9 +63,9 @@ internal class Win32ExclusiveDisplayResolver(
     private fun selectMonitor(
         windowBounds: Win32WindowRect?,
         requested: Monitor?,
-    ): RequestResult<Win32Monitor> {
+    ): RequestResult<Win32DisplaySample> {
         if (requested != null) {
-            val current = topology.currentMonitor(requested)
+            val current = tracker.currentSample(requested)
                 ?: return RequestResult.Failure(
                     RequestError.Invalid("the monitor is not one of the current displays"),
                 )
@@ -72,25 +76,47 @@ internal class Win32ExclusiveDisplayResolver(
                 RequestError.Invalid("window monitor bounds are required when no monitor is requested"),
             )
         }
-        val current = topology.monitors().filterIsInstance<Win32Monitor>().firstOrNull {
-            it.reading.bounds() == windowBounds
-        } ?: return RequestResult.Failure(
-            RequestError.Invalid("the window bounds do not match a current display"),
-        )
-        return RequestResult.Success(current)
+        val matches = tracker.currentSamples().filter { it.bounds() == windowBounds }
+        if (matches.size != 1) {
+            return RequestResult.Failure(
+                RequestError.Invalid("the window bounds do not match exactly one current display"),
+            )
+        }
+        return RequestResult.Success(matches.single())
     }
 
     private fun resolveDisplay(
-        monitor: Win32Monitor,
+        monitor: Win32DisplaySample,
         requestedMode: VideoMode?,
+        requiredWindowBounds: Win32WindowRect?,
     ): RequestResult<Win32ExclusiveTarget> {
-        val display = readSamples().firstOrNull {
-            it.monitor == monitor.identity &&
-                it.deviceName == monitor.reading.deviceName &&
-                it.bounds() == monitor.reading.bounds()
-        } ?: return RequestResult.Failure(
-            RequestError.Invalid("the monitor changed or disappeared during resolution"),
+        val identity = monitor.identity ?: return RequestResult.Failure(
+            RequestError.Invalid("the monitor has no canonical presence identity"),
         )
+        val freshSamples = readSamples()
+        if (requiredWindowBounds != null) {
+            val boundsMatches = freshSamples.filter { it.bounds() == requiredWindowBounds }
+            if (boundsMatches.size != 1 || boundsMatches.single().identity != identity) {
+                return RequestResult.Failure(
+                    RequestError.Invalid(
+                        "the window bounds do not match exactly one fresh display " +
+                            "for the selected presence",
+                    ),
+                )
+            }
+        }
+        val identityMatches = freshSamples.filter { it.identity == identity }
+        if (identityMatches.size != 1) {
+            return RequestResult.Failure(
+                RequestError.Invalid("the monitor changed or disappeared during resolution"),
+            )
+        }
+        val display = identityMatches.single()
+        if (display.deviceName != monitor.deviceName || display.bounds() != monitor.bounds()) {
+            return RequestResult.Failure(
+                RequestError.Invalid("the monitor changed or disappeared during resolution"),
+            )
+        }
         val device = display.deviceName
         if (device.isNullOrBlank()) {
             return RequestResult.Failure(
@@ -128,6 +154,11 @@ internal class Win32ExclusiveDisplayResolver(
                     "the requested $requested is ambiguous on $device: " +
                         "${identities.size} native identities share it",
                 ),
+            )
+        }
+        if (tracker.currentSamples().none { it.identity == identity }) {
+            return RequestResult.Failure(
+                RequestError.Invalid("the monitor presence ended during resolution"),
             )
         }
         return RequestResult.Success(
