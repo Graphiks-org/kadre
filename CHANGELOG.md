@@ -10,6 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- The `Kadre CI retry` workflow (`.github/workflows/ci-retry.yml`) automatically
+  re-runs the `build-and-test` job on `macos-26` when GitHub cancels it before a
+  hosted arm64 runner acquires it (zero steps, `runner_id` 0), so each run gets
+  at least two attempts bounded at three; the cause and the manual
+  `gh run rerun <run-id> --failed` recipe are documented in `CONTRIBUTING.md`.
+  CI configuration and documentation only, no product code change.
 - `WindowAttributes` gains an `activateOnShow` property, so its constructor,
   `copy` and component (`component11`) signatures change; existing binaries are
   incompatible and must be recompiled against the new ABI.

@@ -97,6 +97,30 @@ Before submitting a PR, make sure:
 ./gradlew :docs:embedDokkaIntoMkDocs
 ```
 
+### CI runner availability (macOS)
+
+`build-and-test` runs on the GitHub-hosted `macos-26` label (arm64). During
+hosted macOS arm64 runner shortages, GitHub can leave the job queued and then
+cancel it before any runner acquires it: the job shows zero steps, `runner_id`
+0 and the annotation "The job was not acquired by Runner of type hosted", and
+the run conclusion becomes `failure` even though the Win32 and Wayland jobs
+stay green. This is an infrastructure failure, not a code failure.
+
+The `Kadre CI retry` workflow (`.github/workflows/ci-retry.yml`) watches
+completed `Kadre CI` runs and automatically re-runs `build-and-test` when it
+detects that signature, so a run gets at least two attempts (bounded at three)
+without manual intervention. Real code failures and manual cancellations are
+never re-run automatically. GitHub only registers `workflow_run` triggers from
+workflow files on the default branch, so the automation starts once that file
+is merged to `master`.
+
+When the automation is not active, re-run the failed jobs one by one until the
+run turns green:
+
+```bash
+gh run rerun <run-id> --failed
+```
+
 ### Conventional Commits
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/).

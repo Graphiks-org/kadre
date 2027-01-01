@@ -10,6 +10,17 @@ on:
 
 jobs:
   build-and-test:
+    # Hosted macOS arm64 runner shortage: GitHub can cancel this job while it is
+    # still queued, before any runner acquires it (annotation "The job was not
+    # acquired by Runner of type hosted", zero steps, runner_id 0), which turns
+    # the run conclusion into "failure" even though the Win32 and Wayland jobs
+    # stay green. This is an infrastructure failure, never a code failure.
+    # The "Kadre CI retry" workflow (.github/workflows/ci-retry.yml) detects that
+    # signature on completed runs and re-runs this job automatically (at least
+    # two attempts, bounded at three). Manual recipe while the automation is not
+    # active yet: re-run the failed jobs one by one with
+    # `gh run rerun <run-id> --failed` until the run turns green.
+    # See CONTRIBUTING.md, "CI runner availability (macOS)".
     runs-on: macos-26
     
     steps:
