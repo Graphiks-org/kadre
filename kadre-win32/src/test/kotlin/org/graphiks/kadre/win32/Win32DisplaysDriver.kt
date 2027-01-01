@@ -16,6 +16,9 @@ import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.DisplayEvent
+import org.graphiks.kadre.LogicalBounds
+import org.graphiks.kadre.LogicalPosition
+import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MonitorId
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
@@ -80,6 +83,8 @@ private fun verifyInventory() {
     val nativePrimary = monitors.single { host.currentDisplaySample(it)?.primary == true }
     check(primary === nativePrimary) { "primary does not use the native primary snapshot" }
     check(!nativePrimary.name.isNullOrEmpty()) { "the primary device name is missing" }
+    val primarySample = checkNotNull(host.currentDisplaySample(nativePrimary))
+    val uniformScale = monitors.all { it.scale == primary.scale }
 
     for (monitor in monitors) {
         val native = checkNotNull(host.currentDisplaySample(monitor)) {
@@ -89,6 +94,24 @@ private fun verifyInventory() {
         check(monitor.sizePx == native.sizePx)
         check(monitor.sizePx.width > 0 && monitor.sizePx.height > 0)
         check(monitor.scale == native.scale)
+        if (uniformScale) {
+            val scale = native.scale.value
+            val expected = LogicalBounds(
+                origin = LogicalPosition(
+                    (native.left.toLong() - primarySample.left.toLong()) / scale,
+                    (native.top.toLong() - primarySample.top.toLong()) / scale,
+                ),
+                size = LogicalSize(
+                    native.sizePx.width / scale,
+                    native.sizePx.height / scale,
+                ),
+            )
+            check(monitor.bounds == expected) {
+                "uniform-scale bounds differ for ${native.monitor}: ${monitor.bounds} != $expected"
+            }
+        } else {
+            check(monitor.bounds == null) { "mixed-DPI bounds were fabricated for ${native.monitor}" }
+        }
         val modes = monitor.videoModes()
         val current = monitor.currentVideoMode()
         if (current != null) check(modes.contains(current)) {

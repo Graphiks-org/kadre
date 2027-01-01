@@ -60,7 +60,7 @@ remain the authoritative API check; the enum is the diagnostic summary.
 | `WINDOW_CHROME` | Yes | Title, visibility, resizable state, decorations and stacking level on owned windows. |
 | `WINDOW_POSITION` | Yes | Programmatic outer-frame positioning in logical coordinates. |
 | `DECORATIONS` | Yes | Runtime decorated/resizable style updates with client-size preservation. |
-| `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. |
+| `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. `Monitor.bounds` is computed for single-scale topologies and remains `null` for mixed DPI. |
 | `DISPLAY_HOTPLUG` | Yes | `DisplayEvent` delivery with fresh immutable snapshots and non-null process-local monitor IDs. Physical unplug/replug is not hardware-certified. |
 | `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key hardware layouts remain manual validation. |
 | `POINTER` | Yes | Movement, buttons, entry/leave, drag capture and line/pixel scrolling. |

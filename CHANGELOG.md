@@ -84,8 +84,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   retain the last good topology. Earlier topologies never mutate, and close
   drops pending display events without synthetic removals. Unobserved ABA
   transitions between native calls cannot be excluded; physical unplug/replug
-  is not hardware-certified. Mixed-DPI logical bounds remain `null`. No public
-  ABI change is introduced.
+  is not hardware-certified. `Monitor.bounds` is computed from the complete
+  native rectangles for single-scale topologies, with a primary-relative origin
+  and exact fractional logical sizes. Mixed-DPI topologies keep `null` bounds
+  rather than fabricating a global origin. No public ABI change is introduced.
 - The Win32 backend exposes standard XInput gamepads through
   `Capability.GAMEPAD` and a non-null `ApplicationHost.gamepads()` during
   `onStart`. Initial pads are visible there; each `Connected` is followed by
