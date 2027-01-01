@@ -36,11 +36,20 @@ internal class WaylandWindow(
     internal val backend: WaylandWindowBackend,
     private val attributes: WindowAttributes,
     private val deliver: (WaylandWindow, WindowEvent) -> Unit,
-    private val wakeUp: () -> Unit,
+    private val closeQueue: WaylandCloseQueue,
+    private val wakeUp: () -> Boolean,
 ) : Window {
 
+    private val lifecycle = WaylandWindowLifecycle()
+
+    internal val closeCommand = WaylandCloseCommand(lifecycle) {
+        WaylandWindowCleanup(cleanupSteps()).destroy()
+    }
+
+    val isClosed: Boolean get() = !lifecycle.isOpen
+
     internal val surfaceHost: WaylandSurfaceHost =
-        WaylandSurfaceHost(attributes.size.toPhysical(ScaleFactor.ONE))
+        WaylandSurfaceHost(attributes.size.toPhysical(ScaleFactor.ONE), lifecycle::isOpen)
 
     override val surface: SurfaceHost get() = surfaceHost
 
@@ -73,9 +82,6 @@ internal class WaylandWindow(
     private var observedDecorationMode: WaylandDecorationMode? = null
 
     private var clientSideWarningPrinted: Boolean = false
-
-    var isClosed: Boolean = false
-        private set
 
     /**
      * Attach the compositor-side handlers. Must run before the first commit.
@@ -128,31 +134,53 @@ internal class WaylandWindow(
     override fun requestRedraw() {
         if (isClosed || redrawRequested) return
         redrawRequested = true
-        wakeUp()
+        // Best-effort wake: a failed signal only delays delivery to the loop's next turn and the
+        // request flag is already set, so the failure is reported rather than thrown. These have no
+        // error channel; close() is the checked variant that records the failure on the queue.
+        if (!wakeUp()) {
+            System.err.println("kadre: redraw wakeup failed for window ${id.raw}")
+        }
     }
 
     override fun requestClose() {
         if (isClosed || closeRequested) return
         closeRequested = true
-        wakeUp()
+        if (!wakeUp()) {
+            System.err.println("kadre: close-request wakeup failed for window ${id.raw}")
+        }
     }
 
+    /**
+     * Enqueue the destruction and return: the native proxies are closed on the event-loop thread,
+     * not on the calling thread. The first offer wins the lifecycle CAS; later calls are an
+     * idempotent no-op. The handle is invalidated immediately so a call beginning after this
+     * returns never observes it again.
+     */
     override fun close() {
-        if (isClosed) return
-        isClosed = true
-        redrawRequested = false
-        closeRequested = false
+        closeQueue.offer(closeCommand) {
+            if (!wakeUp()) {
+                throw IllegalStateException("Wayland close wakeup failed for window ${id.raw}")
+            }
+        }
         surfaceHost.invalidate()
-        listeners.forEach { listener -> listener.revoke() }
-        listeners.clear()
-        // Wire order is decoration, toplevel, xdg_surface, wl_surface: the decoration role is
-        // destroyed before the toplevel it decorates. The manager belongs to the client.
-        decoration?.close()
-        decoration = null
-        observedDecorationMode = null
-        backend.toplevel.close()
-        backend.xdgSurface.close()
-        backend.surface.close()
+    }
+
+    /**
+     * The destruction steps in wire order: listeners, decoration, toplevel, xdg-surface, surface.
+     * The decoration role is destroyed before the toplevel it decorates; the manager belongs to
+     * the client. Every step is attempted by [WaylandWindowCleanup], which preserves the first
+     * failure and attaches later ones as suppressed.
+     */
+    private fun cleanupSteps(): List<() -> Unit> = buildList {
+        listeners.forEach { listener -> add { listener.revoke() } }
+        add {
+            decoration?.close()
+            decoration = null
+            observedDecorationMode = null
+        }
+        add { backend.toplevel.close() }
+        add { backend.xdgSurface.close() }
+        add { backend.surface.close() }
     }
 
     internal fun consumeRedrawRequest(): Boolean {
@@ -269,12 +297,11 @@ internal class WaylandWindow(
  * [current] answers `null` unless [isOpen] still reports the lifecycle `OPEN`, so a call beginning
  * after `close()` returns never observes the handle again. A call overlapping the close can still
  * return the previously borrowed handle: borrowed renderer handles cannot be revoked, and using one
- * after logical close is forbidden. The default `{ true }` query only keeps the existing production
- * call site compiling; the close integration passes `lifecycle::isOpen` and removes the default.
+ * after logical close is forbidden.
  */
 internal class WaylandSurfaceHost(
     initialSize: PhysicalSize,
-    private val isOpen: () -> Boolean = { true },
+    private val isOpen: () -> Boolean,
 ) : SurfaceHost {
 
     @Volatile

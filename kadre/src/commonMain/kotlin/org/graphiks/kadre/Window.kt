@@ -197,6 +197,13 @@ public interface Window : AutoCloseable {
      *
      * Unlike the chrome requests, close has no [RequestResult] channel: on AppKit it must run on
      * the process main thread, and an off-main-thread call throws instead of reporting an error.
+     *
+     * On Wayland, this method may be called from any thread. Logical close and
+     * [SurfaceHost.current] invalidation are immediate; native destruction is asynchronous
+     * and runs on the event-loop thread on a later turn or during loop teardown. Do not use
+     * a previously borrowed native handle after logical close. Other Wayland native window
+     * operations remain event-loop-thread-only. Other backends retain their documented
+     * threading contracts.
      */
     override fun close()
 }
