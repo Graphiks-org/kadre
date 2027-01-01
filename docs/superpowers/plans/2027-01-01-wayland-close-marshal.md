@@ -4,7 +4,7 @@
 
 **Goal:** Make Wayland `Window.close()` callable from any thread, immediately invalidate the logical window/surface, and destroy each native proxy exactly once on the event-loop thread.
 
-**Architecture:** An atomic per-window lifecycle is linearized inside a loop-owned MPSC close queue. Public `close()` only transitions `OPEN -> CLOSE_QUEUED`, invalidates the surface handle, enqueues one command and signals the loop. The loop drains commands after `dispatchPending()` and before configure mutations, tracker delivery or application callbacks; teardown cuts off submissions and sweeps every registered window through the same destruction path.
+**Architecture:** An atomic per-window lifecycle is linearized inside a loop-owned MPSC close queue. Public `close()` only transitions `OPEN -> CLOSE_QUEUED`, invalidates the surface handle, enqueues one command and signals the loop. The loop drains commands in the incremental order `dispatchPending` (with `isClosed`-guarded configure upcalls) -> close queue -> `tracker.drainBatch` -> application callbacks; PR2 owns the separate post-close configure-mutation drain and the full five-phase order. Teardown cuts off submissions and sweeps every registered window through the same destruction path.
 
 **Tech Stack:** Kotlin/JVM 25, `AtomicReference`, `ConcurrentLinkedQueue`, Kadre internal ports, kffi Wayland/Posix, kotlin.test/JUnit 5, Docker/sway/`WAYLAND_DEBUG`.
 
@@ -16,7 +16,8 @@
 - Lifecycle: `OPEN -> CLOSE_QUEUED -> DESTROYING -> CLOSED`. The first CAS wins; every public close, including on the loop thread, queues destruction rather than destroying inline.
 - `SurfaceHost.current` returns `null` unless the lifecycle is `OPEN`. Already borrowed renderer handles cannot be revoked; their use after logical close is forbidden by KDoc.
 - Other native window operations remain owner-thread-only. This PR documents a Wayland-specific close guarantee, not a new portable cross-backend contract.
-- Drain order: `dispatchPending -> close queue -> configure mutations -> tracker.drainBatch -> application callbacks`.
+- Drain order (PR1 increment): `dispatchPending` with `isClosed`-guarded configure upcalls -> close queue -> `tracker.drainBatch` -> application callbacks. PR2 owns the separate post-close configure-mutation drain and the full five-phase order (`dispatchPending -> close queue -> configure mutations -> tracker.drainBatch -> application callbacks`).
+- Known PR1 limitation (M2): a worker `close()` can linearize after an `isClosed` read in a configure upcall but before that upcall's `ackConfigure`/`commit`. Proxies remain alive until `dispatchPending()` returns and the close queue drains, so there is no destruction use-after-free; the residual ack/commit window is not claimed to be impossible. PR2's configure-mutation relocation owns the full ordering.
 - Teardown sweeps all registered windows, including `OPEN` and `CLOSE_QUEUED`; never filter the final sweep through `openWindows()`. After the sweep, late close is an idempotent no-op with no arbitrary-thread inline fallback.
 - Destruction order is listeners, decoration, toplevel, xdg-surface, surface. Attempt every step, preserve the first failure and attach later failures as `suppressed`; never transition back to `CLOSE_QUEUED`.
 - Partial proxies created before a `WaylandWindow` exists are cleaned on the owner thread in `createWindow`. Once a window exists, including installation failure, its destruction uses the close queue.
@@ -488,24 +489,25 @@ Add:
 private val closeQueue = WaylandCloseQueue()
 
 override fun drainCloseCommands() {
-    val (commands, failures) = closeQueue.drain()
-    destroyCommands(commands, failures)
+    destroyCloseCommands(closeQueue.drain())
 }
 
 override fun cutOffAndDestroyWindows() {
-    val (commands, failures) = closeQueue.cutOffAndSweep()
-    destroyCommands(commands, failures)
+    destroyCloseCommands(closeQueue.cutOffAndSweep())
 }
+```
 
-private fun destroyCommands(
-    commands: List<WaylandCloseCommand>,
-    failures: List<Throwable>,
+Top-level in `WaylandHost.kt`, outside the host class, and shared with the Step 6 fake so production and test use one destruction/aggregation path:
+
+```kotlin
+internal fun destroyCloseCommands(
+    result: Pair<List<WaylandCloseCommand>, List<Throwable>>,
 ) {
-    val allFailures = failures.toMutableList()
-    for (command in commands) {
-        try { command.destroyOnLoop() } catch (failure: Throwable) { allFailures += failure }
+    val failures = result.second.toMutableList()
+    for (command in result.first) {
+        try { command.destroyOnLoop() } catch (failure: Throwable) { failures += failure }
     }
-    throwCombinedFailures(allFailures)
+    throwCombinedFailures(failures)
 }
 ```
 
@@ -589,16 +591,8 @@ private class FakeHost : WaylandHostOps {
     override fun dispatchRequests(application: Application): Int = 0
     override fun terminate(application: Application) { exitRequested = true }
     override fun clearQueue() {}
-    override fun drainCloseCommands() = destroy(closeQueue.drain())
-    override fun cutOffAndDestroyWindows() = destroy(closeQueue.cutOffAndSweep())
-
-    private fun destroy(result: Pair<List<WaylandCloseCommand>, List<Throwable>>) {
-        val failures = result.second.toMutableList()
-        for (command in result.first) {
-            try { command.destroyOnLoop() } catch (failure: Throwable) { failures += failure }
-        }
-        throwCombinedFailures(failures)
-    }
+    override fun drainCloseCommands() = destroyCloseCommands(closeQueue.drain())
+    override fun cutOffAndDestroyWindows() = destroyCloseCommands(closeQueue.cutOffAndSweep())
 }
 
 private class FakeDisplay : WaylandDisplayOps {
