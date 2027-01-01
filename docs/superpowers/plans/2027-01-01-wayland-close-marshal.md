@@ -385,6 +385,8 @@ git commit -m "fix(kadre): tie Wayland surface handles to close lifecycle"
 
 ### Task 4: Integrate close with window, host and event-loop ports
 
+*Amended before dispatch (user ruling: “TDD Task4, characterization Task5”): write the Step 6 tests/fixtures and observe their expected RED before the Step 1–5 production changes, then observe GREEN in Step 7. The numbered steps define scope and content, not permission to skip RED.*
+
 **Files:**
 - Create: `kadre-wayland/src/main/kotlin/org/graphiks/kadre/wayland/WaylandEventLoopPorts.kt`
 - Modify: `WaylandWindow.kt`, `WaylandHost.kt`, `WaylandEventLoop.kt`, `WaylandToolkit.kt`
@@ -691,6 +693,8 @@ git commit -m "fix(kadre): marshal Wayland window close onto event loop"
 ---
 
 ### Task 5: Add the bounded real-compositor close-marshal scenario
+
+*Amended before dispatch (user ruling: “TDD Task4, characterization Task5”): this native scenario is characterization/verification. A first-run GREEN is allowed and must be recorded explicitly; do not fabricate a RED. Scope and final behavior are unchanged.*
 
 **Files:**
 - Create: `kadre-wayland/src/test/kotlin/org/graphiks/kadre/wayland/WaylandCloseDriver.kt`
