@@ -1,6 +1,8 @@
 package org.graphiks.kadre.win32
 
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.Modifiers
+import org.graphiks.kadre.NamedKey
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.Scancode
 import org.graphiks.kffi.win32.managed.Win32KeyboardSnapshot
@@ -230,6 +232,95 @@ internal fun win32Modifiers(snapshot: Win32KeyboardSnapshot): Modifiers {
     if (snapshot.capsLock) bits = bits or Modifiers.CAPS_LOCK
     if (snapshot.numLock) bits = bits or Modifiers.NUM_LOCK
     return Modifiers(bits)
+}
+
+/**
+ * Converts the layout translation copied by KFFI into the portable logical-key vocabulary.
+ * Modifier and toggle transitions expose `null`.
+ * A pressed key whose translation cannot be represented returns [Key.Unidentified]. Dead-key
+ * composition remains owned by the text input session, and this mapping retains no composition
+ * state. A release is handled by [Win32KeyboardInput], which reuses its stored press value.
+ */
+internal fun win32LogicalKey(
+    snapshot: Win32KeyboardSnapshot,
+    physical: PhysicalKey,
+): Key? {
+    if (!snapshot.packet.pressed || isWin32ModifierKey(snapshot, physical)) return null
+    val translation = snapshot.translation
+    if (translation.deadKey) {
+        return Key.Dead(translation.characters?.singleOrNull())
+    }
+    val text = translation.characters
+    if (text?.length == 1) {
+        val character = text[0]
+        if (character.isPrintableLogicalKey()) return Key.Character(character)
+    }
+    if (text.isNullOrEmpty() || text.length == 1) {
+        win32NamedKey(physical)?.let { return Key.Named(it) }
+    }
+    return Key.Unidentified
+}
+
+private fun Char.isPrintableLogicalKey(): Boolean =
+    this >= ' ' && this !in '\u007F'..'\u009F' &&
+        this !in '\uD800'..'\uDFFF' && this !in '\uF700'..'\uF8FF'
+
+/** Layout-independent names only. Space deliberately stays a translated character. */
+private fun win32NamedKey(physical: PhysicalKey): NamedKey? {
+    val scancode = (physical as? PhysicalKey.Named)?.code ?: return null
+    return when (scancode) {
+        Scancode.ENTER, Scancode.NUMPAD_ENTER -> NamedKey.ENTER
+        Scancode.TAB -> NamedKey.TAB
+        Scancode.ESCAPE -> NamedKey.ESCAPE
+        Scancode.BACKSPACE -> NamedKey.BACKSPACE
+        Scancode.DELETE -> NamedKey.DELETE
+        Scancode.INSERT -> NamedKey.INSERT
+        Scancode.HOME -> NamedKey.HOME
+        Scancode.END -> NamedKey.END
+        Scancode.PAGE_UP -> NamedKey.PAGE_UP
+        Scancode.PAGE_DOWN -> NamedKey.PAGE_DOWN
+        Scancode.ARROW_UP -> NamedKey.ARROW_UP
+        Scancode.ARROW_DOWN -> NamedKey.ARROW_DOWN
+        Scancode.ARROW_LEFT -> NamedKey.ARROW_LEFT
+        Scancode.ARROW_RIGHT -> NamedKey.ARROW_RIGHT
+        Scancode.F1 -> NamedKey.F1
+        Scancode.F2 -> NamedKey.F2
+        Scancode.F3 -> NamedKey.F3
+        Scancode.F4 -> NamedKey.F4
+        Scancode.F5 -> NamedKey.F5
+        Scancode.F6 -> NamedKey.F6
+        Scancode.F7 -> NamedKey.F7
+        Scancode.F8 -> NamedKey.F8
+        Scancode.F9 -> NamedKey.F9
+        Scancode.F10 -> NamedKey.F10
+        Scancode.F11 -> NamedKey.F11
+        Scancode.F12 -> NamedKey.F12
+        else -> null
+    }
+}
+
+private fun isWin32ModifierKey(
+    snapshot: Win32KeyboardSnapshot,
+    physical: PhysicalKey,
+): Boolean {
+    if (when (snapshot.packet.virtualKey) {
+        0x10, 0x11, 0x12, 0x14, 0x5B, 0x5C, 0x90, 0x91,
+        0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5,
+        -> true
+        else -> false
+    }) {
+        return true
+    }
+    return when ((physical as? PhysicalKey.Named)?.code) {
+        Scancode.SHIFT_LEFT, Scancode.SHIFT_RIGHT,
+        Scancode.CONTROL_LEFT, Scancode.CONTROL_RIGHT,
+        Scancode.ALT_LEFT, Scancode.ALT_RIGHT,
+        Scancode.META_LEFT, Scancode.META_RIGHT,
+        Scancode.CAPS_LOCK, Scancode.NUM_LOCK, Scancode.SCROLL_LOCK,
+        Scancode.ISO_LEVEL3_SHIFT,
+        -> true
+        else -> false
+    }
 }
 
 private fun win32Scan(scanCode: Int, extended: Boolean = false): Win32KeyCode =

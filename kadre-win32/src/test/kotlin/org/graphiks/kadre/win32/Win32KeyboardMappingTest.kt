@@ -5,7 +5,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.Modifiers
+import org.graphiks.kadre.NamedKey
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.Scancode
 import org.graphiks.kadre.WindowEvent
@@ -180,14 +182,14 @@ class Win32KeyboardMappingTest {
     @Test
     fun releaseAllUsesPressOrderAndNativeRepeatSurvivesTheClear() {
         val input = Win32KeyboardInput()
-        input.key(snapshot(0x41, 0x1E))
-        input.key(snapshot(0x42, 0x30))
+        input.key(snapshot(0x41, 0x1E, translation = "a"))
+        input.key(snapshot(0x42, 0x30, translation = "b"))
         input.key(snapshot(0x11, 0x1D, control = true))
 
         assertEquals(
             listOf(
-                key(Scancode.A, ButtonState.RELEASED),
-                key(Scancode.B, ButtonState.RELEASED),
+                key(Scancode.A, ButtonState.RELEASED, logical = Key.Character('a')),
+                key(Scancode.B, ButtonState.RELEASED, logical = Key.Character('b')),
                 key(Scancode.CONTROL_LEFT, ButtonState.RELEASED),
             ),
             input.releaseAll(),
@@ -203,13 +205,13 @@ class Win32KeyboardMappingTest {
     fun focusLossReleasesKeysBeforeFocusEventAndCoalescesDuplicates() {
         val input = Win32KeyboardInput()
         assertEquals(listOf(WindowEvent.Focused(true)), input.onFocus(true))
-        input.key(snapshot(0x41, 0x1E))
-        input.key(snapshot(0x42, 0x30))
+        input.key(snapshot(0x41, 0x1E, translation = "a"))
+        input.key(snapshot(0x42, 0x30, translation = "b"))
 
         assertEquals(
             listOf(
-                key(Scancode.A, ButtonState.RELEASED),
-                key(Scancode.B, ButtonState.RELEASED),
+                key(Scancode.A, ButtonState.RELEASED, logical = Key.Character('a')),
+                key(Scancode.B, ButtonState.RELEASED, logical = Key.Character('b')),
                 WindowEvent.Focused(false),
             ),
             input.onFocus(false),
@@ -219,11 +221,86 @@ class Win32KeyboardMappingTest {
     }
 
     @Test
-    fun translationIsNotExposedAsALogicalKey() {
+    fun layoutTranslationChangesLogicalKeyButNotPhysicalIdentity() {
         val event = Win32KeyboardInput().key(
-            snapshot(0x41, 0x1E, translation = "a"),
+            snapshot(0x51, 0x1E, translation = "q"),
         )
-        assertNull(event.logical)
+
+        assertEquals(PhysicalKey.Named(Scancode.A), event.physical)
+        assertEquals(Key.Character('q'), event.logical)
+    }
+
+    @Test
+    fun namedKeysAndDeadKeysUseThePortableLogicalVocabulary() {
+        assertEquals(
+            Key.Named(NamedKey.ENTER),
+            Win32KeyboardInput().key(snapshot(0x0D, 0x1C, translation = "\r")).logical,
+        )
+        assertEquals(
+            Key.Named(NamedKey.ARROW_UP),
+            Win32KeyboardInput().key(snapshot(0x26, 0x48, extended = true)).logical,
+        )
+        assertEquals(
+            Key.Dead(null),
+            Win32KeyboardInput().key(snapshot(0xDD, 0x1B, deadKey = true)).logical,
+        )
+        assertEquals(
+            Key.Dead('´'),
+            Win32KeyboardInput().key(
+                snapshot(0xDD, 0x1B, translation = "´", deadKey = true),
+            ).logical,
+        )
+    }
+
+    @Test
+    fun modifierAndUnrepresentableTranslationsHaveDistinctNullAndUnidentified() {
+        assertNull(Win32KeyboardInput().key(snapshot(0x10, 0x2A, translation = "x")).logical)
+        assertNull(Win32KeyboardInput().key(snapshot(0x14, 0x3A)).logical)
+        assertEquals(
+            Key.Unidentified,
+            Win32KeyboardInput().key(snapshot(0xFF, 0x7F)).logical,
+        )
+        assertEquals(
+            Key.Unidentified,
+            Win32KeyboardInput().key(snapshot(0x41, 0x1E, translation = "😀")).logical,
+        )
+        assertEquals(
+            Key.Unidentified,
+            Win32KeyboardInput().key(snapshot(0x41, 0x1E, translation = "\u0001")).logical,
+        )
+        assertEquals(
+            Key.Unidentified,
+            Win32KeyboardInput().key(snapshot(0x20, 0x39)).logical,
+        )
+    }
+
+    @Test
+    fun releaseReusesThePressTimeLogicalKey() {
+        val input = Win32KeyboardInput()
+        val press = input.key(snapshot(0x41, 0x1E, translation = "a"))
+        val release = input.key(snapshot(0x41, 0x1E, pressed = false))
+
+        assertEquals(Key.Character('a'), press.logical)
+        assertEquals(Key.Character('a'), release.logical)
+    }
+
+    @Test
+    fun autoRepeatStoresTheLatestLogicalValueForRelease() {
+        val input = Win32KeyboardInput()
+        input.key(snapshot(0x41, 0x1E, translation = "a"))
+        val repeat = input.key(snapshot(0x41, 0x1E, repeat = true, translation = "A"))
+        val release = input.key(snapshot(0x41, 0x1E, pressed = false))
+
+        assertEquals(Key.Character('A'), repeat.logical)
+        assertEquals(Key.Character('A'), release.logical)
+        assertTrue(repeat.repeat)
+    }
+
+    @Test
+    fun releaseWithoutAStoredPressHasNoLogicalKey() {
+        val release = Win32KeyboardInput().key(snapshot(0x41, 0x1E, pressed = false))
+
+        assertNull(release.logical)
     }
 
     private fun packet(
@@ -255,10 +332,11 @@ class Win32KeyboardMappingTest {
         capsLock: Boolean = false,
         numLock: Boolean = false,
         translation: String? = null,
+        deadKey: Boolean = false,
     ): Win32KeyboardSnapshot = Win32KeyboardSnapshot(
         packet = packet(virtualKey, scanCode, extended, pressed, repeat),
         layoutId = 1L,
-        translation = Win32KeyTranslation(translation, false),
+        translation = Win32KeyTranslation(translation, deadKey),
         shift = shift,
         control = control,
         alt = alt,
@@ -272,9 +350,10 @@ class Win32KeyboardMappingTest {
         state: ButtonState,
         repeat: Boolean = false,
         modifiers: Modifiers = Modifiers.NONE,
+        logical: Key? = null,
     ): WindowEvent.Key = WindowEvent.Key(
         physical = PhysicalKey.Named(scancode),
-        logical = null,
+        logical = logical,
         state = state,
         repeat = repeat,
         modifiers = modifiers,

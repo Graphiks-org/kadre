@@ -1,6 +1,7 @@
 package org.graphiks.kadre.win32
 
 import org.graphiks.kadre.ButtonState
+import org.graphiks.kadre.Key
 import org.graphiks.kadre.Modifiers
 import org.graphiks.kadre.PhysicalKey
 import org.graphiks.kadre.WindowEvent
@@ -22,26 +23,32 @@ internal fun isWin32KeyMessage(message: Int): Boolean = when (message) {
     else -> false
 }
 
-/** Keyboard and focus state for one window; all calls stay on its native owner thread. */
+/**
+ * Keyboard and focus state for one window; all calls stay on its native owner thread.
+ * A press stores its layout-translated logical value so the matching release and focus-loss
+ * release describe the same key even when the current layout or modifiers have changed.
+ */
 internal class Win32KeyboardInput {
-    private val pressed: MutableMap<Win32KeyIdentity, PhysicalKey> = mutableMapOf()
+    private val pressed: MutableMap<Win32KeyIdentity, Win32PressedKey> = mutableMapOf()
     private var focused: Boolean? = null
 
     fun key(snapshot: Win32KeyboardSnapshot): WindowEvent.Key {
         val packet = snapshot.packet
         val identity = Win32KeyIdentity(packet.virtualKey, packet.scanCode, packet.extended)
         val physical = win32PhysicalKey(packet)
-        val repeat = if (packet.pressed) {
-            val alreadyPressed = pressed.put(identity, physical) != null
-            alreadyPressed || packet.repeat
+        val logical: Key?
+        val repeat: Boolean
+        if (packet.pressed) {
+            logical = win32LogicalKey(snapshot, physical)
+            val alreadyPressed = pressed.put(identity, Win32PressedKey(physical, logical)) != null
+            repeat = alreadyPressed || packet.repeat
         } else {
-            pressed.remove(identity)
-            false
+            logical = pressed.remove(identity)?.logical
+            repeat = false
         }
         return WindowEvent.Key(
             physical = physical,
-            // Translation is not committed text; dead keys and IME composition need a text session.
-            logical = null,
+            logical = logical,
             state = if (packet.pressed) ButtonState.PRESSED else ButtonState.RELEASED,
             repeat = repeat,
             modifiers = win32Modifiers(snapshot),
@@ -59,10 +66,10 @@ internal class Win32KeyboardInput {
     /** Releases every known key in press order and forgets it across a focus loss. */
     fun releaseAll(): List<WindowEvent.Key> {
         if (pressed.isEmpty()) return emptyList()
-        val released = pressed.values.map { physical ->
+        val released = pressed.values.map { pressedKey ->
             WindowEvent.Key(
-                physical = physical,
-                logical = null,
+                physical = pressedKey.physical,
+                logical = pressedKey.logical,
                 state = ButtonState.RELEASED,
                 repeat = false,
                 modifiers = Modifiers.NONE,
@@ -77,6 +84,11 @@ internal class Win32KeyboardInput {
         focused = null
     }
 }
+
+private data class Win32PressedKey(
+    val physical: PhysicalKey,
+    val logical: Key?,
+)
 
 private data class Win32KeyIdentity(
     val virtualKey: Int,
