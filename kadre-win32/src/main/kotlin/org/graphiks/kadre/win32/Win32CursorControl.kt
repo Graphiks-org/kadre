@@ -1,28 +1,38 @@
 package org.graphiks.kadre.win32
 
 import java.lang.foreign.Arena
+import java.lang.foreign.ValueLayout
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.CursorIcon
 import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kffi.win32.generated.GetCapture
+import org.graphiks.kffi.win32.generated.GetClipCursor
 import org.graphiks.kffi.win32.generated.GetCursorPos
 import org.graphiks.kffi.win32.generated.GetLastError
+import org.graphiks.kffi.win32.generated.SetCursorPos
 import org.graphiks.kffi.win32.generated.WindowFromPoint
+import org.graphiks.kffi.win32.generated.init
 import org.graphiks.kffi.win32.managed.Win32OwnedImage
 import org.graphiks.kffi.win32.managed.Win32WindowOperations
+import org.graphiks.kffi.win32.managed.Win32WindowRect
 
 /**
  * Per-HWND cursor state applied to the thread cursor only for this window's client area.
  *
  * Shared system icons are never destroyed. Visibility uses an owned transparent cursor instead of
  * ShowCursor's thread-global counter, so hiding one window does not change another window's state.
+ * Positioning uses physical virtual-screen coordinates, rejects values outside the current clip
+ * before writing, and verifies both position and clip readback.
  */
 internal class Win32CursorControl(
     private val hwnd: Long,
     private val ownerThread: Thread,
     private val isWindowClosed: () -> Boolean,
+    private val readPosition: () -> PhysicalPosition = ::readWin32CursorPosition,
+    private val writePosition: (PhysicalPosition) -> Unit = ::writeWin32CursorPosition,
+    private val readClip: () -> Win32WindowRect = ::readWin32CursorClip,
 ) : CursorControl, AutoCloseable {
     private var currentIcon: CursorIcon = CursorIcon.DEFAULT
     private var visible: Boolean = true
@@ -70,9 +80,22 @@ internal class Win32CursorControl(
 
     override fun setPosition(position: PhysicalPosition): RequestResult<Unit> {
         if (isWindowClosed() || closed) return closedWindow()
-        return RequestResult.Failure(
-            RequestError.Unsupported("cursor positioning is not implemented by this backend yet"),
-        )
+        checkOwnerThread()
+        return request {
+            val clip = readClip()
+            require(clip.contains(position)) {
+                "Win32 cursor position $position is outside the active clip $clip"
+            }
+            writePosition(position)
+            val actual = readPosition()
+            val currentClip = readClip()
+            check(currentClip == clip) {
+                "Win32 cursor confinement changed during positioning: $currentClip != $clip"
+            }
+            check(actual == position) {
+                "SetCursorPos readback differs for HWND $hwnd: $actual != $position"
+            }
+        }
     }
 
     /** Applies this window's state when User32 asks for its client cursor. */
@@ -155,4 +178,45 @@ internal class Win32CursorControl(
 
     private fun closedWindow(): RequestResult.Failure =
         RequestResult.Failure(RequestError.Invalid("the Win32 window is closed"))
+}
+
+private fun Win32WindowRect.contains(position: PhysicalPosition): Boolean {
+    if (width <= 0 || height <= 0) return false
+    val right = x.toLong() + width.toLong()
+    val bottom = y.toLong() + height.toLong()
+    return position.x.toLong() >= x.toLong() && position.x.toLong() < right &&
+        position.y.toLong() >= y.toLong() && position.y.toLong() < bottom
+}
+
+private fun readWin32CursorPosition(): PhysicalPosition = Arena.ofConfined().use { arena ->
+    init()
+    val point = arena.allocate(8, 4)
+    check(GetCursorPos(point) != 0) { "GetCursorPos failed: ${GetLastError()}" }
+    PhysicalPosition(
+        point.get(ValueLayout.JAVA_INT, 0),
+        point.get(ValueLayout.JAVA_INT, 4),
+    )
+}
+
+private fun writeWin32CursorPosition(position: PhysicalPosition) {
+    init()
+    check(SetCursorPos(position.x, position.y) != 0) {
+        "SetCursorPos failed: ${GetLastError()}"
+    }
+}
+
+private fun readWin32CursorClip(): Win32WindowRect = Arena.ofConfined().use { arena ->
+    init()
+    val rect = arena.allocate(16, 4)
+    check(GetClipCursor(rect) != 0) { "GetClipCursor failed: ${GetLastError()}" }
+    val left = rect.get(ValueLayout.JAVA_INT, 0).toLong()
+    val top = rect.get(ValueLayout.JAVA_INT, 4).toLong()
+    val right = rect.get(ValueLayout.JAVA_INT, 8).toLong()
+    val bottom = rect.get(ValueLayout.JAVA_INT, 12).toLong()
+    val width = right - left
+    val height = bottom - top
+    check(width >= 0L && width <= Int.MAX_VALUE.toLong() &&
+        height >= 0L && height <= Int.MAX_VALUE.toLong()
+    ) { "GetClipCursor returned an invalid rectangle" }
+    Win32WindowRect(left.toInt(), top.toInt(), width.toInt(), height.toInt())
 }

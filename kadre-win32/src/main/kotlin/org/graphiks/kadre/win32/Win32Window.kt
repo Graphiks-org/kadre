@@ -270,7 +270,11 @@ internal class Win32Window private constructor(
     private fun attach(created: Win32ManagedWindow) {
         native = created
         pointerInput = Win32PointerInput(created.hwnd)
-        cursorControl = Win32CursorControl(created.hwnd, ownerThread) { isClosed }
+        cursorControl = Win32CursorControl(
+            hwnd = created.hwnd,
+            ownerThread = ownerThread,
+            isWindowClosed = { isClosed },
+        )
         pointerLockControl = pointerLocks.forWindow(id, created.hwnd)
         val initial = Win32WindowProperties.read(created.hwnd)
         currentDpi = initial.dpi

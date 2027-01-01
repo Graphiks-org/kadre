@@ -67,7 +67,7 @@ remain the authoritative API check; the enum is the diagnostic summary.
 | `EXCLUSIVE_FULLSCREEN` | **No** | Creation and runtime requests report `RequestError.Unsupported`; no production exclusive opener is wired. |
 | `POINTER_LOCK` | Yes | Owner-scoped cursor confinement and foreground raw motion with focus/close restoration. Interactive certification is a separate explicit opt-in. |
 | `CURSOR_ICON` | Yes | System cursor icons and visibility are independent per window. |
-| `CURSOR_POSITION` | **No** | `CursorControl.setPosition` reports `Unsupported`. |
+| `CURSOR_POSITION` | Yes | Physical virtual-screen positioning with clip preflight and exact position/clip readback. Real movement requires explicit opt-in; interactive pointer lock is separate. |
 | `EXTERNAL_SURFACE` | **No** | Adoption of an existing HWND or other external surface reports `Unsupported`. |
 | `GAMEPAD` | Yes | Standard XInput pads, initial snapshots, portable IDs and loop wakes. Rumble is unsupported; physical connection/reconnection is not hardware-certified. |
 | `TOUCH` | **No** | Touch input is not delivered. |
@@ -239,8 +239,14 @@ preserved, and printable right-Alt AltGr input remains allowed. Real modifier an
 IME behavior, including candidate placement, remains manual validation. Logical key
 translation uses the active layout; physical layout coverage remains manual.
 
-Cursor icons and visibility are per window. Pointer lock is claimed, but its
-interactive raw-input/confinement scenario requires the separate
+Cursor icons and visibility are per window. `CursorControl.setPosition` accepts a
+`PhysicalPosition` in global physical virtual-screen coordinates. Positions outside
+the current clip are rejected before `SetCursorPos`; success requires exact position
+readback and an unchanged clip, without releasing or rewriting pointer-lock
+confinement. The reversible native scenario moves the cursor by one pixel and
+restores its initial position in `finally`; it requires the separate
+`KADRE_WIN32_CURSOR_POSITION_NATIVE=1` opt-in. Pointer lock is claimed, but its
+interactive raw-input/confinement scenario requires the different
 `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1` opt-in. Standard XInput mapping covers
 16 buttons and 6 axes; non-standard subtypes are ignored, rumble is unsupported,
 and physical gamepad connection/reconnection is not claimed as validated.
@@ -252,7 +258,20 @@ Run the complete JVM and Win32 checks on Windows with the native gate enabled:
 ```bash
 export KADRE_WIN32_INTEGRATION=1
 unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ./gradlew :kadre-win32:check :kadre:jvmTest
+```
+
+The reversible cursor-position scenario is a separate explicit opt-in because it
+moves the global cursor by one pixel. It restores the initial position in `finally`
+and does not enable pointer lock:
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+export KADRE_WIN32_CURSOR_POSITION_NATIVE=1
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+./gradlew :kadre-win32:win32Cursor -Pwin32CursorScenario=cursor-position
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ```
 
 Run one public consumer scenario at a time:
@@ -263,8 +282,8 @@ Run one public consumer scenario at a time:
 ./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=waituntil-redraw
 ```
 
-Each scenario runs in a fresh process with bounded waiting, output draining and
-verified reaping. It uses two owned visible HWND values and closes them before
+Each consumer scenario runs in a fresh process with bounded waiting, output draining
+and verified reaping. It uses two owned visible HWND values and closes them before
 exit. It does not apply or restore a display mode, activate real exclusive
 fullscreen, change machine power/cloaking state, unplug a monitor or operate a
 physical gamepad.

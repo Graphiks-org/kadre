@@ -242,10 +242,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combines foreground Raw Input with owner-scoped cursor confinement, emits
   coalesced raw motion, updates confinement on geometry changes, and releases
   on unlock, focus loss, hide and close; foreign cursor clips and raw-input
-  registrations are refused. Cursor
-  positioning and exclusive fullscreen remain unimplemented; window chrome,
-  positioning, decorations, display topology, keyboard, pointer, cursor icon and
-  pointer lock capabilities are advertised.
+  registrations are refused. Exclusive fullscreen remains unimplemented; window chrome,
+  positioning, decorations, display topology, keyboard, pointer, cursor icon, cursor
+  position and pointer lock capabilities are advertised.
+- `kadre-win32` implements `CursorControl.setPosition(PhysicalPosition)` and advertises
+  `Capability.CURSOR_POSITION`. Positions use global physical virtual-screen coordinates;
+  requests outside the current clip are invalid before a native write, and success requires
+  exact position readback plus an unchanged clip so pointer-lock confinement remains intact.
+  Injected tests cover accepted and rejected positioning under lock. The separate native
+  opt-in `KADRE_WIN32_CURSOR_POSITION_NATIVE=1` runs a one-pixel move with initial-position
+  restoration in `finally`; interactive pointer lock remains a different opt-in and is not
+  required by this scenario. No public ABI change is introduced.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.

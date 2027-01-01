@@ -372,6 +372,7 @@ private val EXPECTED_CAPABILITIES = setOf(
     Capability.KEYBOARD,
     Capability.POINTER,
     Capability.CURSOR_ICON,
+    Capability.CURSOR_POSITION,
     Capability.POINTER_LOCK,
     Capability.GAMEPAD,
 )

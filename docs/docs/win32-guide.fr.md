@@ -71,7 +71,7 @@ fournit le diagnostic synthétique.
 | `EXCLUSIVE_FULLSCREEN` | **Non** | Les requêtes de création et runtime rapportent `RequestError.Unsupported` ; aucun opener exclusif de production n’est câblé. |
 | `POINTER_LOCK` | Oui | Confinement du curseur par propriétaire et mouvement brut au premier plan avec restauration focus/fermeture. La certification interactive est un opt-in explicite séparé. |
 | `CURSOR_ICON` | Oui | Icônes système et visibilité du curseur indépendantes par fenêtre. |
-| `CURSOR_POSITION` | **Non** | `CursorControl.setPosition` rapporte `Unsupported`. |
+| `CURSOR_POSITION` | Oui | Positionnement physique dans l’écran virtuel avec validation du clip et relecture exacte position/clip. Le déplacement réel nécessite un opt-in explicite ; le pointer lock interactif reste séparé. |
 | `EXTERNAL_SURFACE` | **Non** | L’adoption d’un HWND existant ou d’une autre surface externe rapporte `Unsupported`. |
 | `GAMEPAD` | Oui | Manettes XInput standard, snapshots initiaux, identifiants portables et réveils de boucle. Le rumble est non supporté ; la connexion/reconnexion physique n’est pas certifiée. |
 | `TOUCH` | **Non** | Le tactile n’est pas délivré. |
@@ -246,12 +246,18 @@ reste autorisée. Le comportement réel des modificateurs et des IME, y compris 
 placement des candidats, reste une validation manuelle. La traduction des touches logiques
 utilise la disposition active ; la couverture des claviers physiques reste manuelle.
 
-Les icônes et la visibilité du curseur sont par fenêtre. Le pointer lock est
-déclaré, mais son scénario interactif raw-input/confinement nécessite l’opt-in
-séparé `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1`. Le mapping XInput standard couvre
-16 boutons et 6 axes ; les sous-types non standard sont ignorés, le rumble est non
-supporté et la connexion/reconnexion d’une manette physique n’est pas déclarée
-validée.
+Les icônes et la visibilité du curseur sont par fenêtre.
+`CursorControl.setPosition` accepte une `PhysicalPosition` dans les coordonnées
+physiques globales de l’écran virtuel. Une position hors du clip courant est refusée
+avant `SetCursorPos` ; le succès exige la relecture exacte de la position et un clip
+inchangé, sans libérer ni réécrire le confinement du pointer lock. Le scénario natif
+réversible déplace le curseur d’un pixel et restaure sa position initiale dans
+`finally` ; il nécessite l’opt-in séparé `KADRE_WIN32_CURSOR_POSITION_NATIVE=1`.
+Le pointer lock est déclaré, mais son scénario interactif raw-input/confinement
+nécessite l’autre opt-in `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1`. Le mapping XInput
+standard couvre 16 boutons et 6 axes ; les sous-types non standard sont ignorés, le
+rumble est non supporté et la connexion/reconnexion d’une manette physique n’est pas
+déclarée validée.
 
 ## Vérification
 
@@ -260,7 +266,20 @@ Exécutez les checks JVM et Win32 complets sous Windows avec le gate natif activ
 ```bash
 export KADRE_WIN32_INTEGRATION=1
 unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ./gradlew :kadre-win32:check :kadre:jvmTest
+```
+
+Le scénario réversible de positionnement du curseur est un opt-in explicite séparé,
+car il déplace le curseur global d’un pixel. Il restaure la position initiale dans
+`finally` et n’active pas le pointer lock :
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+export KADRE_WIN32_CURSOR_POSITION_NATIVE=1
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+./gradlew :kadre-win32:win32Cursor -Pwin32CursorScenario=cursor-position
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ```
 
 Exécutez un scénario consommateur public à la fois :
@@ -271,8 +290,9 @@ Exécutez un scénario consommateur public à la fois :
 ./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=waituntil-redraw
 ```
 
-Chaque scénario s’exécute dans un processus frais avec une attente bornée, un
-drainage de la sortie et une terminaison de processus vérifiée. Il utilise deux HWND visibles possédés et les ferme
+Chaque scénario consommateur s’exécute dans un processus frais avec une attente bornée,
+un drainage de la sortie et une terminaison de processus vérifiée. Il utilise deux HWND
+visibles possédés et les ferme
 avant la sortie. Il n’applique ni ne restaure un mode d’affichage, n’active pas de
 vrai fullscreen exclusif, ne change pas l’état power/cloaking machine, ne débranche
 pas de moniteur et n’utilise pas de manette physique.

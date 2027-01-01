@@ -27,6 +27,7 @@ class Win32ToolkitTest {
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,
+            Capability.CURSOR_POSITION,
             Capability.POINTER_LOCK,
             Capability.GAMEPAD,
         )
