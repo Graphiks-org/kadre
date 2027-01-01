@@ -50,6 +50,7 @@ nav:
   - Home: index.md
   - Getting Started: getting-started.md
   - AppKit Guide: appkit-guide.md
+  - Win32 Guide: win32-guide.md
 
 # !!! EMBEDDED DOKKA START, DO NOT COMMIT !!! #
 # !!! EMBEDDED DOKKA END, DO NOT COMMIT !!! #
@@ -71,3 +72,4 @@ plugins:
             Home: Accueil
             Getting Started: Prise en main
             AppKit Guide: Guide AppKit
+            Win32 Guide: Guide Win32

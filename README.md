@@ -32,7 +32,7 @@
 `kadre` is a Kotlin Multiplatform windowing contract for the Graphiks
 ecosystem. It exposes windows, native surface handles, input events and typed
 request results without choosing a rendering API. The repository also provides
-a deterministic headless backend and real AppKit and Wayland backends.
+a deterministic headless backend and real AppKit, Win32 and Wayland backends.
 
 This is an **incubating library**: the portable contract and each backend's
 supported envelope are still evolving. Backend limits are documented in the
@@ -126,6 +126,22 @@ loop may be active per process. See the
 [AppKit consumer guide](docs/docs/appkit-guide.md) for the complete compiled
 example, the delivery guarantees and the current limits.
 
+### Consuming the Win32 backend
+
+On Windows with JDK 25, add the Win32 backend next to the core coordinate:
+
+```kotlin
+implementation("org.graphiks:kadre-win32:1.0.0-SNAPSHOT")
+```
+
+Declare the Sonatype snapshots repository shown above while the transitive
+`org.graphiks.kffi:win32` runtime resolves from the snapshot line. Start the JVM
+with `--enable-native-access=ALL-UNNAMED`, then create and run the event loop on
+the same thread; `EventLoopConfig.anyThread=true` is unsupported. See the
+[Win32 consumer guide](docs/docs/win32-guide.md) for the capability matrix, the
+compiled multi-window example, redraw/wake guarantees, suspend/resume semantics
+and the manual hardware validation limits.
+
 ## Current library contract
 
 The portable `org.graphiks.kadre` package contains:
@@ -191,7 +207,7 @@ Gradle version selection uses the `releaseVersion` property:
 ./gradlew build -PreleaseVersion=1.0.0-SNAPSHOT
 ```
 
-The release workflow publishes the `:kadre` module to Maven Central from
+The release workflow publishes every configured module to Maven Central from
 `master`, release tags, or an explicit workflow dispatch version. Publication
 coordinates are:
 
@@ -201,6 +217,9 @@ coordinates are:
 | JVM variant | `org.graphiks:kadre-jvm` |
 | Android variant | `org.graphiks:kadre-android` |
 | iOS variants | Generated Kotlin Multiplatform target artifacts |
+| AppKit backend | `org.graphiks:kadre-appkit` |
+| Win32 backend | `org.graphiks:kadre-win32` |
+| Linux evdev vocabulary | `org.graphiks:kadre-evdev` |
 
 ## Contributing
 
@@ -255,10 +274,13 @@ documentation, policy validation, and publication:
 
 - **Fast-track checks** run `./gradlew jvmCheck` on branches and pull requests
   that do not target `master`: the portable JVM tests, AppKit conformance on
-  macOS, and Wayland's portable tests.
+  macOS, Win32 portable tests, and Wayland's portable tests.
 - **Deep checks** run `./gradlew check` for pushes to `master` and pull requests
   targeting `master`, covering JVM, Android and iOS Simulator paths plus the
   published ABI.
+- **Windows native checks** run `:kadre-win32:check` and `:kadre:jvmTest` on
+  `windows-latest` with JDK 25 and `KADRE_WIN32_INTEGRATION=1`. The interactive
+  pointer-lock scenario remains a separate explicit opt-in.
 - **Documentation deployment** generates Dokka output, embeds it into MkDocs,
   builds the Material site, and deploys it to GitHub Pages.
 - **Publication** runs `publishToMavenCentral`, which covers every published
@@ -281,6 +303,24 @@ documentation, policy validation, and publication:
 
 ```bash
 ./gradlew jvmCheck
+```
+
+### Run the Win32 checks and consumer conformance
+
+On Windows, enable the owned-HWND scenarios and run the complete checks:
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+./gradlew :kadre-win32:check :kadre:jvmTest
+```
+
+The check includes the forked `Win32ConformanceProcessTest` watchdog scenarios.
+To run one public consumer scenario directly, select `poll-redraw`,
+`wait-redraw` or `waituntil-redraw`:
+
+```bash
+./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=poll-redraw
 ```
 
 ### Run the native Wayland conformance driver
