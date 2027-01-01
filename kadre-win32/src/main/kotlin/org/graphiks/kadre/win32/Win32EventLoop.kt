@@ -21,6 +21,8 @@ internal class Win32EventLoop(
     private val displayTrackerFactory: () -> Win32DisplayTracker = { Win32DisplayTracker() },
     private val exclusiveRecoveries: Win32ExclusiveRecoveryRegistry =
         Win32ExclusiveRecoveryRegistry { System.nanoTime() },
+    private val exclusiveServicesFactory: Win32ExclusiveServicesFactory =
+        Win32ExclusiveServicesFactory { _, _ -> null },
     private val openDisplayNotifications: (
         (Win32DisplayNotification, Win32DisplayDeviceEvent?) -> Unit
     ) -> Win32DisplayNotificationSource = { onNotification ->
@@ -46,6 +48,7 @@ internal class Win32EventLoop(
             displayTracker = displayTracker,
             onWakeUp = ::wakeUp,
             exclusiveRecoveries = exclusiveRecoveries,
+            exclusiveServicesFactory = exclusiveServicesFactory,
         )
         var messagePump: Win32MessagePump? = null
         var textRuntime: Win32TextRuntime? = null

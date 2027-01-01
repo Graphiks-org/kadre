@@ -40,11 +40,12 @@ internal class Win32Window private constructor(
     private val wakeUp: () -> Unit,
     private val pointerLocks: Win32PointerLockManager,
     private val textRuntime: Win32TextRuntime?,
+    exclusiveServices: Win32ExclusiveServices? = null,
 ) : Window {
     private lateinit var native: Win32ManagedWindow
     private var surfaceHost: Win32SurfaceHost? = null
     private val windowChrome = Win32WindowChrome(this, attributes)
-    private val fullscreenController = Win32FullscreenController(this, windowChrome)
+    private val fullscreenController = Win32FullscreenController(this, windowChrome, exclusiveServices)
     private val keyboardInput = Win32KeyboardInput()
     private var textInput: Win32TextInput? = null
     private var textCleanupFailure: Throwable? = null
@@ -68,6 +69,8 @@ internal class Win32Window private constructor(
     internal val currentScale: ScaleFactor get() = scaleFactor(currentDpi)
 
     internal val isBorderlessFullscreen: Boolean get() = fullscreenController.isActive
+    internal val isFullscreenControlled: Boolean
+        get() = isBorderlessFullscreen || fullscreenController.isExclusiveControlled
 
     internal fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> =
         fullscreenController.setFullscreen(mode)
@@ -118,7 +121,7 @@ internal class Win32Window private constructor(
         if (cleanupStarted) return
         checkOwnerThread()
         cleanupStarted = true
-        fullscreenController.close()
+        fullscreenController.closeBorderless()
         enqueueLoss()
         var failure: Throwable? = textCleanupFailure
         fun cleanup(action: () -> Unit) {
@@ -132,6 +135,12 @@ internal class Win32Window private constructor(
         keyboardInput.clear()
         cursorControl?.markClosed()
         cleanup { pointerLockControl?.markClosed() }
+        cleanup {
+            val failures = fullscreenController.closeExclusive()
+            if (failures.isNotEmpty()) {
+                throw IllegalStateException(failures.joinToString("; "))
+            }
+        }
         cleanup { pointerInput?.close() }
         cleanup { native.close() }
         cleanup { cursorControl?.close() }
@@ -206,7 +215,7 @@ internal class Win32Window private constructor(
     }
 
     internal fun applyTrackLimits(hwnd: Long, lParam: Long) {
-        if (trackLimitsReady && !isBorderlessFullscreen) {
+        if (trackLimitsReady && !isFullscreenControlled) {
             windowChrome.applyTrackLimits(hwnd, lParam)
         }
     }
@@ -361,7 +370,7 @@ internal class Win32Window private constructor(
                 val dpi = (wParam and 0xffffL).toInt()
                 if (!isClosed && dpi > 0) {
                     currentDpi = dpi
-                    if (!isBorderlessFullscreen) applySuggestedBounds(hwnd, lParam)
+                    if (!isFullscreenControlled) applySuggestedBounds(hwnd, lParam)
                     reconcileGeometry()
                     0L
                 } else {
@@ -634,8 +643,9 @@ internal class Win32Window private constructor(
             wakeUp: () -> Unit,
             pointerLocks: Win32PointerLockManager,
             textRuntime: Win32TextRuntime?,
+            exclusiveServices: Win32ExclusiveServices? = null,
         ): RequestResult<Win32Window> {
-            validateAttributes(attributes)?.let { error ->
+            validateAttributes(attributes, exclusiveServices)?.let { error ->
                 return RequestResult.Failure(error)
             }
             if (!System.getProperty("os.name", "").startsWith("Windows", ignoreCase = true)) {
@@ -652,6 +662,7 @@ internal class Win32Window private constructor(
                 wakeUp = wakeUp,
                 pointerLocks = pointerLocks,
                 textRuntime = textRuntime,
+                exclusiveServices = exclusiveServices,
             )
             var native: Win32ManagedWindow? = null
             try {
@@ -697,7 +708,10 @@ internal class Win32Window private constructor(
             }
         }
 
-        private fun validateAttributes(attributes: WindowAttributes): RequestError? {
+        private fun validateAttributes(
+            attributes: WindowAttributes,
+            exclusiveServices: Win32ExclusiveServices?,
+        ): RequestError? {
             if ('\u0000' in attributes.title) {
                 return RequestError.Invalid("the Win32 window title contains NUL")
             }
@@ -715,7 +729,12 @@ internal class Win32Window private constructor(
                 return RequestError.Invalid("the Win32 minimum size must be finite and positive")
             }
             if (attributes.fullscreen is FullscreenMode.Exclusive) {
-                return RequestError.Unsupported("Win32 exclusive fullscreen is not implemented")
+                if (exclusiveServices == null) {
+                    return RequestError.Unsupported("Win32 exclusive fullscreen is not implemented")
+                }
+                if (!attributes.visible) {
+                    return RequestError.Invalid("exclusive fullscreen requires a visible window")
+                }
             }
             if (attributes.appId.isNotEmpty()) {
                 return RequestError.Unsupported("Win32 application identity is not implemented")

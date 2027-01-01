@@ -33,6 +33,14 @@ internal class Win32ExclusiveServices(
         Win32ExclusivePresentationTargetFactory(::win32ExclusivePresentationTarget),
 )
 
+/** Allocates one window's exclusive services, or null when public exclusive requests are unsupported. */
+internal fun interface Win32ExclusiveServicesFactory {
+    fun create(
+        displayTracker: Win32DisplayTracker,
+        recoveries: Win32ExclusiveRecoveryRegistry,
+    ): Win32ExclusiveServices?
+}
+
 /**
  * Composes one display-mode session and one HWND presentation lease.
  *
