@@ -29,6 +29,8 @@
 
 ### Task 1: Add the atomic lifecycle and linearized close queue
 
+*Amended in fix round 1 (user ruling: impose registration): `offer()` refuses unregistered commands before any lifecycle CAS, the deferral outcome is removed from `CloseOffer`, and two refusal tests bring the expected total to five.*
+
 **Files:**
 - Create: `kadre-wayland/src/main/kotlin/org/graphiks/kadre/wayland/WaylandCloseQueue.kt`
 - Create: `kadre-wayland/src/test/kotlin/org/graphiks/kadre/wayland/WaylandCloseQueueTest.kt`
@@ -47,6 +49,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -97,6 +100,26 @@ class WaylandCloseQueueTest {
         assertEquals(CloseOffer.ALREADY_CLOSED, queue.offer(open) {})
         assertTrue(swept.contains(open) && swept.contains(queued))
     }
+
+    @Test
+    fun offeringAnUnregisteredCommandThrowsAndLeavesLifecycleOpen() {
+        val queue = WaylandCloseQueue()
+        val lifecycle = WaylandWindowLifecycle()
+        val command = WaylandCloseCommand(lifecycle) {}
+
+        assertFailsWith<IllegalStateException> { queue.offer(command) {} }
+        assertTrue(lifecycle.isOpen)
+    }
+
+    @Test
+    fun registerAfterCutoffThrows() {
+        val queue = WaylandCloseQueue()
+        queue.cutOffAndSweep()
+
+        assertFailsWith<IllegalStateException> {
+            queue.register(WaylandCloseCommand(WaylandWindowLifecycle()) {})
+        }
+    }
 }
 ```
 
@@ -127,7 +150,7 @@ internal class WaylandWindowLifecycle {
     fun markClosed() { state.set(WindowLifecycleState.CLOSED) }
 }
 
-internal enum class CloseOffer { QUEUED, DEFERRED_TO_SWEEP, ALREADY_CLOSED }
+internal enum class CloseOffer { QUEUED, ALREADY_CLOSED }
 
 internal class WaylandCloseCommand(
     val lifecycle: WaylandWindowLifecycle,
@@ -152,15 +175,11 @@ internal class WaylandCloseQueue {
     }
 
     fun offer(command: WaylandCloseCommand, signal: () -> Unit): CloseOffer = synchronized(lock) {
-        when {
-            !command.lifecycle.tryQueue() -> CloseOffer.ALREADY_CLOSED
-            cutOff -> CloseOffer.DEFERRED_TO_SWEEP
-            else -> {
-                pending.addLast(command)
-                try { signal() } catch (failure: Throwable) { failures.add(failure) }
-                CloseOffer.QUEUED
-            }
-        }
+        check(command in registered) { "command must be registered before offer" }
+        if (!command.lifecycle.tryQueue()) return@synchronized CloseOffer.ALREADY_CLOSED
+        pending.addLast(command)
+        try { signal() } catch (failure: Throwable) { failures.add(failure) }
+        CloseOffer.QUEUED
     }
 
     fun drain(): Pair<List<WaylandCloseCommand>, List<Throwable>> = synchronized(lock) {
@@ -180,15 +199,15 @@ internal class WaylandCloseQueue {
 }
 ```
 
-`offer()` performs the lifecycle CAS and calls `signal` while holding the same lock as `cutOffAndSweep()`. Submission, wakeup and cutoff therefore share one linearization. A close either enters `pending` before cutoff or observes the state already claimed by the final sweep. A signal exception is recorded without removing the command. `destroyOnLoop()` remains idempotent even if a test or teardown supplies the same command twice.
+Registration is mandatory. The first statement of `offer()` inside the queue lock is `check(command in registered) { "command must be registered before offer" }`, before any lifecycle CAS, so `pending ⊆ registered` always holds and the cutoff sweep — which filters only `registered` — can never orphan a queued command whose destroy action would then never run. `offer()` performs the lifecycle CAS and calls `signal` while holding the same lock as `cutOffAndSweep()`. Submission, wakeup and cutoff therefore share one linearization. Because the sweep claims the state of every registered command and `register()` refuses new commands after cutoff, a post-cutoff offer of a registered command fails the `tryQueue()` CAS and returns `ALREADY_CLOSED`; no deferral outcome exists. A close either enters `pending` before cutoff or observes the state already claimed by the final sweep. A signal exception is recorded without removing the command. `destroyOnLoop()` remains idempotent even if a test or teardown supplies the same command twice.
 
-Add a third test where `queue.offer(command) { throw signalFailure }` returns `QUEUED`; assert `queue.drain()` returns both the command and `signalFailure`, then destroy the command and verify its action ran once.
+Add a third test where `queue.offer(command) { throw signalFailure }` returns `QUEUED`; assert `queue.drain()` returns both the command and `signalFailure`, then destroy the command and verify its action ran once. Step 1 also pins the registration contract with two refusal tests: offering an unregistered command throws `IllegalStateException` and leaves its lifecycle `OPEN`, and `register()` after `cutOffAndSweep()` throws `IllegalStateException`.
 
 - [ ] **Step 4: Run the test and verify GREEN**
 
 Run: `./gradlew :kadre-wayland:test --tests 'org.graphiks.kadre.wayland.WaylandCloseQueueTest' --no-daemon --console=plain`
 
-Expected: all three tests pass, including exactly one destruction after duplicate drain/sweep delivery and wake-failure recording without command loss.
+Expected: all five tests pass, including exactly one destruction after duplicate drain/sweep delivery, wake-failure recording without command loss, and both registration refusal tests (unregistered offer and register-after-cutoff throw `IllegalStateException`).
 
 - [ ] **Step 5: Commit**
 
