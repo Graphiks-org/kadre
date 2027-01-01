@@ -3,6 +3,9 @@ package org.graphiks.kadre.win32
 import java.util.concurrent.atomic.AtomicLong
 import org.graphiks.kadre.DisplayEvent
 import org.graphiks.kadre.DisplayTopology
+import org.graphiks.kadre.LogicalBounds
+import org.graphiks.kadre.LogicalPosition
+import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.Monitor
 import org.graphiks.kadre.MonitorId
 import org.graphiks.kadre.MonitorSnapshot
@@ -193,6 +196,7 @@ private fun Win32DisplaySample.toMonitorSnapshot(id: MonitorId): MonitorSnapshot
     name = deviceName,
     sizePx = sizePx,
     scale = scale,
+    bounds = bounds,
     modes = modes.map(Win32NativeVideoMode::toVideoMode).distinct(),
     currentMode = current?.toVideoMode(),
 )
@@ -211,6 +215,7 @@ internal data class Win32DisplaySample(
     val scale: ScaleFactor,
     val modes: List<Win32NativeVideoMode>,
     val current: Win32NativeVideoMode?,
+    val bounds: LogicalBounds? = null,
 ) {
     internal companion object {
         fun from(snapshot: Win32DisplaySnapshotValue): Win32DisplaySample = fromValues(
@@ -282,6 +287,37 @@ internal data class Win32DisplaySample(
     }
 }
 
+/**
+ * Computes global logical bounds only when one scale describes the whole topology.
+ * Mixed-DPI samples keep null bounds because a primary-relative origin would otherwise be fabricated.
+ */
+internal fun List<Win32DisplaySample>.withWin32LogicalBounds(): List<Win32DisplaySample> {
+    if (isEmpty()) return this
+    forEach { sample ->
+        require(sample.scale.value.isFinite() && sample.scale.value > 0.0) {
+            "a Win32 display scale must be finite and positive"
+        }
+    }
+    val primary = firstOrNull { it.primary } ?: return map { it.copy(bounds = null) }
+    val scale = primary.scale.value
+    if (any { it.scale.value != scale }) return map { it.copy(bounds = null) }
+    return map { sample ->
+        val origin = LogicalPosition(
+            (sample.left.toLong() - primary.left.toLong()) / scale,
+            (sample.top.toLong() - primary.top.toLong()) / scale,
+        )
+        val size = LogicalSize(
+            sample.sizePx.width / scale,
+            sample.sizePx.height / scale,
+        )
+        require(
+            origin.x.isFinite() && origin.y.isFinite() &&
+                size.width.isFinite() && size.height.isFinite(),
+        ) { "the Win32 logical display bounds are not finite" }
+        sample.copy(bounds = LogicalBounds(origin, size))
+    }
+}
+
 /** One native mode identity; public mapping deliberately omits that identity. */
 internal data class Win32NativeVideoMode(
     val key: Long,
@@ -310,4 +346,4 @@ internal data class Win32NativeVideoMode(
 }
 
 internal fun readWin32Displays(): List<Win32DisplaySample> =
-    Win32Displays.snapshotWithIdentities().map(Win32DisplaySample::from)
+    Win32Displays.snapshotWithIdentities().map(Win32DisplaySample::from).withWin32LogicalBounds()
