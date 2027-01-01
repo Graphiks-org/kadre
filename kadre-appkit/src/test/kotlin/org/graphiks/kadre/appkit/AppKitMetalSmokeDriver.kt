@@ -3,7 +3,6 @@
 package org.graphiks.kadre.appkit
 
 import java.lang.foreign.MemorySegment
-import java.lang.foreign.ValueLayout
 import kotlin.system.exitProcess
 import org.graphiks.kffi.objc.CAMetalLayer
 import org.graphiks.kffi.objc.MTLCommandBufferStatus
@@ -14,9 +13,11 @@ import org.graphiks.kffi.objc.MTLRenderPassDescriptor
 import org.graphiks.kffi.objc.MTLStoreAction
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.objc.asCAMetalDrawable
 import org.graphiks.kffi.objc.asMTLCommandBuffer
 import org.graphiks.kffi.objc.asMTLCommandQueue
 import org.graphiks.kffi.objc.asMTLDevice
+import org.graphiks.kffi.objc.asMTLRenderCommandEncoder
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
@@ -30,8 +31,6 @@ import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 
-// kffi build 20 has no pointer adapters for CAMetalDrawable/MTLDrawable or MTLCommandEncoder.
-// Direct msgSend calls below are limited to those protocols; all available Metal adapters are used.
 private const val CREATED_TURN_LIMIT: Int = 240
 private const val ACQUISITION_TIMEOUT_NANOS: Long = 2_000_000_000L
 private const val PRESENTATION_TIMEOUT_NANOS: Long = 5_000_000_000L
@@ -241,11 +240,8 @@ private class MetalSmokeDriver : Application {
         val drawable = acquireDrawable(layer)
         if (drawable == MemorySegment.NULL) return
 
-        val texture = ObjCRuntime.msgSend(
-            ValueLayout.ADDRESS,
-            drawable,
-            ObjCRuntime.sel("texture"),
-        ) as MemorySegment
+        val metalDrawable = drawable.asCAMetalDrawable()
+        val texture = metalDrawable.texture()
         verify(
             "the drawable texture is non-NULL",
             texture != MemorySegment.NULL,
@@ -253,11 +249,7 @@ private class MetalSmokeDriver : Application {
         )
         if (texture == MemorySegment.NULL) return
 
-        val drawableId = ObjCRuntime.msgSend(
-            ValueLayout.JAVA_LONG,
-            drawable,
-            ObjCRuntime.sel("drawableID"),
-        ) as Long
+        val drawableId = metalDrawable.drawableID()
         println("MEASURE drawableID=$drawableId")
 
         presentViaCommandBuffer(device, drawable, texture)
@@ -365,7 +357,7 @@ private class MetalSmokeDriver : Application {
             )
             if (encoder == MemorySegment.NULL) return
 
-            ObjCRuntime.msgSend(null, encoder, ObjCRuntime.sel("endEncoding"))
+            encoder.asMTLRenderCommandEncoder().endEncoding()
 
             val presentationStart = System.nanoTime()
             metalCommandBuffer.presentDrawable(drawable)
@@ -394,11 +386,7 @@ private class MetalSmokeDriver : Application {
         var attempts = 0
         while (true) {
             attempts += 1
-            val presentedTime = ObjCRuntime.msgSend(
-                ValueLayout.JAVA_DOUBLE,
-                drawable,
-                ObjCRuntime.sel("presentedTime"),
-            ) as Double
+            val presentedTime = drawable.asCAMetalDrawable().presentedTime()
             val status = readCommandBufferStatus(commandBuffer)
             val elapsed = System.nanoTime() - presentationStart
             println(
@@ -520,11 +508,7 @@ private class MetalSmokeDriver : Application {
             }
 
             try {
-                val cleanupPresentedTime = ObjCRuntime.msgSend(
-                    ValueLayout.JAVA_DOUBLE,
-                    drawable,
-                    ObjCRuntime.sel("presentedTime"),
-                ) as Double
+                val cleanupPresentedTime = drawable.asCAMetalDrawable().presentedTime()
                 if (cleanupPresentedTime != 0.0 && !presentationObserved) {
                     println(
                         "MEASURE late presentedTime=$cleanupPresentedTime during cleanup; logOnly=true",
