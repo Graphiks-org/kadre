@@ -7,10 +7,10 @@ sans imposer Vulkan, Metal, D3D12, WebGPU ou un renderer logiciel.
 ## Statut actuel
 
 Le projet est en incubation. Au contrat portable et au backend headless
-déterministe s’ajoutent de vrais backends JVM pour AppKit sur macOS et Wayland
-sur Linux. Les limites de chaque backend sont documentées ; les capacités
-restent absentes ou volontairement non revendiquées tant qu’elles ne sont pas
-appliquées, et les erreurs de requête sont typées.
+déterministe s’ajoutent de vrais backends JVM pour AppKit sur macOS, Win32 sur
+Windows et Wayland sur Linux. Les limites de chaque backend sont documentées ;
+les capacités restent absentes ou volontairement non revendiquées tant qu’elles
+ne sont pas appliquées, et les erreurs de requête sont typées.
 
 ## Cibles prises en charge
 
@@ -59,6 +59,16 @@ snapshots, les deux flags JVM requis au démarrage, un exemple compilé avec une
 de jeu et une fenêtre de debug, ainsi que les garanties de livraison et les limites
 actuelles du backend. Les contributeurs vérifient le backend avec
 `./gradlew :kadre-appkit:test`.
+
+## Guide consommateur Win32
+
+Vous construisez une application Windows avec `kadre-win32` ? Le
+[guide consommateur Win32](win32-guide.md) couvre la publication et le
+démarrage JVM, la matrice exacte des capacités, un exemple compilé à deux
+fenêtres, le routage redraw/surface par `WindowId`, le suspend/resume et les
+limites qui nécessitent encore une validation matérielle manuelle. Les
+contributeurs exécutent `./gradlew :kadre-win32:test` et définissent
+`KADRE_WIN32_INTEGRATION=1` pour les scénarios processus sur HWND possédés.
 
 ## Référence API
 

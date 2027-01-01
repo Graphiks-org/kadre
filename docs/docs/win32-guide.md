@@ -1,0 +1,272 @@
+# Win32 consumer guide
+
+`kadre-win32` is the JVM backend for owned Windows HWND surfaces. It exposes
+window chrome, display topology, keyboard, pointer, cursor, pointer-lock and
+standard XInput gamepad contracts without selecting a rendering API.
+
+This page describes the current consumer envelope. A claimed capability is not
+a hardware certification: the limits below distinguish automated coverage from
+manual device, layout, IME and monitor validation.
+
+## Runtime and publication
+
+Use JDK 25 on Windows and add the backend to a Kotlin DSL build:
+
+```kotlin
+repositories {
+    mavenCentral()
+    maven("https://central.sonatype.com/repository/maven-snapshots/") {
+        mavenContent { snapshotsOnly() }
+    }
+}
+```
+
+```kotlin
+dependencies {
+    implementation("org.graphiks:kadre-win32:1.0.0-SNAPSHOT")
+}
+```
+
+The snapshots repository is required while the transitive
+`org.graphiks.kffi:win32` runtime resolves from the snapshot line. A release
+needs a released KFFI first. Replace `1.0.0-SNAPSHOT` with the selected release
+when consuming published releases.
+
+Start Java with `--enable-native-access=ALL-UNNAMED`; KFFI uses the Foreign
+Function and Memory API. Win32 does not use AppKit's `-XstartOnFirstThread`
+flag. Create and run each event loop on the same thread. `anyThread=true` is
+rejected, a nested run on an already running loop is rejected, and `close()` is
+idempotent and wakes a loop blocked on another thread.
+
+```kotlin
+public fun main(): Unit {
+    val toolkit = Win32Toolkit()
+    val loop = toolkit.createEventLoop(EventLoopConfig())
+    try {
+        loop.runBlocking(GuideApplication(toolkit))
+    } finally {
+        loop.close()
+    }
+}
+```
+
+## Capability matrix
+
+`Win32Toolkit.supports` reports this exact set. Optional properties on `Window`
+remain the authoritative API check; the enum is the diagnostic summary.
+
+| Capability | Claimed | Consumer contract and current limit |
+| --- | --- | --- |
+| `WINDOW_CHROME` | Yes | Title, visibility, resizable state, decorations and stacking level on owned windows. |
+| `WINDOW_POSITION` | Yes | Programmatic outer-frame positioning in logical coordinates. |
+| `DECORATIONS` | Yes | Runtime decorated/resizable style updates with client-size preservation. |
+| `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. |
+| `DISPLAY_HOTPLUG` | Yes | `DisplayEvent` delivery with fresh immutable snapshots and non-null process-local monitor IDs. Physical unplug/replug is not hardware-certified. |
+| `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key hardware layouts remain manual validation. |
+| `POINTER` | Yes | Movement, buttons, entry/leave, drag capture and line/pixel scrolling. |
+| `EXCLUSIVE_FULLSCREEN` | **No** | Creation and runtime requests report `RequestError.Unsupported`; no production exclusive opener is wired. |
+| `POINTER_LOCK` | Yes | Owner-scoped cursor confinement and foreground raw motion with focus/close restoration. Interactive certification is a separate explicit opt-in. |
+| `CURSOR_ICON` | Yes | System cursor icons and visibility are independent per window. |
+| `CURSOR_POSITION` | **No** | `CursorControl.setPosition` reports `Unsupported`. |
+| `EXTERNAL_SURFACE` | **No** | Adoption of an existing HWND or other external surface reports `Unsupported`. |
+| `GAMEPAD` | Yes | Standard XInput pads, initial snapshots, portable IDs and loop wakes. Rumble is unsupported; physical connection/reconnection is not hardware-certified. |
+| `TOUCH` | **No** | Touch input is not delivered. |
+
+`ALWAYS_ON_TOP` has native topmost readback. `ALWAYS_ON_BOTTOM` is applied as a
+bottom Z-order request and checked only against remaining topmost state; the
+backend does not read back a persistent bottom flag.
+
+Borderless fullscreen has no separate enum value. It is implemented as a manual
+transition over the current monitor bounds, preserving the HWND and surface and
+restoring placement, styles, visibility and stacking. Win32 accepts hidden and
+fixed-size windows for this borderless path. Exclusive fullscreen remains
+unclaimed and `Unsupported`.
+
+### Creation attributes that are not Win32 guarantees
+
+- `visible` defaults to `false`; show a window only when its first frame is ready,
+  or opt into `visible=true` and accept the possible initial flash.
+- A non-empty `appId` reports `Unsupported`.
+- `activateOnShow` is currently ignored by the Win32 backend.
+- `surfaceRequirements` is currently not consumed by the Win32 backend.
+- `createWindow(target, attributes)` for an external surface reports
+  `Unsupported`.
+
+## Multi-window state and redraw
+
+Keep every per-window value keyed by `WindowId`: the window registry, native
+surface, drawable size, renderer resources and fullscreen state. Never use the
+HWND enumeration order or a list index as portable identity.
+
+```kotlin
+    override fun onStart(host: ApplicationHost) {
+        println("pointer lock available: ${toolkit.supports(Capability.POINTER_LOCK)}")
+
+        val game = host.createWindow(
+            WindowAttributes(
+                title = "kadre Win32 guide game",
+                size = LogicalSize(640.0, 480.0),
+                visible = true,
+            ),
+        ).getOrThrow()
+        gameId = game.id
+        windows[game.id] = game
+
+        val debug = host.createWindow(
+            WindowAttributes(
+                title = "kadre Win32 guide debug",
+                size = LogicalSize(320.0, 240.0),
+                visible = true,
+            ),
+        ).getOrThrow()
+        windows[debug.id] = debug
+        debug.chrome?.setPosition(LogicalPosition(40.0, 40.0))?.getOrThrow()
+
+        host.controlFlow = ControlFlow.Wait
+    }
+```
+
+Route every callback by its `WindowId`. `SurfaceEvent.Created` publishes the
+handle and initial drawable geometry, `Resized` replaces the drawable size, and
+`Lost` invalidates resources built from the old handle.
+
+```kotlin
+    override fun onWindowEvent(window: WindowId, event: WindowEvent) {
+        val ownedWindow = windows[window] ?: return
+        when (event) {
+            is WindowEvent.Surface -> when (val surfaceEvent = event.event) {
+                is SurfaceEvent.Created -> {
+                    surfaces[window] = surfaceEvent.surface
+                    drawableSizes[window] = surfaceEvent.sizePx
+                }
+
+                is SurfaceEvent.Resized -> {
+                    drawableSizes[window] = surfaceEvent.sizePx
+                }
+
+                SurfaceEvent.Lost -> {
+                    surfaces.remove(window)
+                    drawableSizes.remove(window)
+                    windows.remove(window)
+                    if (window == gameId) closeRequested = true
+                }
+            }
+
+            WindowEvent.RedrawRequested -> render(window)
+
+            WindowEvent.CloseRequested -> {
+                if (window == gameId) closeRequested = true
+                ownedWindow.close()
+            }
+
+            else -> Unit
+        }
+    }
+```
+
+`requestRedraw()` invalidates the owned HWND and wakes the loop. Win32 delivers
+`WindowEvent.RedrawRequested` from native paint processing. Delivery is per
+window and coalesced to at most one event per `WindowId` per turn: an A/A/B
+burst produces one event for A and one for B, never a cross-routed or duplicate
+batch. The same contract wakes `Wait` and wakes `WaitUntil` before a later
+deadline.
+
+```kotlin
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (closeRequested) {
+            host.exit()
+            return
+        }
+        if (!suspended) {
+            windows.values.toList().forEach(Window::requestRedraw)
+        }
+    }
+
+    override fun onSuspended(host: ApplicationHost) {
+        // Rendering while suspended is consumer policy on Win32, not backend suppression.
+        suspended = true
+    }
+
+    override fun onResumed(host: ApplicationHost) {
+        suspended = false
+    }
+```
+
+Read `SurfaceHost.current` for every frame. `sizePx` is the drawable size in
+physical pixels, `sizeLogical` is the logical size, and `scale` reports the
+current DPI scale. Drawable acquisition, D3D12/Vulkan rendering, vsync,
+presentation and GPU device-loss handling remain renderer-owned. The `render`
+function in the compiled snippet is deliberately only a placeholder.
+
+Closing is idempotent. Requests made through retained chrome, cursor or
+pointer-lock controls after close report `RequestError.Invalid`; final surface
+loss is delivered before `onExit`, and no window callback is delivered after
+`onExit`.
+
+## Suspend and resume
+
+Win32 combines owned-HWND `WS_VISIBLE` and DWM `DWMWA_CLOAKED` state across the
+whole application:
+
+- `onSuspended` is delivered when no owned HWND is both visible and uncloaked.
+- `onResumed` is delivered when at least one owned HWND becomes visible and
+  uncloaked after suspension.
+- The initial aggregate is sampled after `onStart`. Exactly one initial
+  `onSuspended` is queued when no HWND qualifies; no synthetic initial or
+  terminal `onResumed` is fabricated.
+- Power notifications and intra-application focus are not inputs. Machine
+  suspend is not treated as window occlusion.
+- Actual edges are delivered FIFO on the event-loop thread. Terminal ordering is
+  final window/surface losses, actual pending edges, then `onExit`.
+
+Rendering while suspended is consumer policy. The backend does not suppress a
+consumer's render call; the example gates its own placeholder renderer with the
+application-wide `suspended` flag. Automated coverage uses owned HWND values and
+simulated cloaking, not real power or cloaking transitions.
+
+## Displays and input limits
+
+Display snapshots and mode inventories are read-only. Canonical QDC/GDI identity
+join and notification coalescing are covered with owned HWND values and simulated
+notifications; physical monitor unplug/replug, unobserved ABA transitions and
+mixed-DPI logical bounds are not certified, and mixed-DPI `Monitor.bounds`
+remains `null`.
+
+Keyboard text is committed through a per-window TSF receiver. Preedit is not
+emitted as committed text, and composition is cancelled on focus loss or close.
+Real IME behavior and candidate placement remain manual validation. Logical key
+translation uses the active layout; physical layout coverage remains manual.
+
+Cursor icons and visibility are per window. Pointer lock is claimed, but its
+interactive raw-input/confinement scenario requires the separate
+`KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1` opt-in. Standard XInput mapping covers
+16 buttons and 6 axes; non-standard subtypes are ignored, rumble is unsupported,
+and physical gamepad connection/reconnection is not claimed as validated.
+
+## Verification
+
+Run the complete JVM and Win32 checks on Windows with the native gate enabled:
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+./gradlew :kadre-win32:check :kadre:jvmTest
+```
+
+Run one public consumer scenario at a time:
+
+```bash
+./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=poll-redraw
+./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=wait-redraw
+./gradlew :kadre-win32:win32Conformance -Pwin32ConformanceScenario=waituntil-redraw
+```
+
+Each scenario runs in a fresh process with bounded waiting, output draining and
+verified reaping. It uses two owned visible HWND values and closes them before
+exit. It does not apply or restore a display mode, activate real exclusive
+fullscreen, change machine power/cloaking state, unplug a monitor or operate a
+physical gamepad.
+
+The application code blocks on this page are verbatim excerpts of
+`kadre-win32/src/test/kotlin/org/graphiks/kadre/win32/guide/Win32ConsumerGuideSnippet.kt`,
+which compiles against the public API with warnings as errors.

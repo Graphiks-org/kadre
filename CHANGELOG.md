@@ -53,6 +53,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 consumer guide and capability matrix document publication, owner-thread
+  confinement, multi-window state routing, redraw/wake guarantees, suspend/resume
+  and manual hardware limits. Process-isolated conformance covers A/A/B redraw
+  coalescing under `Poll`, `Wait` and `WaitUntil`, and `windows-latest` runs the
+  Win32 checks on JDK 25. No public ABI change is introduced.
 - The Win32 backend delivers `Application.onSuspended` and `Application.onResumed`
   from owned-HWND visibility and DWM cloaking. The application is suspended when
   no owned HWND is both visible and uncloaked, with the initial aggregate sampled

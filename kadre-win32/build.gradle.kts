@@ -45,6 +45,9 @@ val win32ExclusiveLifecycleScenario = providers.gradleProperty("win32ExclusiveLi
 val win32SuspendResumeScenario = providers.gradleProperty("win32SuspendResumeScenario")
     .orElse("initial-hidden")
     .get()
+val win32ConformanceScenario = providers.gradleProperty("win32ConformanceScenario")
+    .orElse("poll-redraw")
+    .get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -263,6 +266,23 @@ tasks.register<JavaExec>("win32Gamepads") {
     outputs.upToDateWhen { false }
 
     onlyIf("Win32 gamepad scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32Conformance") {
+    group = "verification"
+    description = "Drives one public Win32 consumer conformance scenario in a separate process."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32ConformanceDriverKt")
+    args(win32ConformanceScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Win32 conformance scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }

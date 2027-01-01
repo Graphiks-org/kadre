@@ -7,9 +7,10 @@ Metal, D3D12, WebGPU or a software renderer for the consumer.
 ## Current status
 
 The project is incubating. The portable contract and deterministic headless
-backend are complemented by real JVM backends for AppKit on macOS and Wayland on
-Linux. Each backend documents its supported envelope; capabilities stay absent
-or conservatively unclaimed until they are enforced, and request failures are typed.
+backend are complemented by real JVM backends for AppKit on macOS, Win32 on
+Windows and Wayland on Linux. Each backend documents its supported envelope;
+capabilities stay absent or conservatively unclaimed until they are enforced, and
+request failures are typed.
 
 ## Supported targets
 
@@ -57,6 +58,15 @@ Building a macOS application on `kadre-appkit`? The
 repository, the two required JVM startup flags, a compiled game + debug window
 example, and the backend's delivery guarantees and current limits. Contributors
 verify the backend with `./gradlew :kadre-appkit:test`.
+
+## Win32 consumer guide
+
+Building a Windows application on `kadre-win32`? The
+[Win32 consumer guide](win32-guide.md) covers publication and JVM startup, the
+exact capability matrix, a compiled two-window example, per-`WindowId` redraw and
+surface routing, suspend/resume behavior, and the limits that still require
+manual hardware validation. Contributors run `./gradlew :kadre-win32:test` and
+set `KADRE_WIN32_INTEGRATION=1` for the owned-HWND process scenarios.
 
 ## API reference
 
