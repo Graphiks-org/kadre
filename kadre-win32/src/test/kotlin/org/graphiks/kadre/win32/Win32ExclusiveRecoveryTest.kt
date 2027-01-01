@@ -2,6 +2,7 @@ package org.graphiks.kadre.win32
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import org.graphiks.kffi.win32.managed.Win32DisplayModeOperation
 import org.graphiks.kffi.win32.managed.Win32DisplayModeReleaseResult
@@ -124,6 +125,73 @@ class Win32ExclusiveRecoveryTest {
         assertEquals(2, lease.releaseCalls)
         assertEquals(0, recovered.pendingCount)
         assertTrue(recovered.failures.isEmpty())
+    }
+
+    @Test
+    fun remainingTimeTracksTheEarliestPendingRetry() {
+        var nowNanos = 0L
+        val registry = Win32ExclusiveRecoveryRegistry { nowNanos }
+        assertEquals(null, registry.remainingUntilNextAttemptNanos())
+        val first = recoveryLease(key = 1L)
+        first.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        registry.add(first)
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
+
+        nowNanos = 250_000_000L
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
+        registry.retry()
+        assertEquals(1_000_000_000L, registry.remainingUntilNextAttemptNanos())
+
+        nowNanos = 500_000_000L
+        assertEquals(750_000_000L, registry.remainingUntilNextAttemptNanos())
+        val second = recoveryLease(key = 2L)
+        registry.add(second)
+        assertEquals(0L, registry.remainingUntilNextAttemptNanos())
+
+        val secondRecovered = registry.retry()
+        assertEquals(1, secondRecovered.pendingCount)
+        assertEquals(1, first.releaseCalls)
+        assertEquals(1, second.releaseCalls)
+        assertEquals(750_000_000L, registry.remainingUntilNextAttemptNanos())
+
+        first.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Restored(first.initial.key),
+            emptyList(),
+        )
+        nowNanos = 1_250_000_000L
+        registry.retry()
+        assertEquals(null, registry.remainingUntilNextAttemptNanos())
+    }
+
+    @Test
+    fun hostRetainsTransientFailuresAndReportsTerminalClose() {
+        val registry = Win32ExclusiveRecoveryRegistry { 0L }
+        val host = Win32Host(
+            onWakeUp = {},
+            displayTracker = Win32DisplayTracker(read = { emptyList() }),
+            exclusiveRecoveries = registry,
+        )
+        val lease = recoveryLease()
+        lease.releaseResult = Win32DisplayModeReleaseResult(
+            Win32DisplayModeTerminal.Unknown,
+            emptyList(),
+        )
+        registry.add(lease)
+
+        host.retryExclusiveRecoveries()
+
+        assertEquals(1, lease.releaseCalls)
+        assertEquals(1, registry.pendingCount)
+        assertEquals(1_000_000_000L, host.exclusiveRecoveryRemainingNanos)
+        val failure = assertFailsWith<IllegalStateException> {
+            host.closeExclusiveRecoveries()
+        }
+        assertEquals(2, lease.releaseCalls)
+        assertTrue(failure.message!!.contains("pendingCount=1"), failure.message!!)
+        assertTrue(failure.message!!.contains("Unknown"), failure.message!!)
     }
 }
 

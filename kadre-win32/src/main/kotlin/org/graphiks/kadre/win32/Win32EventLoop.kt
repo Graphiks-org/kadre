@@ -19,6 +19,8 @@ internal class Win32EventLoop(
         Win32XInputMonitor.open(onFailure = onFailure, onEvent = onEvent)
     },
     private val displayTrackerFactory: () -> Win32DisplayTracker = { Win32DisplayTracker() },
+    private val exclusiveRecoveries: Win32ExclusiveRecoveryRegistry =
+        Win32ExclusiveRecoveryRegistry { System.nanoTime() },
     private val openDisplayNotifications: (
         (Win32DisplayNotification, Win32DisplayDeviceEvent?) -> Unit
     ) -> Win32DisplayNotificationSource = { onNotification ->
@@ -40,12 +42,17 @@ internal class Win32EventLoop(
         check(running.compareAndSet(false, true)) { "this event loop is already running" }
 
         val displayTracker = displayTrackerFactory()
-        val host = Win32Host(displayTracker = displayTracker, onWakeUp = ::wakeUp)
+        val host = Win32Host(
+            displayTracker = displayTracker,
+            onWakeUp = ::wakeUp,
+            exclusiveRecoveries = exclusiveRecoveries,
+        )
         var messagePump: Win32MessagePump? = null
         var textRuntime: Win32TextRuntime? = null
         var displayNotifications: Win32DisplayNotificationSource? = null
         var started = false
         var dpiContextToRestore: Win32DpiContext? = null
+        var failure: Throwable? = null
         try {
             check(Win32ControlWindow.isSupported()) {
                 "Win32 event loops require Windows; this platform is unsupported"
@@ -91,72 +98,80 @@ internal class Win32EventLoop(
                 opener = gamepadMonitorOpener,
                 isCancelled = { closed.get() },
             )
-            if (closed.get()) return
-            createdDisplayNotifications.rethrowFailure()
-
-            application.onStart(host)
-            started = true
-            while (!host.exitRequested && !closed.get()) {
-                val timeoutMillis = if (wakeUpRequested.getAndSet(false)) {
-                    0
-                } else {
-                    win32TimeoutMillis(host.controlFlow, host.now())
-                }
-                val result = createdPump.poll(timeoutMillis)
-                // A secondary-thread close wins over any queued application callback.
-                if (closed.get()) break
-                createdTextRuntime.rethrowFailure()
+            if (!closed.get()) {
                 createdDisplayNotifications.rethrowFailure()
-                host.rethrowGamepadFailure()
-                if (result == Win32PumpResult.QUIT) host.exit()
-                host.dispatchPending(application, isCancelled = { closed.get() })
-                if (host.exitRequested || closed.get()) break
-                application.onAboutToWait(host)
-            }
-        } catch (failure: Throwable) {
-            // A secondary-thread close wins over startup and callback failures.
-            if (!closed.get()) throw failure
-        } finally {
-            try {
-                if (started) {
-                    try {
-                        host.finish(application)
-                    } finally {
-                        application.onExit(host)
+
+                application.onStart(host)
+                started = true
+                while (!host.exitRequested && !closed.get()) {
+                    host.retryExclusiveRecoveries()
+                    val timeoutMillis = if (wakeUpRequested.getAndSet(false)) {
+                        0
+                    } else {
+                        win32TimeoutMillis(
+                            host.controlFlow,
+                            host.now(),
+                            host.exclusiveRecoveryRemainingNanos,
+                        )
                     }
-                } else {
-                    host.finish(null)
+                    val result = createdPump.poll(timeoutMillis)
+                    // A secondary-thread close wins over any queued application callback.
+                    if (closed.get()) break
+                    createdTextRuntime.rethrowFailure()
+                    createdDisplayNotifications.rethrowFailure()
+                    host.rethrowGamepadFailure()
+                    if (result == Win32PumpResult.QUIT) host.exit()
+                    host.dispatchPending(application, isCancelled = { closed.get() })
+                    if (host.exitRequested || closed.get()) break
+                    application.onAboutToWait(host)
                 }
-            } finally {
-                host.clearQueue()
+            }
+        } catch (error: Throwable) {
+            // A secondary-thread close wins over startup and callback failures.
+            if (!closed.get()) failure = error
+        } finally {
+            fun cleanup(action: () -> Unit) {
                 try {
-                    try {
-                        displayNotifications?.close()
-                    } finally {
-                        try {
-                            textRuntime?.close()
-                        } finally {
-                            messagePump?.close()
-                        }
+                    action()
+                } catch (error: Throwable) {
+                    val previous = failure
+                    failure = if (previous == null) {
+                        error
+                    } else {
+                        if (previous !== error) previous.addSuppressed(error)
+                        previous
                     }
-                } finally {
-                    pump = null
-                    displayNotifications = null
-                    running.set(false)
-                    wakeUpRequested.set(false)
-                    val originalDpiContext = dpiContextToRestore
-                    if (originalDpiContext != null) {
-                        Win32DpiAwareness.setThreadContext(originalDpiContext)
-                        check(
-                            Win32DpiAwareness.areEqual(
-                                originalDpiContext,
-                                Win32DpiAwareness.currentThreadContext(),
-                            ),
-                        ) { "the caller DPI context could not be restored" }
-                    }
+                }
+            }
+            if (started) {
+                cleanup { host.finish(application) }
+                cleanup { application.onExit(host) }
+            } else {
+                cleanup { host.finish(null) }
+            }
+            cleanup { host.closeExclusiveRecoveries() }
+            cleanup { host.clearQueue() }
+            cleanup { displayNotifications?.close() }
+            cleanup { textRuntime?.close() }
+            cleanup { messagePump?.close() }
+            cleanup {
+                pump = null
+                displayNotifications = null
+                running.set(false)
+                wakeUpRequested.set(false)
+                val originalDpiContext = dpiContextToRestore
+                if (originalDpiContext != null) {
+                    Win32DpiAwareness.setThreadContext(originalDpiContext)
+                    check(
+                        Win32DpiAwareness.areEqual(
+                            originalDpiContext,
+                            Win32DpiAwareness.currentThreadContext(),
+                        ),
+                    ) { "the caller DPI context could not be restored" }
                 }
             }
         }
+        failure?.let { throw it }
     }
 
     override fun wakeUp() {
@@ -176,20 +191,36 @@ internal class Win32EventLoop(
     }
 }
 
-/** Translate the portable control flow into the DWORD timeout used by the Win32 wait. */
-internal fun win32TimeoutMillis(flow: ControlFlow, now: Duration): Int = when (flow) {
-    ControlFlow.Poll -> 0
-    ControlFlow.Wait -> -1
-    is ControlFlow.WaitUntil -> {
-        val remaining = flow.deadline - now
-        if (remaining <= Duration.ZERO) {
-            0
-        } else {
-            // Round a positive sub-millisecond remainder up: rounding it down would spin.
-            remaining.inWholeMilliseconds
-                .coerceAtLeast(1L)
-                .coerceAtMost(Int.MAX_VALUE.toLong())
-                .toInt()
+/** Translate the portable control flow and next recovery retry into the Win32 wait timeout. */
+internal fun win32TimeoutMillis(
+    flow: ControlFlow,
+    now: Duration,
+    recoveryRemainingNanos: Long? = null,
+): Int {
+    val recoveryMillis = recoveryRemainingNanos?.let(::win32RecoveryTimeoutMillis)
+    return when (flow) {
+        ControlFlow.Poll -> 0
+        ControlFlow.Wait -> recoveryMillis ?: -1
+        is ControlFlow.WaitUntil -> {
+            val remaining = flow.deadline - now
+            val deadlineMillis = if (remaining <= Duration.ZERO) {
+                0
+            } else {
+                // Round a positive sub-millisecond remainder up: rounding it down would spin.
+                remaining.inWholeMilliseconds
+                    .coerceAtLeast(1L)
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt()
+            }
+            if (recoveryMillis == null) deadlineMillis else minOf(deadlineMillis, recoveryMillis)
         }
     }
+}
+
+private fun win32RecoveryTimeoutMillis(remainingNanos: Long): Int = when {
+    remainingNanos <= 0L -> 0
+    remainingNanos < 1_000_000L -> 1
+    else -> (remainingNanos / 1_000_000L)
+        .coerceAtMost(Int.MAX_VALUE.toLong())
+        .toInt()
 }
