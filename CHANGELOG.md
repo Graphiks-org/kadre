@@ -10,14 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Creation-attribute policy is now explicit on every desktop backend instead of
+- Creation-attribute policy is now explicit on the AppKit, Win32 and Wayland backends instead of
   silently ignored. Wayland keeps applying a non-empty `WindowAttributes.appId`
   as the toplevel `app_id`, and AppKit keeps honoring `activateOnShow = false`.
   Win32 and Wayland now refuse an explicit `activateOnShow = false`, and AppKit
   now refuses a non-empty `appId` (Win32 already did): each refusal is a
   `RequestError.Unsupported` reported at creation, before any native resource is
   created. The defaults — empty `appId`, `activateOnShow = true` — are accepted
-  everywhere. No public signature or capability enumeration changes.
+  everywhere. The deterministic headless backend accepts every attribute and is
+  outside this decision. No public signature or capability enumeration changes.
 - `WindowAttributes` gains an `activateOnShow` property, so its constructor,
   `copy` and component (`component11`) signatures change; existing binaries are
   incompatible and must be recompiled against the new ABI.

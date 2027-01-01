@@ -46,9 +46,11 @@ public data class WindowAttributes(
      * Empty leaves the identity unset; the demo opts into its own id instead of the backend
      * imposing one on every consumer.
      *
-     * No desktop backend silently ignores a non-empty value: Wayland applies it as the toplevel
-     * `app_id`, and Win32 and AppKit refuse it with [RequestError.Unsupported] before any native
-     * resource is created. The empty default is accepted everywhere.
+     * None of the AppKit, Win32 and Wayland backends silently ignores a non-empty value: Wayland
+     * applies it as the toplevel `app_id`, and Win32 and AppKit refuse it with
+     * [RequestError.Unsupported] before any native resource is created. The empty default is
+     * accepted everywhere. The deterministic headless backend accepts every attribute and is
+     * outside this decision.
      */
     public val appId: String = "",
     /**
@@ -62,7 +64,8 @@ public data class WindowAttributes(
      * interactive window. Win32 and Wayland have no such policy: they refuse an explicit `false`
      * with [RequestError.Unsupported] before any native resource is created, so their
      * [WindowChrome.visible] setter keeps its default activation behavior instead of silently
-     * ignoring the request.
+     * ignoring the request. The deterministic headless backend accepts every attribute and is
+     * outside this decision.
      */
     public val activateOnShow: Boolean = true,
 )

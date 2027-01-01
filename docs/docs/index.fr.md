@@ -53,17 +53,18 @@ que les scénarios natifs de vivacité. Un `activateOnShow = false` explicite
 rapporte `Unsupported` à la création, avant toute création de ressource native :
 Wayland laisse l’activation au compositeur.
 
-## Attributs de création sur les backends de bureau
+## Attributs de création sur AppKit, Win32 et Wayland
 
-Aucun backend de bureau n’ignore silencieusement `WindowAttributes.appId` ni
-`WindowAttributes.activateOnShow`. Wayland applique un `appId` non vide comme
-`app_id` du toplevel et refuse un `activateOnShow = false` explicite ; AppKit
-honore `activateOnShow = false` (la fenêtre est affichée sans devenir la
-fenêtre clé) et refuse un `appId` non vide ; Win32 refuse à la fois un `appId`
-non vide et un `activateOnShow = false` explicite. Chaque refus est un
+Aucun des backends AppKit, Win32 et Wayland n’ignore silencieusement
+`WindowAttributes.appId` ni `WindowAttributes.activateOnShow`. Wayland applique un
+`appId` non vide comme `app_id` du toplevel et refuse un `activateOnShow = false`
+explicite ; AppKit honore `activateOnShow = false` (la fenêtre est affichée sans
+devenir la fenêtre clé) et refuse un `appId` non vide ; Win32 refuse à la fois un
+`appId` non vide et un `activateOnShow = false` explicite. Chaque refus est un
 `RequestError.Unsupported` rapporté à la création, avant toute création de
-ressource native. Les valeurs par défaut — `appId` vide,
-`activateOnShow = true` — sont acceptées partout.
+ressource native. Les valeurs par défaut — `appId` vide, `activateOnShow = true` —
+sont acceptées partout. Le backend headless déterministe accepte tous les
+attributs et est hors de cette décision.
 
 ## Guide consommateur AppKit
 
