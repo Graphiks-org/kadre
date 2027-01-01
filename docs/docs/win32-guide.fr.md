@@ -240,9 +240,11 @@ reste `null`.
 
 Le texte clavier est commité via un receiver TSF par fenêtre. Le preedit n’est pas
 émis comme texte commité et la composition est annulée à la perte de focus ou à la
-fermeture. Le comportement IME réel et le placement des candidats restent une
-validation manuelle. La traduction des touches logiques utilise la disposition
-active ; la couverture des claviers physiques reste manuelle.
+fermeture. Les raccourcis Ctrl, Alt et Win n’émettent pas de `Text` ; le writeback
+accepté du document est préservé et la saisie imprimeurable avec AltGr (Alt droit)
+reste autorisée. Le comportement réel des modificateurs et des IME, y compris le
+placement des candidats, reste une validation manuelle. La traduction des touches logiques
+utilise la disposition active ; la couverture des claviers physiques reste manuelle.
 
 Les icônes et la visibilité du curseur sont par fenêtre. Le pointer lock est
 déclaré, mais son scénario interactif raw-input/confinement nécessite l’opt-in

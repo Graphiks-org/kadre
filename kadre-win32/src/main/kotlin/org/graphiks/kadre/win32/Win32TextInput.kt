@@ -23,6 +23,7 @@ internal class Win32TextInput private constructor(
     private val keyFilter: (Int, Long, Long) -> Boolean,
     private val deliver: (WindowEvent) -> Unit,
     private val reportFailure: (Throwable) -> Unit,
+    private val readModifiers: () -> Win32TextModifiers,
 ) : AutoCloseable {
     private val state = Win32TextDocumentState(
         Win32TextSnapshot("", Win32TextRange(0, 0), 0L),
@@ -136,7 +137,9 @@ internal class Win32TextInput private constructor(
     private fun onChange(change: Win32TextChange): Boolean {
         if (closed) return false
         return try {
-            val adoption = state.accept(change)
+            val adoption = state.accept(change).filterCommittedText { text ->
+                win32TextCommitAllowed(text, readModifiers())
+            }
             if (adoption.writeback != null) writebacks.addLast(adoption.writeback)
             val committed = adoption.committedText
             if (committed != null && !suppressCommit) deliver(WindowEvent.Text(committed))
@@ -171,6 +174,7 @@ internal class Win32TextInput private constructor(
             hwnd: Long,
             deliver: (WindowEvent) -> Unit,
             reportFailure: (Throwable) -> Unit,
+            readModifiers: () -> Win32TextModifiers = ::readWin32TextModifiers,
         ): Win32TextInput {
             var input: Win32TextInput? = null
             val store = services.createStore(
@@ -188,6 +192,7 @@ internal class Win32TextInput private constructor(
                 },
                 deliver = deliver,
                 reportFailure = reportFailure,
+                readModifiers = readModifiers,
             )
             input = created
             try {
