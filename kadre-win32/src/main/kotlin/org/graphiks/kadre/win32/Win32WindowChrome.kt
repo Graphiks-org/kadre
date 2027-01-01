@@ -31,7 +31,7 @@ internal class Win32WindowChrome(
         set(value) {
             if (window.isClosed || value == field) return
             window.checkOwnerThread()
-            if (!window.isBorderlessFullscreen) window.setNativeVisible(value)
+            if (!window.isFullscreenControlled) window.setNativeVisible(value)
             field = value
         }
 
@@ -39,7 +39,7 @@ internal class Win32WindowChrome(
         set(value) {
             if (window.isClosed || value == field) return
             window.checkOwnerThread()
-            if (!window.isBorderlessFullscreen) {
+            if (!window.isFullscreenControlled) {
                 window.updateStyle(resizable = value, decorations = decorations)
             }
             field = value
@@ -49,7 +49,7 @@ internal class Win32WindowChrome(
         set(value) {
             if (window.isClosed || value == field) return
             window.checkOwnerThread()
-            if (!window.isBorderlessFullscreen) {
+            if (!window.isFullscreenControlled) {
                 window.updateStyle(resizable = resizable, decorations = value)
             }
             field = value
@@ -59,7 +59,7 @@ internal class Win32WindowChrome(
         set(value) {
             if (window.isClosed || value == field) return
             window.checkOwnerThread()
-            if (!window.isBorderlessFullscreen) window.applyWindowLevel(value)
+            if (!window.isFullscreenControlled) window.applyWindowLevel(value)
             field = value
         }
 
@@ -189,7 +189,7 @@ internal class Win32WindowChrome(
     }
 
     private fun fullscreenActive(): RequestResult.Failure? =
-        if (window.isBorderlessFullscreen) {
+        if (window.isFullscreenControlled) {
             RequestResult.Failure(
                 RequestError.Invalid(
                     "the Win32 window position and size limits are unavailable during fullscreen",

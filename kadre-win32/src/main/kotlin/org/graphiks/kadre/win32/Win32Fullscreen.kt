@@ -21,16 +21,43 @@ private const val GWL_EXSTYLE: Int = -20
 internal class Win32FullscreenController(
     private val window: Win32Window,
     private val chrome: Win32WindowChrome,
+    exclusiveServices: Win32ExclusiveServices? = null,
 ) {
+    private val exclusiveController = exclusiveServices?.let { services ->
+        Win32ExclusiveController(
+            hwnd = { window.hwnd },
+            services = services,
+            windowBounds = { Win32WindowProperties.monitorBounds(window.hwnd) },
+            visible = { Win32WindowProperties.read(window.hwnd).visible },
+            borderlessActive = { isActive },
+        )
+    }
+
     private var state: FullscreenState = FullscreenState.WINDOWED
     private var snapshot: FullscreenSnapshot? = null
+    private var exclusiveSnapshot: FullscreenSnapshot? = null
+    private var uncertifiedExclusiveSnapshot: FullscreenSnapshot? = null
+    private var exclusiveFlushPending: Boolean = false
 
     internal val isActive: Boolean get() = state != FullscreenState.WINDOWED
+    internal val isExclusiveControlled: Boolean
+        get() = exclusiveFlushPending || exclusiveSnapshot != null ||
+            uncertifiedExclusiveSnapshot != null ||
+            exclusiveController?.isActive == true || exclusiveController?.isRecovery == true
 
-    /** The owned HWND is about to be destroyed, so no restoration lease can remain. */
-    internal fun close() {
+    /** Drops borderless bookkeeping before the owned HWND is destroyed. */
+    internal fun closeBorderless() {
         snapshot = null
         state = FullscreenState.WINDOWED
+    }
+
+    /** Terminally closes exclusive owners while the HWND is still alive. */
+    internal fun closeExclusive(): List<String> {
+        val failures = exclusiveController?.close() ?: emptyList()
+        exclusiveSnapshot = null
+        uncertifiedExclusiveSnapshot = null
+        exclusiveFlushPending = false
+        return failures
     }
 
     internal fun setFullscreen(mode: FullscreenMode?): RequestResult<Unit> {
@@ -43,21 +70,148 @@ internal class Win32FullscreenController(
             if (restored is RequestResult.Failure) return restored
         }
         return when (mode) {
-            null -> if (state == FullscreenState.WINDOWED) {
-                RequestResult.Success(Unit)
-            } else {
-                restore()
+            null -> when {
+                isExclusiveControlled -> restoreExclusive()
+                state == FullscreenState.WINDOWED -> RequestResult.Success(Unit)
+                else -> restore()
             }
-            FullscreenMode.Borderless -> when (state) {
-                FullscreenState.WINDOWED -> enter()
-                FullscreenState.BORDERLESS -> certifyActive()
-                FullscreenState.RESTORING -> error("fullscreen recovery was not completed")
+            FullscreenMode.Borderless -> when {
+                isExclusiveControlled -> RequestResult.Failure(
+                    RequestError.Invalid(EXCLUSIVE_ACTIVE),
+                )
+                state == FullscreenState.WINDOWED -> enter()
+                state == FullscreenState.BORDERLESS -> certifyActive()
+                else -> error("fullscreen recovery was not completed")
             }
-            is FullscreenMode.Exclusive -> RequestResult.Failure(
-                RequestError.Unsupported("Win32 exclusive fullscreen is not implemented"),
-            )
+            is FullscreenMode.Exclusive -> enterExclusive(mode)
         }
     }
+
+    private fun enterExclusive(request: FullscreenMode.Exclusive): RequestResult<Unit> {
+        val controller = exclusiveController ?: return RequestResult.Failure(
+            RequestError.Unsupported("Win32 exclusive fullscreen is not implemented"),
+        )
+        if (state != FullscreenState.WINDOWED) {
+            return RequestResult.Failure(RequestError.Invalid(BORDERLESS_ACTIVE))
+        }
+        if (controller.isActive) {
+            val result = try {
+                controller.enter(request)
+            } catch (failure: Exception) {
+                resetIdleExclusive(controller)
+                return failureResult(failure)
+            }
+            if (result is RequestResult.Success) {
+                try {
+                    window.reconcileGeometry()
+                } catch (failure: Exception) {
+                    return failureResult(failure)
+                }
+            } else {
+                resetIdleExclusive(controller)
+            }
+            return result
+        }
+        if (isExclusiveControlled) {
+            val visible = try {
+                nativeVisible()
+            } catch (failure: Exception) {
+                return failureResult(failure)
+            }
+            if (!visible) {
+                return RequestResult.Failure(RequestError.Invalid(VISIBLE_REQUIRED))
+            }
+            val restored = restoreExclusive()
+            if (restored is RequestResult.Failure) return restored
+        }
+        val visible = try {
+            nativeVisible()
+        } catch (failure: Exception) {
+            return failureResult(failure)
+        }
+        if (!visible) {
+            return RequestResult.Failure(RequestError.Invalid(VISIBLE_REQUIRED))
+        }
+        val saved = try {
+            readSnapshot()
+        } catch (failure: Exception) {
+            return failureResult(failure)
+        }
+        exclusiveSnapshot = saved
+        exclusiveFlushPending = false
+        val result = try {
+            controller.enter(request)
+        } catch (failure: Exception) {
+            resetIdleExclusive(controller)
+            return failureResult(failure)
+        }
+        if (result is RequestResult.Success) {
+            try {
+                window.reconcileGeometry()
+            } catch (failure: Exception) {
+                return failureResult(failure)
+            }
+        } else {
+            resetIdleExclusive(controller)
+        }
+        return result
+    }
+
+    private fun restoreExclusive(): RequestResult<Unit> {
+        val controller = exclusiveController ?: return RequestResult.Success(Unit)
+        if (!isExclusiveControlled) return RequestResult.Success(Unit)
+        val uncertified = uncertifiedExclusiveSnapshot
+        if (uncertified != null) {
+            try {
+                certifyRestoredNative(uncertified)
+            } catch (failure: Exception) {
+                return failureResult(failure)
+            }
+            uncertifiedExclusiveSnapshot = null
+            exclusiveSnapshot = uncertified
+            exclusiveFlushPending = true
+        }
+        if (controller.isActive || controller.isRecovery) {
+            val result = controller.exit()
+            if (result is RequestResult.Failure) {
+                if (controller.isActive || controller.isRecovery) return result
+                uncertifiedExclusiveSnapshot = exclusiveSnapshot
+                exclusiveSnapshot = null
+                exclusiveFlushPending = false
+                return result
+            }
+        }
+        val saved = exclusiveSnapshot
+        if (saved == null) {
+            exclusiveFlushPending = false
+            return RequestResult.Success(Unit)
+        }
+        exclusiveFlushPending = true
+        return try {
+            chrome.applyDeferredChrome(
+                originalResizable = saved.resizable,
+                originalDecorations = saved.decorations,
+                originalLevel = saved.level,
+                originalVisible = saved.visible,
+            )
+            certifyDeferredChrome(saved)
+            window.reconcileGeometry()
+            exclusiveSnapshot = null
+            exclusiveFlushPending = false
+            RequestResult.Success(Unit)
+        } catch (failure: Exception) {
+            failureResult(failure)
+        }
+    }
+
+    private fun resetIdleExclusive(controller: Win32ExclusiveController) {
+        if (controller.isActive || controller.isRecovery) return
+        exclusiveSnapshot = null
+        uncertifiedExclusiveSnapshot = null
+        exclusiveFlushPending = false
+    }
+
+    private fun nativeVisible(): Boolean = Win32WindowProperties.read(window.hwnd).visible
 
     private fun enter(): RequestResult<Unit> {
         val saved = try {
@@ -256,3 +410,9 @@ internal class Win32FullscreenController(
         val borderlessBounds: Win32WindowRect,
     )
 }
+
+private const val BORDERLESS_ACTIVE: String =
+    "borderless fullscreen is active; call setFullscreen(null) before requesting exclusive fullscreen"
+private const val VISIBLE_REQUIRED: String = "exclusive fullscreen requires a visible window"
+private const val EXCLUSIVE_ACTIVE: String =
+    "exclusive fullscreen is active or recovering; call setFullscreen(null) before requesting borderless fullscreen"

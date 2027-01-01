@@ -39,6 +39,9 @@ val win32PointerLockScenario = providers.gradleProperty("win32PointerLockScenari
 val win32ExclusivePresentationScenario = providers.gradleProperty("win32ExclusivePresentationScenario")
     .orElse("hidden-roundtrip")
     .get()
+val win32ExclusiveLifecycleScenario = providers.gradleProperty("win32ExclusiveLifecycleScenario")
+    .orElse("hidden-guards")
+    .get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -189,6 +192,23 @@ tasks.register<JavaExec>("win32ExclusivePresentation") {
     outputs.upToDateWhen { false }
 
     onlyIf("Exclusive presentation scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32ExclusiveLifecycle") {
+    group = "verification"
+    description = "Drives one owned-HWND exclusive lifecycle scenario with fake display leases."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32ExclusiveLifecycleDriverKt")
+    args(win32ExclusiveLifecycleScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Exclusive lifecycle scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }

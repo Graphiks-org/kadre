@@ -32,6 +32,8 @@ internal class Win32Host(
     internal val displayTracker: Win32DisplayTracker = Win32DisplayTracker(),
     private val exclusiveRecoveries: Win32ExclusiveRecoveryRegistry =
         Win32ExclusiveRecoveryRegistry { System.nanoTime() },
+    private val exclusiveServicesFactory: Win32ExclusiveServicesFactory =
+        Win32ExclusiveServicesFactory { _, _ -> null },
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
@@ -62,6 +64,10 @@ internal class Win32Host(
         if (exitRequested || finished || !acceptingRequests) {
             return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
         }
+        val exclusiveServices = exclusiveServicesFactory.create(
+            displayTracker,
+            exclusiveRecoveries,
+        )
         val created = Win32Window.create(
             id = WindowId(nextWindowId++),
             attributes = attributes,
@@ -69,6 +75,7 @@ internal class Win32Host(
             wakeUp = onWakeUp,
             pointerLocks = pointerLocks,
             textRuntime = textRuntime,
+            exclusiveServices = exclusiveServices,
         )
         when (created) {
             is RequestResult.Failure -> return created
