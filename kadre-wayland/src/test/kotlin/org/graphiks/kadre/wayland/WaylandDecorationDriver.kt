@@ -31,8 +31,10 @@ import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
  * - `ssd <before.png> <after.png>`: with `decorations = true`, sway must show a native title bar
  *   and a virtual-pointer drag on that title bar must move the window by exactly (100, 50).
  * - `opt-out`: with `decorations = false`, the same mapping recipe must keep no title bar.
- * - `creation-failure`: a child probe refuses an exclusive-fullscreen creation and the parent
- *   reads the child's `WAYLAND_DEBUG=1` log to prove every proxy is destroyed, in order.
+ * - `creation-failure`: a child probe refuses an `activateOnShow = false` creation and an
+ *   exclusive-fullscreen creation; the parent reads the child's `WAYLAND_DEBUG=1` log to prove
+ *   the first refusal created no window proxy at all and that the second destroyed every proxy
+ *   it had already created, in order.
  *
  * IPC assertions run on the settled compositor state: [SettleTracker] requires two reads at least
  * [SETTLE_INTERVAL] apart with identical nodes, inside the five-second deadline, and
@@ -413,6 +415,28 @@ private fun runCreationFailureScenario() {
     }
 
     val lines = log.readLines()
+
+    // The activateOnShow=false refusal is decided in the host before the first proxy exists:
+    // no window proxy may appear in the wire log before the probe's marker line.
+    val markerIndex = lines.indexOfFirst {
+        it.contains(WaylandCreationFailureWireProbe.ACTIVATION_REFUSAL_MARKER)
+    }
+    verify("the wire log shows the activation-refusal marker", markerIndex >= 0, "line=$markerIndex")
+    val windowProxies = listOf(
+        "wl_surface@",
+        "xdg_surface@",
+        "xdg_toplevel@",
+        "zxdg_toplevel_decoration_v1@",
+    )
+    val proxiesBeforeMarker = lines.take(markerIndex.coerceAtLeast(0)).filter { line ->
+        windowProxies.any { prefix -> line.contains(prefix) }
+    }
+    verify(
+        "the activateOnShow=false refusal creates no window proxy",
+        markerIndex >= 0 && proxiesBeforeMarker.isEmpty(),
+        proxiesBeforeMarker.take(3).toString(),
+    )
+
     val destructors = listOf(
         "zxdg_toplevel_decoration_v1@" to ".destroy",
         "xdg_toplevel@" to ".destroy",

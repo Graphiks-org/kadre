@@ -630,6 +630,10 @@ de limites du backend, documentées plutôt que masquées :
    manettes elle-même exige macOS 13+, et la validation sur matériel réel nécessite
    une activation manuelle explicite (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), non
    revendiquée à partir des tests avec natif factice.
+9. Un `WindowAttributes.appId` non vide rapporte `RequestError.Unsupported` à la
+   création, avant toute création de ressource native : AppKit n’a aucune identité
+   d’application à définir sur un `NSWindow`. La valeur vide par défaut est acceptée,
+   et `activateOnShow` reste honoré comme décrit ci-dessus.
 
 ## Vérification
 

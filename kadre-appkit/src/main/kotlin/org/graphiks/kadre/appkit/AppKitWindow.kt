@@ -223,6 +223,11 @@ internal class AppKitWindow(
             if (!attributes.surfaceRequirements.layerBacked) {
                 return RequestResult.Failure(RequestError.Unsupported(LAYER_BACKED_REQUIRED))
             }
+            // Refused before the autorelease pool and the window allocation: no native resource
+            // exists yet when a non-empty appId is turned down.
+            validateCreationAttributes(attributes)?.let { error ->
+                return RequestResult.Failure(error)
+            }
             return autoreleasePool {
                 val requestedFullscreen = attributes.fullscreen
                 val exclusiveRequest = requestedFullscreen as? FullscreenMode.Exclusive
@@ -515,6 +520,25 @@ internal fun windowGeometryEvents(
 }
 
 private const val LAYER_BACKED_REQUIRED: String = "AppKit requires a layer-backed surface"
+
+internal const val APP_ID_UNSUPPORTED: String =
+    "AppKit has no application identity to set on a window: a non-empty appId is not implemented"
+
+/**
+ * Creation attributes AppKit cannot honour, checked before the autorelease pool and the window
+ * allocation so a refused request never creates a native resource.
+ *
+ * AppKit has no application-identity concept to set on an `NSWindow`, so a non-empty
+ * [WindowAttributes.appId] is refused with [RequestError.Unsupported] instead of being ignored.
+ * The empty default is accepted; [WindowAttributes.activateOnShow] stays honoured and is not
+ * part of this gate.
+ */
+internal fun validateCreationAttributes(attributes: WindowAttributes): RequestError? {
+    if (attributes.appId.isNotEmpty()) {
+        return RequestError.Unsupported(APP_ID_UNSUPPORTED)
+    }
+    return null
+}
 
 private const val EXCLUSIVE_FULLSCREEN: String =
     "AppKit exclusive fullscreen requires macOS 26 or later"

@@ -597,6 +597,10 @@ backend, documented rather than hidden:
    source is active and `RequestError.Invalid` after close; no haptics calls are made.
    Gamepad support itself requires macOS 13+, and hardware validation is manual opt-in
    (`KADRE_APPKIT_GAMEPAD_HARDWARE=1`), not claimed from the fake-native tests.
+9. A non-empty `WindowAttributes.appId` reports `RequestError.Unsupported` at
+   creation, before any native resource is created: AppKit has no application
+   identity to set on an `NSWindow`. The empty default is accepted, and
+   `activateOnShow` stays honoured as described above.
 
 ## Verification
 

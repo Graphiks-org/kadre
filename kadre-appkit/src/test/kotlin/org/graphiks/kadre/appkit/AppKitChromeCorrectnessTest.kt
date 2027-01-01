@@ -7,6 +7,7 @@ import java.lang.foreign.MemorySegment
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.LogicalBounds
@@ -112,6 +113,58 @@ class AppKitChromeCorrectnessTest {
         } finally {
             pointerLocks.close()
         }
+    }
+
+    @Test
+    fun creationWithNonEmptyAppIdIsUnsupportedBeforeAllocation() {
+        val harness = ChromeHarness()
+        val pointerLocks = AppKitPointerLockManager()
+        var allocations = 0
+        try {
+            val result = AppKitWindow.create(
+                id = WindowId(0x7777L),
+                attributes = WindowAttributes(appId = "org.graphiks.kadre.unsupported"),
+                pointerLocks = pointerLocks,
+                exclusiveServices = harness.services,
+                isMainThread = { true },
+                allocateWindow = {
+                    allocations++
+                    // Bounded NULL-segment fake: the appId refusal must win before any
+                    // allocation is attempted, so this lambda is never reached.
+                    MemorySegment.NULL
+                },
+            )
+
+            assertEquals(
+                0,
+                allocations,
+                "a non-empty appId must be refused before allocation; result=$result",
+            )
+            assertTrue(result is RequestResult.Failure, result.toString())
+            assertTrue(result.error is RequestError.Unsupported, result.toString())
+            assertEquals(APP_ID_UNSUPPORTED, result.error.message)
+        } finally {
+            pointerLocks.close()
+        }
+    }
+
+    @Test
+    fun nonEmptyAppIdFailsAppKitCreationValidation() {
+        val error = validateCreationAttributes(
+            WindowAttributes(appId = "org.graphiks.kadre.unsupported"),
+        )
+        assertTrue(error is RequestError.Unsupported, "expected Unsupported, got $error")
+        assertEquals(APP_ID_UNSUPPORTED, error.message)
+    }
+
+    @Test
+    fun emptyAppIdPassesAppKitCreationValidation() {
+        assertNull(validateCreationAttributes(WindowAttributes()))
+        assertNull(validateCreationAttributes(WindowAttributes(appId = "")))
+        // activateOnShow stays honoured by AppKit and is not part of the appId gate.
+        assertNull(
+            validateCreationAttributes(WindowAttributes(activateOnShow = false)),
+        )
     }
 
     @Test
