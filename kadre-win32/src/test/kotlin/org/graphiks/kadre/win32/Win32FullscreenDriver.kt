@@ -145,7 +145,9 @@ private fun runBorderlessRoundtripScenario() {
 
                     // Repeating the active mode certifies native state, not the deferred intent.
                     assertSuccess(chrome.setFullscreen(FullscreenMode.Borderless))
-                    assertUnsupported(chrome.setFullscreen(FullscreenMode.Exclusive()))
+                    // A direct borderless → exclusive switch is refused as Invalid before any
+                    // display-mode or presentation lease work.
+                    assertInvalid(chrome.setFullscreen(FullscreenMode.Exclusive()))
                     assertInvalid(chrome.setPosition(LogicalPosition(10.0, 20.0)))
                     assertInvalid(chrome.setMinSize(null))
                     assertInvalid(chrome.setMaxSize(null))
@@ -496,12 +498,6 @@ private fun assertSuccess(result: RequestResult<Unit>) {
 private fun assertInvalid(result: RequestResult<Unit>) {
     check(result is RequestResult.Failure && result.error is RequestError.Invalid) {
         "request did not report Invalid: $result"
-    }
-}
-
-private fun assertUnsupported(result: RequestResult<Unit>) {
-    check(result is RequestResult.Failure && result.error is RequestError.Unsupported) {
-        "request did not report Unsupported: $result"
     }
 }
 

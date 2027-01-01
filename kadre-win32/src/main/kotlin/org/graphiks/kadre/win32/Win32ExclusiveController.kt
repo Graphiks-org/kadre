@@ -42,6 +42,23 @@ internal fun interface Win32ExclusiveServicesFactory {
 }
 
 /**
+ * Wires the real KFFI services for one window: a display-mode session that resolves its target
+ * from the shared display tracker and opens KFFI display-mode leases, plus the KFFI HWND
+ * presentation lease opener. Construction performs no native call; every lease opens lazily on
+ * the owner thread when a request actually runs.
+ */
+internal fun win32KffiExclusiveServices(
+    displayTracker: Win32DisplayTracker,
+    recoveries: Win32ExclusiveRecoveryRegistry,
+): Win32ExclusiveServices = Win32ExclusiveServices(
+    session = Win32ExclusiveSession(
+        resolver = Win32ExclusiveDisplayResolver(displayTracker),
+        recoveries = recoveries,
+    ),
+    windowLeases = Win32ExclusivePresentationLeaseFactory(::openWin32ExclusivePresentation),
+)
+
+/**
  * Composes one display-mode session and one HWND presentation lease.
  *
  * Entry opens the window lease first, then lets the display session resolve and open its exact

@@ -33,7 +33,7 @@ internal class Win32Host(
     private val exclusiveRecoveries: Win32ExclusiveRecoveryRegistry =
         Win32ExclusiveRecoveryRegistry { System.nanoTime() },
     private val exclusiveServicesFactory: Win32ExclusiveServicesFactory =
-        Win32ExclusiveServicesFactory { _, _ -> null },
+        Win32ExclusiveServicesFactory(::win32KffiExclusiveServices),
     private val suspendWindowSampler: (Long) -> Win32SuspendWindowSample =
         ::readWin32SuspendWindowSample,
     private val onWakeUp: () -> Unit,

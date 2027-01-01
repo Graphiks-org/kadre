@@ -68,7 +68,7 @@ fournit le diagnostic synthétique.
 | `DISPLAY_HOTPLUG` | Oui | Événements `DisplayEvent` avec snapshots immuables frais et identifiants de moniteur non nuls locaux au processus. Le débranchement/rebranchement physique n’est pas certifié. |
 | `KEYBOARD` | Oui | Identité physique par scan code et traduction logique depuis la disposition active. Les claviers AZERTY, AltGr et touches mortes restent une validation manuelle. |
 | `POINTER` | Oui | Déplacement, boutons, entrée/sortie, capture de glisser et défilement ligne/pixel. |
-| `EXCLUSIVE_FULLSCREEN` | **Non** | Les requêtes de création et runtime rapportent `RequestError.Unsupported` ; aucun opener exclusif de production n’est câblé. |
+| `EXCLUSIVE_FULLSCREEN` | Oui | Entrée et sortie du mode exclusif sur l’écran et le mode natif demandés : résolution par lectures seules, refus avant toute capture des écrans inconnus et des modes indisponibles ou ambigus, restauration du mode d’affichage, du placement, des styles, de la visibilité et de l’empilement à la sortie ; les nettoyages incomplets restent possédés et sont réessayés par la boucle avant tout nouveau travail. La création exclusif exige une fenêtre visible et un basculement direct borderless ↔ exclusif est refusé. La certification matérielle réelle passe par un scenario natif opt-in séparé. |
 | `POINTER_LOCK` | Oui | Confinement du curseur par propriétaire et mouvement brut au premier plan avec restauration focus/fermeture. La certification interactive est un opt-in explicite séparé. |
 | `CURSOR_ICON` | Oui | Icônes système et visibilité du curseur indépendantes par fenêtre. |
 | `CURSOR_POSITION` | Oui | Positionnement physique dans l’écran virtuel avec validation du clip et relecture exacte position/clip. Le déplacement réel nécessite un opt-in explicite ; le pointer lock interactif reste séparé. |
@@ -84,7 +84,13 @@ Le fullscreen borderless n’a pas de valeur d’énumération séparée. Il est
 comme une transition manuelle sur les bornes du moniteur courant, en préservant le
 HWND et la surface puis en restaurant placement, styles, visibilité et empilement.
 Win32 accepte les fenêtres cachées et à taille fixe pour ce chemin borderless. Le
-fullscreen exclusif reste non déclaré et `Unsupported`.
+fullscreen exclusif est câblé sur les services KFFI réels (bail de mode d’affichage et
+bail de présentation HWND) : une requête résout un écran courant et un mode natif
+énuméré par lectures seules, refuse avant toute capture les écrans inconnus et les
+modes indisponibles ou ambigus, présente la fenêtre possédée sur l’écran choisi et
+restaure à la sortie le mode d’affichage, le placement, les styles, la visibilité et
+l’empilement d’ouverture. Un nettoyage incomplet reste possédé et la boucle le
+réessaie avant tout nouveau travail fullscreen.
 
 ### Attributs de création qui ne sont pas des garanties Win32
 
