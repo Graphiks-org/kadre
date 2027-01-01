@@ -8,10 +8,14 @@ import org.graphiks.kadre.EventLoop
 import org.graphiks.kffi.win32.managed.Win32ControlWindow
 import org.graphiks.kffi.win32.managed.Win32DpiAwareness
 import org.graphiks.kffi.win32.managed.Win32DpiContext
+import org.graphiks.kffi.win32.managed.Win32XInputMonitor
 
 /** Owner-thread event loop for the Win32 runtime. */
 internal class Win32EventLoop(
     private val ownerThread: Thread,
+    private val gamepadMonitorOpener: Win32GamepadMonitorOpener = { onFailure, onEvent ->
+        Win32XInputMonitor.open(onFailure = onFailure, onEvent = onEvent)
+    },
 ) : EventLoop {
     private val closed = AtomicBoolean(false)
     private val running = AtomicBoolean(false)
@@ -67,6 +71,11 @@ internal class Win32EventLoop(
             )
             messagePump = createdPump
             pump = createdPump
+            host.openGamepads(
+                opener = gamepadMonitorOpener,
+                isCancelled = { closed.get() },
+            )
+            if (closed.get()) return
 
             application.onStart(host)
             started = true
@@ -80,11 +89,15 @@ internal class Win32EventLoop(
                 // A secondary-thread close wins over any queued application callback.
                 if (closed.get()) break
                 createdTextRuntime.rethrowFailure()
+                host.rethrowGamepadFailure()
                 if (result == Win32PumpResult.QUIT) host.exit()
-                host.dispatchPending(application)
+                host.dispatchPending(application, isCancelled = { closed.get() })
                 if (host.exitRequested || closed.get()) break
                 application.onAboutToWait(host)
             }
+        } catch (failure: Throwable) {
+            // A secondary-thread close wins over startup and callback failures.
+            if (!closed.get()) throw failure
         } finally {
             try {
                 if (started) {

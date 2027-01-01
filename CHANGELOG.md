@@ -53,6 +53,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend exposes standard XInput gamepads through
+  `Capability.GAMEPAD` and a non-null `ApplicationHost.gamepads()` during
+  `onStart`. Initial pads are visible there; each `Connected` is followed by
+  the complete recognized button/axis snapshot in stable enum order. Native
+  callbacks append detached events to a locked FIFO and wake `Wait` and
+  `WaitUntil`; loop-thread folding suppresses equal samples, drops late events
+  and allocates fresh portable IDs after observed reconnections. A fully mapped
+  standard pad reports 16 buttons and 6 axes, with `name = null` and no invented
+  `HOME`. Trigger buttons use the XInput threshold 30 and also produce analog
+  axes; stick deadzones are 7849 and 8689 before endpoint normalization.
+  Non-standard subtypes are ignored and rumble returns `Unsupported`. Physical
+  connection/reconnection and rumble remain hardware validation items, and a
+  replacement between two native polls can remain invisible. No public ABI
+  change is introduced.
 - The Win32 backend fills `WindowEvent.Key.logical` from the active keyboard
   layout using the `ToUnicodeEx` translation copied by kffi before
   `TranslateMessage`. Physical identity and committed TSF text remain

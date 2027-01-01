@@ -154,6 +154,16 @@ Modifier/toggle transitions and unmatched releases expose `null`, while dead
 keys expose `Key.Dead` without driving composition. The current KFFI snapshot
 does not provide a standalone dead-key accent. Real IME, AZERTY/AltGr and
 dead-key hardware validation remains manual.
+`kadre-win32` also exposes standard XInput gamepads through `GamepadSource` and
+`Capability.GAMEPAD`. Initial pads are visible during `onStart`; `Connected` is
+followed by the recognized button/axis snapshot in stable enum order, and native
+callbacks wake `Wait` and `WaitUntil` through a locked FIFO. A fully mapped pad
+reports 16 buttons and 6 axes, with no invented `HOME` button or persistent name.
+Trigger buttons use the XInput threshold 30; stick deadzones are 7849 and 8689.
+Observed reconnections receive fresh portable IDs. Non-standard subtypes are
+ignored, rumble is unsupported, and a replacement between two native polls can
+remain invisible. Physical connection, reconnection and rumble are not claimed
+as hardware-validated.
 The library exposes native handles and capabilities, not a rendering API.
 
 ## Versioning and publication
