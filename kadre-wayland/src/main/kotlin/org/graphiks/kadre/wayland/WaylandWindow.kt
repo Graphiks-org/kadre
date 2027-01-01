@@ -265,12 +265,22 @@ internal class WaylandWindow(
  * Scale remains `ONE` in this first version: output enter/leave and fractional-scale tracking are
  * not wired yet, so scaled outputs are outside the supported envelope. The handle is invalidated
  * before the native proxies are destroyed.
+ *
+ * [current] answers `null` unless [isOpen] still reports the lifecycle `OPEN`, so a call beginning
+ * after `close()` returns never observes the handle again. A call overlapping the close can still
+ * return the previously borrowed handle: borrowed renderer handles cannot be revoked, and using one
+ * after logical close is forbidden. The default `{ true }` query only keeps the existing production
+ * call site compiling; the close integration passes `lifecycle::isOpen` and removes the default.
  */
-internal class WaylandSurfaceHost(initialSize: PhysicalSize) : SurfaceHost {
+internal class WaylandSurfaceHost(
+    initialSize: PhysicalSize,
+    private val isOpen: () -> Boolean = { true },
+) : SurfaceHost {
 
+    @Volatile
     private var handle: NativeSurface? = null
 
-    override val current: NativeSurface? get() = handle
+    override val current: NativeSurface? get() = if (isOpen()) handle else null
 
     override var sizePx: PhysicalSize = initialSize
         private set
