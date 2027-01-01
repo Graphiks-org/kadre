@@ -34,8 +34,12 @@ internal class Win32Host(
         Win32ExclusiveRecoveryRegistry { System.nanoTime() },
     private val exclusiveServicesFactory: Win32ExclusiveServicesFactory =
         Win32ExclusiveServicesFactory { _, _ -> null },
+    private val suspendWindowSampler: (Long) -> Win32SuspendWindowSample =
+        ::readWin32SuspendWindowSample,
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
+    private val suspendController = Win32SuspendController(onWakeUp)
+
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val ownerThread: Thread = Thread.currentThread()
@@ -76,6 +80,7 @@ internal class Win32Host(
             pointerLocks = pointerLocks,
             textRuntime = textRuntime,
             exclusiveServices = exclusiveServices,
+            onSuspendWindowsChanged = ::refreshSuspend,
         )
         when (created) {
             is RequestResult.Failure -> return created
@@ -89,6 +94,7 @@ internal class Win32Host(
                     window.close()
                     throw failure
                 }
+                refreshSuspend()
                 return created
             }
         }
@@ -114,6 +120,64 @@ internal class Win32Host(
         }
         displayTracker.initialize()
     }
+
+    /** Takes the post-`onStart` visibility/cloaking baseline on the owner thread. */
+    internal fun startSuspend() {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 suspend must start on the event loop thread"
+        }
+        suspendController.start(sampleVisibleUncloakedWindow())
+    }
+
+    /**
+     * Refreshes the aggregate after a visibility, cloaking, creation, or close notification.
+     * Sampling failures are recorded for the loop-thread drain instead of crossing a WNDPROC upcall.
+     */
+    internal fun refreshSuspend() {
+        if (finished || !suspendController.isStarted) return
+        val hasVisibleUncloakedWindow = try {
+            sampleVisibleUncloakedWindow()
+        } catch (error: Throwable) {
+            suspendController.recordFailureAndWake(error)
+            return
+        }
+        suspendController.refresh(hasVisibleUncloakedWindow)
+    }
+
+    /** Delivers actual suspend/resume edges after window and device callbacks. */
+    internal fun drainSuspend(
+        application: Application,
+        includeExiting: Boolean = false,
+        isCancelled: () -> Boolean = { false },
+        captureFailure: (Throwable) -> Unit = { throw it },
+    ) {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 suspend callbacks must run on the event loop thread"
+        }
+        suspendController.drain(
+            deliver = { edge ->
+                try {
+                    when (edge) {
+                        Win32SuspendTransition.SUSPENDED -> application.onSuspended(this)
+                        Win32SuspendTransition.RESUMED -> application.onResumed(this)
+                    }
+                } catch (error: Throwable) {
+                    if (includeExiting) captureFailure(error) else throw error
+                }
+            },
+            isCancelled = { !includeExiting && (exitRequested || isCancelled()) },
+        )
+    }
+
+    /** Takes a recorded suspend failure once for primary-failure arbitration. */
+    internal fun takeSuspendFailure(): Throwable? = suspendController.takeFailure()
+
+    /** Power and focus are deliberately excluded; only HWND visibility and DWM cloaking count. */
+    private fun sampleVisibleUncloakedWindow(): Boolean = win32HasVisibleUncloakedWindow(
+        windowRegistry.asSequence()
+            .filterNot { window -> window.isClosed }
+            .map { window -> suspendWindowSampler(window.hwnd) },
+    )
 
     /** Resolves a published portable identity for read-only native display operations. */
     internal fun currentDisplaySample(monitor: Monitor): Win32DisplaySample? =
@@ -210,56 +274,73 @@ internal class Win32Host(
         enqueue(Win32HostCommand.DisplayRefresh(deviceEvent))
     }
 
-    /** Drain on the loop thread, rechecking cancellation between commands during normal delivery. */
+    /**
+     * Drains on the loop thread, rechecking cancellation between commands during normal delivery.
+     * Terminal delivery can capture each failure and continue until the command queue is quiet.
+     */
     internal fun dispatchPending(
         application: Application,
         includeExiting: Boolean = false,
         isCancelled: () -> Boolean = { false },
+        captureFailure: (Throwable) -> Unit = { throw it },
     ) {
         if (includeExiting || (!exitRequested && !isCancelled())) {
-            pointerLocks.drain().forEach { pending.addLast(Win32HostCommand.Device(it)) }
-            gamepadManager?.drain()?.forEach { pending.addLast(Win32HostCommand.Gamepad(it)) }
+            try {
+                pointerLocks.drain().forEach { pending.addLast(Win32HostCommand.Device(it)) }
+            } catch (error: Throwable) {
+                if (includeExiting) captureFailure(error) else throw error
+            }
+            try {
+                gamepadManager?.drain()?.forEach { pending.addLast(Win32HostCommand.Gamepad(it)) }
+            } catch (error: Throwable) {
+                if (includeExiting) captureFailure(error) else throw error
+            }
         }
         while (pending.isNotEmpty() &&
             (includeExiting || (!exitRequested && !isCancelled()))
         ) {
-            when (val command = pending.removeFirst()) {
-                Win32HostCommand.Wake -> Unit
-                is Win32HostCommand.Window -> {
-                    val window = command.window
-                    if (window.shouldDeliver(command.event)) {
-                        window.markDelivered(command.event)
-                        application.onWindowEvent(window.id, command.event)
-                    }
-                }
-                is Win32HostCommand.DisplayRefresh -> {
-                    val deviceEvents = mutableListOf(command.deviceEvent)
-                    while (pending.firstOrNull() is Win32HostCommand.DisplayRefresh) {
-                        val next = pending.removeFirst() as Win32HostCommand.DisplayRefresh
-                        deviceEvents += next.deviceEvent
-                    }
-                    for (deviceEvent in deviceEvents) {
-                        if (deviceEvent != null &&
-                            deviceEvent.change == Win32DisplayDeviceChange.REMOVAL
-                        ) {
-                            displayTracker.retire(deviceEvent.identity)
+            try {
+                when (val command = pending.removeFirst()) {
+                    Win32HostCommand.Wake -> Unit
+                    is Win32HostCommand.Window -> {
+                        val window = command.window
+                        if (window.shouldDeliver(command.event)) {
+                            window.markDelivered(command.event)
+                            application.onWindowEvent(window.id, command.event)
                         }
                     }
-                    val events = displayTracker.refresh()
-                    for (event in events.asReversed()) {
-                        pending.addFirst(Win32HostCommand.Display(event))
+                    is Win32HostCommand.DisplayRefresh -> {
+                        val deviceEvents = mutableListOf(command.deviceEvent)
+                        while (pending.firstOrNull() is Win32HostCommand.DisplayRefresh) {
+                            val next = pending.removeFirst() as Win32HostCommand.DisplayRefresh
+                            deviceEvents += next.deviceEvent
+                        }
+                        for (deviceEvent in deviceEvents) {
+                            if (deviceEvent != null &&
+                                deviceEvent.change == Win32DisplayDeviceChange.REMOVAL
+                            ) {
+                                displayTracker.retire(deviceEvent.identity)
+                            }
+                        }
+                        val events = displayTracker.refresh()
+                        for (event in events.asReversed()) {
+                            pending.addFirst(Win32HostCommand.Display(event))
+                        }
                     }
+                    is Win32HostCommand.Display -> application.onDeviceEvent(command.event)
+                    is Win32HostCommand.Device -> application.onDeviceEvent(command.event)
+                    is Win32HostCommand.Gamepad -> application.onDeviceEvent(command.event)
                 }
-                is Win32HostCommand.Display -> application.onDeviceEvent(command.event)
-                is Win32HostCommand.Device -> application.onDeviceEvent(command.event)
-                is Win32HostCommand.Gamepad -> application.onDeviceEvent(command.event)
+            } catch (error: Throwable) {
+                if (includeExiting) captureFailure(error) else throw error
             }
         }
     }
 
-    /** Close devices and windows, drop undelivered device events, then deliver final losses. */
+    /** Closes input, then delivers final window losses and actual pending suspend edges. */
     internal fun finish(application: Application?) {
         if (finished) return
+        suspendController.close()
         finished = true
         var failure: Throwable? = null
 
@@ -268,11 +349,12 @@ internal class Win32Host(
             failure = if (previous == null) {
                 error
             } else {
-                previous.addSuppressed(error)
+                if (previous !== error) previous.addSuppressed(error)
                 previous
             }
         }
 
+        takeSuspendFailure()?.let(::capture)
         try {
             closeDisplays()
         } catch (error: Throwable) {
@@ -298,11 +380,25 @@ internal class Win32Host(
         acceptingRequests = false
         if (application != null) {
             try {
-                dispatchPending(application, includeExiting = true)
+                dispatchPending(
+                    application,
+                    includeExiting = true,
+                    captureFailure = ::capture,
+                )
+            } catch (error: Throwable) {
+                capture(error)
+            }
+            try {
+                drainSuspend(
+                    application,
+                    includeExiting = true,
+                    captureFailure = ::capture,
+                )
             } catch (error: Throwable) {
                 capture(error)
             }
         }
+        suspendController.clear()
         windowRegistry.clear()
         failure?.let { throw it }
     }
@@ -326,6 +422,7 @@ internal class Win32Host(
 
     internal fun clearQueue() {
         pending.clear()
+        suspendController.clear()
     }
 
     private fun windowCreationFailure(message: String): RequestResult<Window> {

@@ -23,6 +23,8 @@ internal class Win32EventLoop(
         Win32ExclusiveRecoveryRegistry { System.nanoTime() },
     private val exclusiveServicesFactory: Win32ExclusiveServicesFactory =
         Win32ExclusiveServicesFactory { _, _ -> null },
+    private val suspendWindowSampler: (Long) -> Win32SuspendWindowSample =
+        ::readWin32SuspendWindowSample,
     private val openDisplayNotifications: (
         (Win32DisplayNotification, Win32DisplayDeviceEvent?) -> Unit
     ) -> Win32DisplayNotificationSource = { onNotification ->
@@ -49,6 +51,7 @@ internal class Win32EventLoop(
             onWakeUp = ::wakeUp,
             exclusiveRecoveries = exclusiveRecoveries,
             exclusiveServicesFactory = exclusiveServicesFactory,
+            suspendWindowSampler = suspendWindowSampler,
         )
         var messagePump: Win32MessagePump? = null
         var textRuntime: Win32TextRuntime? = null
@@ -106,6 +109,7 @@ internal class Win32EventLoop(
 
                 application.onStart(host)
                 started = true
+                host.startSuspend()
                 while (!host.exitRequested && !closed.get()) {
                     host.retryExclusiveRecoveries()
                     val timeoutMillis = if (wakeUpRequested.getAndSet(false)) {
@@ -126,12 +130,25 @@ internal class Win32EventLoop(
                     if (result == Win32PumpResult.QUIT) host.exit()
                     host.dispatchPending(application, isCancelled = { closed.get() })
                     if (host.exitRequested || closed.get()) break
+                    host.drainSuspend(application, isCancelled = { closed.get() })
+                    if (host.exitRequested || closed.get()) break
                     application.onAboutToWait(host)
                 }
             }
         } catch (error: Throwable) {
-            // A secondary-thread close wins over startup and callback failures.
-            if (!closed.get()) failure = error
+            // A secondary-thread close wins over startup and callback failures. An already recorded
+            // suspend failure stays primary over a callback failure and is taken only once.
+            if (!closed.get()) {
+                val recorded = host.takeSuspendFailure()
+                failure = when {
+                    recorded == null -> error
+                    recorded === error -> error
+                    else -> {
+                        recorded.addSuppressed(error)
+                        recorded
+                    }
+                }
+            }
         } finally {
             fun cleanup(action: () -> Unit) {
                 try {
