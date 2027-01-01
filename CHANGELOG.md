@@ -53,6 +53,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend publishes immutable display topologies with non-null,
+  process-unique `MonitorId` values and delivers `DisplayEvent.Added`,
+  `Changed` and `Removed` through `Capability.DISPLAY_HOTPLUG`. Initial
+  monitors form the baseline visible during `onStart`, without synthetic
+  additions. Canonical QDC `monitorDevicePath` values joined to GDI device names
+  correlate presence, never `HMONITOR`, friendly names or enumeration order. An
+  owned hidden HWND copies arrival/removal payloads; consecutive notifications
+  are coalesced before one loop-thread sample, and the final topology is
+  published before application delivery. Retired presences receive a fresh ID
+  on reappearance even when the path and portable values are unchanged. A
+  coherent zero inventory publishes an empty topology. Additions and changes
+  follow current enumeration order, removals follow previous order, identical
+  samples are suppressed, and clone, duplicate, missing or ambiguous reads
+  retain the last good topology. Earlier topologies never mutate, and close
+  drops pending display events without synthetic removals. Unobserved ABA
+  transitions between native calls cannot be excluded; physical unplug/replug
+  is not hardware-certified. Mixed-DPI logical bounds remain `null`. No public
+  ABI change is introduced.
 - The Win32 backend exposes standard XInput gamepads through
   `Capability.GAMEPAD` and a non-null `ApplicationHost.gamepads()` during
   `onStart`. Initial pads are visible there; each `Connected` is followed by

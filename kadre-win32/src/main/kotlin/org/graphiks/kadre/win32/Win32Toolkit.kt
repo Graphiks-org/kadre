@@ -13,7 +13,13 @@ import org.graphiks.kadre.PlatformName
  * chrome, positioning and runtime decorations are advertised. Manual borderless fullscreen uses
  * the current monitor bounds, preserves the HWND and surface, and restores placement, frame
  * styles, visibility and stacking; hidden and fixed-size windows are accepted. Display topology
- * and video modes are read-only. Keyboard events use scan codes for physical positions and virtual
+ * and video modes are read-only. Initial monitors are visible during `onStart`. Canonical QDC/GDI
+ * identities correlate presence, retired generations receive fresh portable IDs, and consecutive
+ * notifications are coalesced before one loop-thread sample. Final immutable snapshots are
+ * published before `Added`, `Changed` and `Removed` delivery; coherent zero inventories are empty,
+ * while clone, duplicate, missing or ambiguous reads fail closed. Unobserved ABA transitions and
+ * physical unplug/replug are not hardware-certified. Keyboard events use scan codes for physical
+ * positions and virtual
  * keys for system keys, track repeat and release held keys on focus loss. Logical keys come from
  * KFFI's active-layout `ToUnicodeEx` snapshot: printable characters, named keys and dead keys use
  * the portable `Key` vocabulary, modifier/toggle transitions and unmatched releases are `null`,
@@ -51,6 +57,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.WINDOW_POSITION,
             Capability.DECORATIONS,
             Capability.DISPLAY_TOPOLOGY,
+            Capability.DISPLAY_HOTPLUG,
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,

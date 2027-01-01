@@ -6,15 +6,19 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DeviceEvent
+import org.graphiks.kadre.DisplayEvent
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.ExternalSurface
 import org.graphiks.kadre.GamepadSource
+import org.graphiks.kadre.Monitor
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
 import org.graphiks.kadre.Window
 import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
+import org.graphiks.kffi.win32.managed.Win32DisplayDeviceChange
+import org.graphiks.kffi.win32.managed.Win32DisplayDeviceEvent
 
 /**
  * Application host for the Win32 message loop.
@@ -25,6 +29,7 @@ import org.graphiks.kadre.WindowId
  * window is closed; every other event for that window is discarded.
  */
 internal class Win32Host(
+    internal val displayTracker: Win32DisplayTracker = Win32DisplayTracker(),
     private val onWakeUp: () -> Unit,
 ) : ApplicationHost {
     override var controlFlow: ControlFlow = ControlFlow.Wait
@@ -33,7 +38,6 @@ internal class Win32Host(
     private val originNanos: Long = System.nanoTime()
     private val pending: ArrayDeque<Win32HostCommand> = ArrayDeque()
     private val windowRegistry: MutableList<Win32Window> = mutableListOf()
-    private val displayTopology = Win32DisplayTopology()
     private val pointerLocks = Win32PointerLockManager()
     private var gamepadManager: Win32GamepadManager? = null
     internal var textRuntime: Win32TextRuntime? = null
@@ -92,7 +96,19 @@ internal class Win32Host(
     override fun window(id: WindowId): Window? =
         windowRegistry.firstOrNull { window -> window.id == id && !window.isClosed }
 
-    override fun displays(): DisplayTopology = displayTopology
+    override fun displays(): DisplayTopology = displayTracker.topology()
+
+    /** Publishes the initial display baseline before application startup. */
+    internal fun openDisplays() {
+        check(Thread.currentThread() === ownerThread) {
+            "Win32 displays must be opened on the event loop thread"
+        }
+        displayTracker.initialize()
+    }
+
+    /** Resolves a published portable identity for read-only native display operations. */
+    internal fun currentDisplaySample(monitor: Monitor): Win32DisplaySample? =
+        displayTracker.currentSample(monitor)
 
     override fun gamepads(): GamepadSource? = gamepadManager
 
@@ -144,6 +160,18 @@ internal class Win32Host(
         enqueue(Win32HostCommand.Window(window, event))
     }
 
+    /**
+     * Records a detached display notification; sampling and delivery stay on the loop thread.
+     * A removal retires its presence immediately so an earlier queued callback cannot resolve it.
+     */
+    internal fun enqueueDisplayRefresh(deviceEvent: Win32DisplayDeviceEvent? = null) {
+        if (finished) return
+        if (deviceEvent?.change == Win32DisplayDeviceChange.REMOVAL) {
+            displayTracker.retire(deviceEvent.identity)
+        }
+        enqueue(Win32HostCommand.DisplayRefresh(deviceEvent))
+    }
+
     /** Drain on the loop thread, rechecking cancellation between commands during normal delivery. */
     internal fun dispatchPending(
         application: Application,
@@ -166,13 +194,32 @@ internal class Win32Host(
                         application.onWindowEvent(window.id, command.event)
                     }
                 }
+                is Win32HostCommand.DisplayRefresh -> {
+                    val deviceEvents = mutableListOf(command.deviceEvent)
+                    while (pending.firstOrNull() is Win32HostCommand.DisplayRefresh) {
+                        val next = pending.removeFirst() as Win32HostCommand.DisplayRefresh
+                        deviceEvents += next.deviceEvent
+                    }
+                    for (deviceEvent in deviceEvents) {
+                        if (deviceEvent != null &&
+                            deviceEvent.change == Win32DisplayDeviceChange.REMOVAL
+                        ) {
+                            displayTracker.retire(deviceEvent.identity)
+                        }
+                    }
+                    val events = displayTracker.refresh()
+                    for (event in events.asReversed()) {
+                        pending.addFirst(Win32HostCommand.Display(event))
+                    }
+                }
+                is Win32HostCommand.Display -> application.onDeviceEvent(command.event)
                 is Win32HostCommand.Device -> application.onDeviceEvent(command.event)
                 is Win32HostCommand.Gamepad -> application.onDeviceEvent(command.event)
             }
         }
     }
 
-    /** Close gamepads and windows, drop undelivered gamepad events, then deliver final losses. */
+    /** Close devices and windows, drop undelivered device events, then deliver final losses. */
     internal fun finish(application: Application?) {
         if (finished) return
         finished = true
@@ -188,6 +235,11 @@ internal class Win32Host(
             }
         }
 
+        try {
+            closeDisplays()
+        } catch (error: Throwable) {
+            capture(error)
+        }
         try {
             closeGamepads()
         } catch (error: Throwable) {
@@ -217,6 +269,13 @@ internal class Win32Host(
         failure?.let { throw it }
     }
 
+    private fun closeDisplays() {
+        pending.removeAll { command ->
+            command is Win32HostCommand.Display || command is Win32HostCommand.DisplayRefresh
+        }
+        displayTracker.close()
+    }
+
     private fun closeGamepads() {
         pending.removeAll { command -> command is Win32HostCommand.Gamepad }
         val manager = gamepadManager ?: return
@@ -241,6 +300,8 @@ internal class Win32Host(
 
 internal sealed interface Win32HostCommand {
     data object Wake : Win32HostCommand
+    data class DisplayRefresh(val deviceEvent: Win32DisplayDeviceEvent? = null) : Win32HostCommand
+    data class Display(val event: DisplayEvent) : Win32HostCommand
     data class Window(val window: Win32Window, val event: WindowEvent) : Win32HostCommand
     data class Device(val event: DeviceEvent) : Win32HostCommand
     data class Gamepad(val event: DeviceEvent) : Win32HostCommand

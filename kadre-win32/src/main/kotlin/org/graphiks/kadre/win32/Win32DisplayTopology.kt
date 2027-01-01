@@ -1,88 +1,206 @@
 package org.graphiks.kadre.win32
 
+import java.util.concurrent.atomic.AtomicLong
+import org.graphiks.kadre.DisplayEvent
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.Monitor
+import org.graphiks.kadre.MonitorId
+import org.graphiks.kadre.MonitorSnapshot
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
 import org.graphiks.kadre.VideoMode
+import org.graphiks.kffi.win32.managed.Win32DisplayIdentity
 import org.graphiks.kffi.win32.managed.Win32DisplayModeValue
 import org.graphiks.kffi.win32.managed.Win32DisplaySnapshotValue
 import org.graphiks.kffi.win32.managed.Win32Displays
+import org.graphiks.kffi.win32.managed.Win32IdentifiedDisplaySnapshot
 
-/** A freshly sampled Win32 topology whose public monitor handles retain their identity. */
-internal class Win32DisplayTopology(
+/**
+ * Tracks observed Win32 monitor presences and publishes immutable topologies.
+ *
+ * The canonical QDC device-interface identity correlates one continuous presence; native handles
+ * and mode keys never allocate a portable identity. A removal notification retires that presence
+ * before the next sample. Reappearance allocates a fresh portable identity even when the canonical
+ * path and every portable value are unchanged. Missing, non-canonical or duplicate identities fail
+ * the read instead of guessing a mapping.
+ */
+internal class Win32DisplayTracker(
+    private val allocateId: () -> MonitorId = {
+        MonitorId("win32-display-${NEXT_IDENTITY.getAndIncrement()}")
+    },
     private val read: () -> List<Win32DisplaySample> = ::readWin32Displays,
-) : DisplayTopology {
-    private var reading: List<Win32DisplaySample> = emptyList()
-    private var cached: List<Win32Monitor> = emptyList()
+) {
+    private data class Entry(
+        val sample: Win32DisplaySample,
+        val snapshot: MonitorSnapshot,
+    )
 
-    override fun monitors(): List<Monitor> = refreshed()
+    private var entries: List<Entry> = emptyList()
+    private var published: Win32DisplayTopology = Win32DisplayTopology(emptyList(), null)
+    private val retiredIdentities = mutableSetOf<String>()
+    private var initialized: Boolean = false
+    private var closed: Boolean = false
 
-    override val primary: Monitor?
-        get() = refreshed().firstOrNull { it.reading.primary }
-
-    /** Return [monitor] only when this topology still produces that exact handle. */
-    internal fun currentMonitor(monitor: Monitor): Win32Monitor? =
-        refreshed().firstOrNull { it === monitor }
-
-    private fun refreshed(): List<Win32Monitor> {
-        val current = read()
-        if (current == reading) return cached
-        val previous = cached.associateBy { it.identity }
-        cached = current.map { sample ->
-            previous[sample.monitor]?.also { it.update(sample) } ?: Win32Monitor(this, sample)
+    /** Samples and publishes the initial baseline without producing application events. */
+    internal fun initialize() {
+        if (initialized || closed) return
+        val samples = read()
+        requireDistinctSamples(samples)
+        val current = samples.map { sample ->
+            Entry(sample, sample.toMonitorSnapshot(allocateId()))
         }
-        reading = current
-        return cached
+        entries = current
+        published = publish(current)
+        initialized = true
+    }
+
+    /** Returns the current immutable topology, sampling the initial baseline on first use. */
+    internal fun topology(): Win32DisplayTopology {
+        initialize()
+        return published
+    }
+
+    /** Retires one canonical presence before the next sample, without publishing a partial topology. */
+    internal fun retire(identity: String) {
+        if (closed) return
+        retiredIdentities += Win32DisplayIdentity.canonical(identity)
+    }
+
+    /**
+     * Samples once and publishes before returning the net transitions against the last baseline.
+     * A failed read or conversion leaves the previous entries and topology untouched. Retired
+     * identities never reuse their former portable identity, including during a same-sample replug.
+     */
+    internal fun refresh(): List<DisplayEvent> {
+        if (closed) return emptyList()
+        initialize()
+        if (closed) return emptyList()
+        val previous = entries
+        val samples = read()
+        requireDistinctSamples(samples)
+        val currentIdentities = samples.map(::requireIdentity)
+        val previousByIdentity = previous.associateBy { requireIdentity(it.sample) }
+        val retiredBeforeRead = retiredIdentities.toSet()
+        val current = samples.map { sample ->
+            val identity = requireIdentity(sample)
+            val previousEntry = previousByIdentity[identity]
+            val reuse = previousEntry != null && identity !in retiredBeforeRead
+            val id = if (reuse) checkNotNull(previousEntry).snapshot.id else allocateId()
+            val candidate = sample.toMonitorSnapshot(id)
+            val snapshot = if (reuse) {
+                checkNotNull(previousEntry).snapshot.takeIf { it == candidate } ?: candidate
+            } else {
+                candidate
+            }
+            Entry(sample, snapshot)
+        }
+
+        val missingIdentities = previous.map { requireIdentity(it.sample) }.toSet() - currentIdentities.toSet()
+        retiredIdentities += missingIdentities
+        retiredIdentities -= currentIdentities.toSet()
+        if (current == previous) return emptyList()
+
+        val events = transitions(previous, current)
+        entries = current
+        published = publish(current)
+        return events
+    }
+
+    /** Resolves a portable identity only while its presence generation is current. */
+    internal fun currentSample(monitor: Monitor): Win32DisplaySample? {
+        val id = monitor.id ?: return null
+        initialize()
+        val entry = entries.firstOrNull { it.snapshot.id == id } ?: return null
+        return entry.sample.takeIf { requireIdentity(it) !in retiredIdentities }
+    }
+
+    /** Current native samples in publication order, used by read-only fullscreen resolution. */
+    internal fun currentSamples(): List<Win32DisplaySample> {
+        initialize()
+        return entries.map { it.sample }.filter { requireIdentity(it) !in retiredIdentities }
+    }
+
+    /** Stops future refreshes without synthesizing removals; idempotent. */
+    internal fun close() {
+        closed = true
+    }
+
+    private fun transitions(
+        previous: List<Entry>,
+        current: List<Entry>,
+    ): List<DisplayEvent> {
+        val previousById = previous.associateBy { it.snapshot.id }
+        val currentIds = current.mapTo(HashSet()) { it.snapshot.id }
+        val events = mutableListOf<DisplayEvent>()
+        for (entry in current) {
+            val before = previousById[entry.snapshot.id]
+            when {
+                before == null -> events += DisplayEvent.Added(entry.snapshot)
+                before.snapshot != entry.snapshot -> events += DisplayEvent.Changed(entry.snapshot)
+            }
+        }
+        for (entry in previous) {
+            if (entry.snapshot.id !in currentIds) {
+                events += DisplayEvent.Removed(entry.snapshot)
+            }
+        }
+        return events
+    }
+
+    private fun publish(current: List<Entry>): Win32DisplayTopology = Win32DisplayTopology(
+        current.map { it.snapshot },
+        current.firstOrNull { it.sample.primary }?.snapshot,
+    )
+
+    private fun requireDistinctSamples(samples: List<Win32DisplaySample>) {
+        val identities = samples.map(::requireIdentity)
+        require(identities.distinct().size == samples.size) {
+            "a Win32 display sample contains a duplicate canonical identity"
+        }
+        require(samples.map { it.monitor }.distinct().size == samples.size) {
+            "a Win32 display sample contains a duplicate native monitor handle"
+        }
+    }
+
+    private fun requireIdentity(sample: Win32DisplaySample): String {
+        val identity = sample.identity
+        require(!identity.isNullOrBlank()) { "a Win32 display sample requires a canonical identity" }
+        val canonical = Win32DisplayIdentity.canonical(identity)
+        require(canonical == identity) { "a Win32 display identity must already be canonical" }
+        return canonical
+    }
+
+    private companion object {
+        val NEXT_IDENTITY = AtomicLong(1L)
     }
 }
 
-/** One monitor handle and the latest native reading associated with it. */
-internal class Win32Monitor(
-    private val owner: Win32DisplayTopology,
-    sample: Win32DisplaySample,
-) : Monitor {
-    internal val identity: Long = sample.monitor
+/** One immutable published topology; later native samples never mutate this instance. */
+internal class Win32DisplayTopology(
+    monitors: List<MonitorSnapshot>,
+    private val primaryMonitor: MonitorSnapshot?,
+) : DisplayTopology {
+    private val monitors: List<MonitorSnapshot> = java.util.List.copyOf(monitors)
 
-    internal var reading: Win32DisplaySample = sample
-        private set
+    override fun monitors(): List<Monitor> = monitors
 
-    override var name: String? = sample.deviceName
-        private set
-
-    override var sizePx: PhysicalSize = sample.sizePx
-        private set
-
-    override var scale: ScaleFactor = sample.scale
-        private set
-
-    override fun videoModes(): List<VideoMode> = try {
-        currentReading()?.modes?.map(Win32NativeVideoMode::toVideoMode)?.distinct() ?: emptyList()
-    } catch (_: RuntimeException) {
-        emptyList()
-    }
-
-    override fun currentVideoMode(): VideoMode? = try {
-        currentReading()?.current?.toVideoMode()
-    } catch (_: RuntimeException) {
-        null
-    }
-
-    /** Refresh and return this handle's reading, or null when it is stale or foreign. */
-    internal fun currentReading(): Win32DisplaySample? = owner.currentMonitor(this)?.reading
-
-    internal fun update(sample: Win32DisplaySample) {
-        require(sample.monitor == identity) { "a Win32 monitor handle changed identity" }
-        reading = sample
-        name = sample.deviceName
-        sizePx = sample.sizePx
-        scale = sample.scale
-    }
+    override val primary: Monitor? get() = primaryMonitor
 }
 
-/** Copied display scalar values with structural equality and no borrowed native memory. */
+/** Captures every portable field, including modes, in one detached immutable snapshot. */
+private fun Win32DisplaySample.toMonitorSnapshot(id: MonitorId): MonitorSnapshot = MonitorSnapshot(
+    id = id,
+    name = deviceName,
+    sizePx = sizePx,
+    scale = scale,
+    modes = modes.map(Win32NativeVideoMode::toVideoMode).distinct(),
+    currentMode = current?.toVideoMode(),
+)
+
+/** Copied display scalars; identity is null only for legacy plain reads used for native bounds. */
 internal data class Win32DisplaySample(
     val monitor: Long,
+    val identity: String?,
     val deviceName: String?,
     val primary: Boolean,
     val left: Int,
@@ -95,21 +213,62 @@ internal data class Win32DisplaySample(
     val current: Win32NativeVideoMode?,
 ) {
     internal companion object {
-        fun from(snapshot: Win32DisplaySnapshotValue): Win32DisplaySample {
-            val width = checkedExtent(snapshot.left, snapshot.right)
-            val height = checkedExtent(snapshot.top, snapshot.bottom)
+        fun from(snapshot: Win32DisplaySnapshotValue): Win32DisplaySample = fromValues(
+            monitor = snapshot.monitor,
+            identity = null,
+            deviceName = snapshot.deviceName,
+            primary = snapshot.primary,
+            left = snapshot.left,
+            top = snapshot.top,
+            right = snapshot.right,
+            bottom = snapshot.bottom,
+            scale = snapshot.scale,
+            modes = snapshot.modes,
+            current = snapshot.current,
+        )
+
+        fun from(snapshot: Win32IdentifiedDisplaySnapshot): Win32DisplaySample = fromValues(
+            monitor = snapshot.monitor,
+            identity = snapshot.identity,
+            deviceName = snapshot.deviceName,
+            primary = snapshot.primary,
+            left = snapshot.left,
+            top = snapshot.top,
+            right = snapshot.right,
+            bottom = snapshot.bottom,
+            scale = snapshot.scale,
+            modes = snapshot.modes,
+            current = snapshot.current,
+        )
+
+        private fun fromValues(
+            monitor: Long,
+            identity: String?,
+            deviceName: String?,
+            primary: Boolean,
+            left: Int,
+            top: Int,
+            right: Int,
+            bottom: Int,
+            scale: Double,
+            modes: List<Win32DisplayModeValue>,
+            current: Win32DisplayModeValue?,
+        ): Win32DisplaySample {
+            val width = checkedExtent(left, right)
+            val height = checkedExtent(top, bottom)
             return Win32DisplaySample(
-                monitor = snapshot.monitor,
-                deviceName = snapshot.deviceName,
-                primary = snapshot.primary,
-                left = snapshot.left,
-                top = snapshot.top,
-                right = snapshot.right,
-                bottom = snapshot.bottom,
+                monitor = monitor,
+                identity = identity,
+                deviceName = deviceName,
+                primary = primary,
+                left = left,
+                top = top,
+                right = right,
+                bottom = bottom,
                 sizePx = PhysicalSize(width, height),
-                scale = ScaleFactor(snapshot.scale),
-                modes = snapshot.modes.map(Win32NativeVideoMode::from),
-                current = snapshot.current?.let(Win32NativeVideoMode::from),
+                scale = ScaleFactor(scale),
+                modes = modes.map(Win32NativeVideoMode::from),
+                current = current?.let(Win32NativeVideoMode::from),
             )
         }
 
@@ -151,4 +310,4 @@ internal data class Win32NativeVideoMode(
 }
 
 internal fun readWin32Displays(): List<Win32DisplaySample> =
-    Win32Displays.snapshot().map(Win32DisplaySample::from)
+    Win32Displays.snapshotWithIdentities().map(Win32DisplaySample::from)

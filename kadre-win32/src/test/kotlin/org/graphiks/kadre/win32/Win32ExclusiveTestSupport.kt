@@ -31,6 +31,7 @@ internal fun exclusiveMode(
 
 internal fun exclusiveSample(
     monitor: Long = 42L,
+    identity: String? = "exclusive-display-$monitor",
     deviceName: String? = "DISPLAY$monitor",
     left: Int = 0,
     top: Int = 0,
@@ -40,6 +41,7 @@ internal fun exclusiveSample(
     current: Win32NativeVideoMode?,
 ): Win32DisplaySample = Win32DisplaySample(
     monitor = monitor,
+    identity = identity,
     deviceName = deviceName,
     primary = true,
     left = left,

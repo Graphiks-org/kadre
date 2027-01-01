@@ -93,7 +93,7 @@ tasks.register<JavaExec>("win32Fullscreen") {
 
 tasks.register<JavaExec>("win32Displays") {
     group = "verification"
-    description = "Drives the read-only Win32 display inventory in a separate native process."
+    description = "Drives one read-only Win32 display scenario in a separate native process."
 
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets["test"].runtimeClasspath

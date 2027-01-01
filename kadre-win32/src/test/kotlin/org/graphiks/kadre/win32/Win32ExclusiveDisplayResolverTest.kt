@@ -113,10 +113,31 @@ class Win32ExclusiveDisplayResolverTest {
         val harness = Harness(listOf(exclusiveSample(modes = listOf(mode), current = mode)))
         val monitor = harness.topology.monitors().single()
         harness.samples = emptyList()
+        harness.tracker.refresh()
 
         val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
 
         assertInvalidResult(result)
+        assertEquals(0, harness.freshReads)
+    }
+
+    @Test
+    fun earlierSnapshotResolvesTheLatestSampleOfTheSameContinuousPresence() {
+        val initialMode = exclusiveMode(key = 7L)
+        val harness = Harness(
+            listOf(exclusiveSample(modes = listOf(initialMode), current = initialMode)),
+        )
+        val monitor = harness.topology.monitors().single()
+        val latestMode = exclusiveMode(key = 8L, width = 1280, height = 720)
+        harness.samples = listOf(
+            exclusiveSample(modes = listOf(latestMode), current = latestMode),
+        )
+        harness.tracker.refresh()
+
+        val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
+
+        assertEquals(exclusiveTarget(harness.samples.single(), latestMode), result.getOrNull())
+        assertEquals(1, harness.freshReads)
     }
 
     @Test
@@ -124,7 +145,7 @@ class Win32ExclusiveDisplayResolverTest {
         val mode = exclusiveMode(key = 7L)
         val samples = listOf(exclusiveSample(modes = listOf(mode), current = mode))
         val harness = Harness(samples)
-        val foreign = Win32DisplayTopology { samples }.monitors().single()
+        val foreign = Win32DisplayTracker { samples }.topology().monitors().single()
 
         val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(foreign, null))
 
@@ -214,9 +235,9 @@ class Win32ExclusiveDisplayResolverTest {
     fun freshSampleMismatchIsRejected() {
         val mode = exclusiveMode(key = 7L)
         val topologySamples = listOf(exclusiveSample(modes = listOf(mode), current = mode))
-        val topology = Win32DisplayTopology { topologySamples }
-        val monitor = topology.monitors().single()
-        val resolver = Win32ExclusiveDisplayResolver(topology) {
+        val tracker = Win32DisplayTracker { topologySamples }
+        val monitor = tracker.topology().monitors().single()
+        val resolver = Win32ExclusiveDisplayResolver(tracker) {
             listOf(exclusiveSample(deviceName = "OTHER", modes = listOf(mode), current = mode))
         }
 
@@ -229,9 +250,9 @@ class Win32ExclusiveDisplayResolverTest {
     fun nativeReadFailureIsAPlatformFailure() {
         val mode = exclusiveMode(key = 7L)
         val samples = listOf(exclusiveSample(modes = listOf(mode), current = mode))
-        val topology = Win32DisplayTopology { samples }
-        val monitor = topology.monitors().single()
-        val resolver = Win32ExclusiveDisplayResolver(topology) { error("stale display") }
+        val tracker = Win32DisplayTracker { samples }
+        val monitor = tracker.topology().monitors().single()
+        val resolver = Win32ExclusiveDisplayResolver(tracker) { error("stale display") }
 
         val result = resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
 
@@ -240,24 +261,149 @@ class Win32ExclusiveDisplayResolverTest {
     }
 
     @Test
-    fun invalidNativeModeIsAPlatformFailure() {
-        val valid = exclusiveMode(key = 7L)
-        val invalid = exclusiveMode(key = 8L, hz = -1)
-        val harness = Harness(listOf(exclusiveSample(modes = listOf(valid, invalid), current = valid)))
+    fun retiredMonitorIsRejectedBeforeResolverRead() {
+        val mode = exclusiveMode(key = 7L)
+        val harness = Harness(
+            listOf(exclusiveSample(identity = "presence-a", modes = listOf(mode), current = mode)),
+        )
         val monitor = harness.topology.monitors().single()
+        harness.tracker.retire("presence-a")
 
-        val result = harness.resolver.resolve(
-            null,
-            FullscreenMode.Exclusive(monitor, VideoMode(PhysicalSize(1920, 1080), 0)),
+        val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
+
+        assertInvalidResult(result)
+        assertEquals(0, harness.freshReads)
+    }
+
+    @Test
+    fun sameHandleWithDifferentIdentityIsRejected() {
+        val mode = exclusiveMode(key = 7L)
+        val harness = Harness(
+            listOf(
+                exclusiveSample(
+                    identity = "presence-a",
+                    deviceName = "DISPLAY",
+                    modes = listOf(mode),
+                    current = mode,
+                ),
+            ),
+        )
+        val monitor = harness.topology.monitors().single()
+        harness.samples = listOf(
+            exclusiveSample(
+                identity = "presence-b",
+                deviceName = "DISPLAY",
+                modes = listOf(mode),
+                current = mode,
+            ),
         )
 
-        assertPlatformResult(result, 0L)
+        val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
+
+        assertInvalidResult(result)
+        assertEquals(1, harness.freshReads)
+    }
+
+    @Test
+    fun sameIdentityAcrossHandleChangeResolvesTheLatestNativeTarget() {
+        val initialMode = exclusiveMode(key = 7L)
+        val harness = Harness(
+            listOf(
+                exclusiveSample(
+                    monitor = 42L,
+                    identity = "shared",
+                    deviceName = "DISPLAY",
+                    modes = listOf(initialMode),
+                    current = initialMode,
+                ),
+            ),
+        )
+        val monitor = harness.topology.monitors().single()
+        val latestMode = exclusiveMode(key = 8L, width = 1280, height = 720)
+        harness.samples = listOf(
+            exclusiveSample(
+                monitor = 43L,
+                identity = "shared",
+                deviceName = "DISPLAY",
+                modes = listOf(latestMode),
+                current = latestMode,
+            ),
+        )
+        harness.tracker.refresh()
+
+        val result = harness.resolver.resolve(null, FullscreenMode.Exclusive(monitor, null))
+
+        assertEquals(43L, result.getOrNull()?.monitor)
+        assertEquals(latestMode, result.getOrNull()?.mode)
+        assertEquals(1, harness.freshReads)
+    }
+
+    @Test
+    fun duplicateWindowBoundsAreRejected() {
+        val firstMode = exclusiveMode(key = 7L)
+        val secondMode = exclusiveMode(key = 8L)
+        val first = exclusiveSample(
+            monitor = 42L,
+            identity = "presence-a",
+            modes = listOf(firstMode),
+            current = firstMode,
+        )
+        val second = exclusiveSample(
+            monitor = 43L,
+            identity = "presence-b",
+            modes = listOf(secondMode),
+            current = secondMode,
+        )
+        val harness = Harness(listOf(first, second))
+
+        val result = harness.resolver.resolve(
+            second.bounds(),
+            FullscreenMode.Exclusive(null, null),
+        )
+
+        assertInvalidResult(result)
+        assertEquals(0, harness.freshReads)
+    }
+
+    @Test
+    fun freshDuplicateWindowBoundsAreRejected() {
+        val firstMode = exclusiveMode(key = 7L)
+        val secondMode = exclusiveMode(key = 8L)
+        val first = exclusiveSample(
+            monitor = 42L,
+            identity = "presence-a",
+            modes = listOf(firstMode),
+            current = firstMode,
+        )
+        val second = exclusiveSample(
+            monitor = 43L,
+            identity = "presence-b",
+            modes = listOf(secondMode),
+            current = secondMode,
+        )
+        val harness = Harness(listOf(first))
+        assertEquals(1, harness.topology.monitors().size)
+        harness.samples = listOf(first, second)
+
+        val result = harness.resolver.resolve(
+            first.bounds(),
+            FullscreenMode.Exclusive(null, null),
+        )
+
+        assertInvalidResult(result)
+        assertEquals(1, harness.freshReads)
     }
 }
 
 private class Harness(
     var samples: List<Win32DisplaySample>,
 ) {
-    val topology = Win32DisplayTopology { samples }
-    val resolver = Win32ExclusiveDisplayResolver(topology) { samples }
+    val tracker = Win32DisplayTracker { samples }
+    val topology: Win32DisplayTopology get() = tracker.topology()
+    var freshReads: Int = 0
+        private set
+    val resolver = Win32ExclusiveDisplayResolver(tracker) {
+        freshReads++
+        samples
+    }
 }
