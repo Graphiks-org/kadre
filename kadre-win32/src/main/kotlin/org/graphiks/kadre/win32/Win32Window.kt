@@ -748,7 +748,7 @@ internal class Win32Window private constructor(
             }
         }
 
-        private fun validateAttributes(
+        internal fun validateAttributes(
             attributes: WindowAttributes,
             exclusiveServices: Win32ExclusiveServices?,
         ): RequestError? {
@@ -778,6 +778,11 @@ internal class Win32Window private constructor(
             }
             if (attributes.appId.isNotEmpty()) {
                 return RequestError.Unsupported("Win32 application identity is not implemented")
+            }
+            if (!attributes.activateOnShow) {
+                return RequestError.Unsupported(
+                    "Win32 has no show-without-activate policy: activateOnShow=false is not implemented",
+                )
             }
             return null
         }

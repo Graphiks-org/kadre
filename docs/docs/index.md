@@ -49,7 +49,22 @@ identities.
  Logical key identity and
 text need xkbcommon bindings that are not exposed yet. See the CHANGELOG for the
 complete limits and the README for the visible Docker/VNC preview and native
-liveness scenarios.
+liveness scenarios. An explicit `activateOnShow = false` reports `Unsupported`
+at creation, before any native resource is created: Wayland leaves activation
+to the compositor.
+
+## Creation attributes on AppKit, Win32 and Wayland
+
+None of the AppKit, Win32 and Wayland backends silently ignores
+`WindowAttributes.appId` or `WindowAttributes.activateOnShow`. Wayland applies a
+non-empty `appId` as the toplevel `app_id` and refuses an explicit
+`activateOnShow = false`; AppKit honors `activateOnShow = false` (the window is
+shown without being made key) and refuses a non-empty `appId`; Win32 refuses
+both a non-empty `appId` and an explicit `activateOnShow = false`. Every refusal
+is a `RequestError.Unsupported` reported at creation, before any native resource
+is created. The defaults — empty `appId`, `activateOnShow = true` — are accepted
+everywhere. The deterministic headless backend accepts every attribute and is
+outside this decision.
 
 ## AppKit consumer guide
 

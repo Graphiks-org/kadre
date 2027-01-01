@@ -86,8 +86,11 @@ unclaimed and `Unsupported`.
 
 - `visible` defaults to `false`; show a window only when its first frame is ready,
   or opt into `visible=true` and accept the possible initial flash.
-- A non-empty `appId` reports `Unsupported`.
-- `activateOnShow` is currently ignored by the Win32 backend.
+- A non-empty `appId` reports `Unsupported` at creation, before any native
+  resource is created.
+- An explicit `activateOnShow = false` reports `Unsupported` at creation, before
+  any native resource is created; the default `true` is accepted and showing a
+  window keeps its default activation behavior.
 - `surfaceRequirements` is currently not consumed by the Win32 backend.
 - `createWindow(target, attributes)` for an external surface reports
   `Unsupported`.

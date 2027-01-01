@@ -90,8 +90,11 @@ fullscreen exclusif reste non déclaré et `Unsupported`.
 
 - `visible` vaut `false` par défaut ; montrez une fenêtre lorsque sa première image
   est prête, ou acceptez le flash initial possible avec `visible=true`.
-- Un `appId` non vide rapporte `Unsupported`.
-- `activateOnShow` est actuellement ignoré par le backend Win32.
+- Un `appId` non vide rapporte `Unsupported` à la création, avant toute création
+  de ressource native.
+- Un `activateOnShow = false` explicite rapporte `Unsupported` à la création,
+  avant toute création de ressource native ; la valeur par défaut `true` est
+  acceptée et l’affichage conserve son comportement d’activation par défaut.
 - `surfaceRequirements` n’est actuellement pas consommé par le backend Win32.
 - `createWindow(target, attributes)` pour une surface externe rapporte
   `Unsupported`.

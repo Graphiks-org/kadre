@@ -3,6 +3,7 @@ package org.graphiks.kadre.win32
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.Capability
@@ -70,5 +71,39 @@ class Win32ToolkitTest {
         assertTrue(result is RequestResult.Failure)
         assertTrue(result.error is RequestError.Unsupported)
         assertTrue(host.windows().isEmpty())
+    }
+
+    @Test
+    fun activateOnShowFalseIsRejectedBeforeNativeCreation() {
+        val host = Win32Host {}
+        val result = host.createWindow(
+            WindowAttributes(activateOnShow = false),
+        )
+        assertTrue(result is RequestResult.Failure)
+        assertTrue(result.error is RequestError.Unsupported)
+        assertTrue(host.windows().isEmpty())
+    }
+
+    @Test
+    fun defaultCreationAttributesPassWin32Validation() {
+        assertNull(Win32Window.validateAttributes(WindowAttributes(), null))
+        assertNull(
+            Win32Window.validateAttributes(WindowAttributes(activateOnShow = true), null),
+        )
+    }
+
+    @Test
+    fun activateOnShowFalseFailsWin32Validation() {
+        val error = Win32Window.validateAttributes(WindowAttributes(activateOnShow = false), null)
+        assertTrue(error is RequestError.Unsupported, "expected Unsupported, got $error")
+    }
+
+    @Test
+    fun nonEmptyAppIdStillFailsWin32Validation() {
+        val error = Win32Window.validateAttributes(
+            WindowAttributes(appId = "kadre.win32.unsupported"),
+            null,
+        )
+        assertTrue(error is RequestError.Unsupported, "expected Unsupported, got $error")
     }
 }

@@ -55,6 +55,11 @@ internal class WaylandHost(
         if (exitRequested || terminated) {
             return RequestResult.Failure(RequestError.Invalid("the event loop is already exiting"))
         }
+        // Refused before the first proxy exists: a request Wayland cannot honour must not create
+        // a wl_surface, an xdg_surface or an xdg_toplevel only to destroy them again.
+        validateCreationAttributes(attributes)?.let { error ->
+            return RequestResult.Failure(error)
+        }
         var surface: WaylandSurface? = null
         var xdgSurface: WaylandXdgSurface? = null
         var toplevel: WaylandToplevel? = null
@@ -216,3 +221,20 @@ private class PendingWindowEvent(
     val window: WaylandWindow,
     val event: WindowEvent,
 )
+
+/**
+ * Creation attributes Wayland cannot honour, checked before any native proxy is created.
+ *
+ * Wayland leaves activation to the compositor: there is no client-side request that shows a
+ * toplevel without activating it, so an explicit `activateOnShow = false` is refused with
+ * [RequestError.Unsupported] instead of being ignored. The default `true` and a non-empty
+ * [WindowAttributes.appId] (applied as the toplevel `app_id`) are accepted.
+ */
+internal fun validateCreationAttributes(attributes: WindowAttributes): RequestError? {
+    if (!attributes.activateOnShow) {
+        return RequestError.Unsupported(
+            "Wayland has no client-side activation policy: activateOnShow=false is not implemented",
+        )
+    }
+    return null
+}

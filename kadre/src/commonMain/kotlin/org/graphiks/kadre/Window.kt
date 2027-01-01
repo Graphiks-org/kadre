@@ -45,14 +45,27 @@ public data class WindowAttributes(
      * Application identity sent to the window system when it has one, such as Wayland's `app_id`.
      * Empty leaves the identity unset; the demo opts into its own id instead of the backend
      * imposing one on every consumer.
+     *
+     * None of the AppKit, Win32 and Wayland backends silently ignores a non-empty value: Wayland
+     * applies it as the toplevel `app_id`, and Win32 and AppKit refuse it with
+     * [RequestError.Unsupported] before any native resource is created. The empty default is
+     * accepted everywhere. The deterministic headless backend accepts every attribute and is
+     * outside this decision.
      */
     public val appId: String = "",
     /**
      * Whether showing the window also activates (focuses) it.
      *
-     * The default `true` preserves current behavior. AppKit honors `false` by showing the window
-     * without making it key; a later native click may still focus an interactive window. Other
-     * backends currently ignore this AppKit-specific policy and keep their existing behavior.
+     * This is a creation-time policy, not a runtime API: showing or hiding a window at runtime
+     * goes through [WindowChrome.visible], and no setter exists for this attribute. The default
+     * `true` is accepted everywhere and preserves current behavior. AppKit honors an explicit
+     * `false` by showing the window without making it key — at creation when `visible = true`,
+     * and on later [WindowChrome.visible] shows; a later native click may still focus an
+     * interactive window. Win32 and Wayland have no such policy: they refuse an explicit `false`
+     * with [RequestError.Unsupported] before any native resource is created, so their
+     * [WindowChrome.visible] setter keeps its default activation behavior instead of silently
+     * ignoring the request. The deterministic headless backend accepts every attribute and is
+     * outside this decision.
      */
     public val activateOnShow: Boolean = true,
 )
@@ -81,8 +94,10 @@ public interface WindowChrome {
     /**
      * Show or hide the window. Hiding must not destroy the surface.
      *
-     * On AppKit, whether showing also makes the window key is governed by
-     * [WindowAttributes.activateOnShow].
+     * On AppKit, whether showing also makes the window key is governed by the creation-time
+     * [WindowAttributes.activateOnShow]. Win32 and Wayland refuse an explicit
+     * `activateOnShow = false` at creation ([RequestError.Unsupported]), so this setter keeps
+     * its default activation behavior there.
      */
     public var visible: Boolean
 
