@@ -1,6 +1,8 @@
 package org.graphiks.kadre.win32
 
+import java.lang.foreign.Arena
 import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
 import java.util.Collections
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
@@ -9,6 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.system.exitProcess
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
+import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.CursorIcon
@@ -25,13 +28,22 @@ import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.win32.generated.GetCapture
+import org.graphiks.kffi.win32.generated.GetClipCursor
+import org.graphiks.kffi.win32.generated.GetCursorPos
+import org.graphiks.kffi.win32.generated.GetLastError
 import org.graphiks.kffi.win32.generated.PostMessageW
+import org.graphiks.kffi.win32.generated.SetCursorPos
+import org.graphiks.kffi.win32.generated.init
 import org.graphiks.kffi.win32.managed.Win32WindowOperations
+import org.graphiks.kffi.win32.managed.Win32WindowRect
 
-/** Verifies system cursor readback, per-window visibility and owned-resource cleanup. */
+/** Verifies cursor state and explicitly authorized reversible physical positioning. */
 public fun main(args: Array<String>): Unit {
-    require(args.size == 1 && args.single() == "cursor-state") {
-        "expected the Win32 cursor cursor-state scenario"
+    val scenario = requireNotNull(args.singleOrNull()) {
+        "expected one Win32 cursor scenario"
+    }
+    require(scenario == "cursor-state" || scenario == "cursor-position") {
+        "expected cursor-state or cursor-position, got $scenario"
     }
     check(System.getProperty("os.name").startsWith("Windows")) {
         "Win32 cursor scenarios require Windows"
@@ -39,20 +51,29 @@ public fun main(args: Array<String>): Unit {
     check(System.getenv("KADRE_WIN32_INTEGRATION") == "1") {
         "Win32 cursor scenarios require KADRE_WIN32_INTEGRATION=1"
     }
+    if (scenario == "cursor-position") {
+        check(System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1") {
+            "real cursor positioning requires KADRE_WIN32_CURSOR_POSITION_NATIVE=1"
+        }
+    }
     val failure = try {
-        verifyCursorState()
+        when (scenario) {
+            "cursor-state" -> verifyCursorScenario(::runCursorState)
+            "cursor-position" -> verifyCursorScenario(::runCursorPosition)
+            else -> error("unexpected Win32 cursor scenario: $scenario")
+        }
         null
     } catch (error: Throwable) {
         error
     }
     val ok = failure == null
-    println("${if (ok) "PASS" else "FAIL"}  cursor-state completed${failure?.let { "  [$it]" } ?: ""}")
+    println("${if (ok) "PASS" else "FAIL"}  $scenario completed${failure?.let { "  [$it]" } ?: ""}")
     failure?.printStackTrace()
     println(if (ok) "RESULT ok" else "RESULT 1 failure(s)")
     exitProcess(if (ok) 0 else 1)
 }
 
-private fun verifyCursorState() {
+private fun verifyCursorScenario(scenario: (EventLoop) -> Unit) {
     val callbackFailures = Collections.synchronizedList(mutableListOf<Throwable>())
     val executor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "kadre-win32-cursor-driver").apply { isDaemon = true }
@@ -68,7 +89,7 @@ private fun verifyCursorState() {
             try {
                 val loop = Win32Toolkit().createEventLoop(EventLoopConfig())
                 loopReference.set(loop)
-                runCursorState(loop)
+                scenario(loop)
             } finally {
                 worker.uncaughtExceptionHandler = previousHandler
             }
@@ -117,7 +138,6 @@ private fun runCursorState(loop: EventLoop) {
                     firstCursor = checkNotNull(first.cursor) { "the first window has no cursor control" }
                     secondCursor = checkNotNull(second.cursor) { "the second window has no cursor control" }
 
-                    check(firstCursor.setPosition(PhysicalPosition(10, 20)).isUnsupported())
                     check(firstCursor.setIcon(CursorIcon.NONE).isUnsupported())
 
                     select(firstHwnd, firstCursor, CursorIcon.CROSSHAIR, 32515)
@@ -238,6 +258,105 @@ private fun runCursorState(loop: EventLoop) {
         "the second window must lose its surface once: $events"
     }
     println("PASS  ${EXPECTED_ICONS.size} system icons, independent visibility, hidden HWND $firstHwnd/$secondHwnd")
+}
+
+private fun runCursorPosition(loop: EventLoop) {
+    check(Win32Toolkit().supports(Capability.CURSOR_POSITION)) {
+        "Win32 does not advertise cursor positioning"
+    }
+    init()
+    val initialPosition = readCursorPosition()
+    val initialClip = readCursorClip()
+    var restoreNeeded = false
+    var target: PhysicalPosition? = null
+    try {
+        loop.runBlocking(
+            object : Application {
+                override fun onStart(host: ApplicationHost) {
+                    val window = createOwnedWindow(host, "kadre-win32-cursor-position")
+                    val cursor = checkNotNull(window.cursor) { "the window has no cursor control" }
+                    val lock = checkNotNull(window.pointerLock) { "the window has no pointer lock" }
+                    check(!lock.isLocked) { "the reversible scenario must start unlocked" }
+                    val next = reversibleTarget(initialPosition, initialClip)
+                    target = next
+                    restoreNeeded = true
+                    check(cursor.setPosition(next).isSuccess()) {
+                        "cursor positioning to $next failed"
+                    }
+                    check(readCursorPosition() == next) { "the requested cursor position was not read back" }
+                    check(readCursorClip() == initialClip) { "cursor positioning changed the active clip" }
+                    check(!lock.isLocked) { "cursor positioning changed the unlocked state" }
+                    host.exit()
+                }
+            },
+        )
+    } finally {
+        try {
+            if (restoreNeeded) {
+                check(SetCursorPos(initialPosition.x, initialPosition.y) != 0) {
+                    "SetCursorPos restore failed: ${GetLastError()}"
+                }
+                check(readCursorPosition() == initialPosition) {
+                    "the initial cursor position was not restored"
+                }
+            }
+            check(readCursorClip() == initialClip) { "the initial cursor clip was not preserved" }
+        } finally {
+            loop.close()
+        }
+    }
+    loop.close()
+    val reached = checkNotNull(target) { "the cursor position scenario never ran" }
+    check(readCursorPosition() == initialPosition) { "the initial cursor position is not restored at exit" }
+    check(readCursorClip() == initialClip) { "the initial cursor clip is not preserved at exit" }
+    println("PASS  reversible one-pixel cursor move $initialPosition -> $reached, restored $initialPosition")
+}
+
+private fun reversibleTarget(initial: PhysicalPosition, clip: Win32WindowRect): PhysicalPosition {
+    check(clip.contains(initial)) { "the initial cursor $initial is outside the active clip $clip" }
+    val deltas = listOf(1L to 0L, -1L to 0L, 0L to 1L, 0L to -1L)
+    for ((dx, dy) in deltas) {
+        val x = initial.x.toLong() + dx
+        val y = initial.y.toLong() + dy
+        if (x < Int.MIN_VALUE.toLong() || x > Int.MAX_VALUE.toLong() ||
+            y < Int.MIN_VALUE.toLong() || y > Int.MAX_VALUE.toLong()
+        ) continue
+        val candidate = PhysicalPosition(x.toInt(), y.toInt())
+        if (clip.contains(candidate)) return candidate
+    }
+    error("no reversible one-pixel cursor target exists inside $clip")
+}
+
+private fun Win32WindowRect.contains(position: PhysicalPosition): Boolean {
+    if (width <= 0 || height <= 0) return false
+    val right = x.toLong() + width.toLong()
+    val bottom = y.toLong() + height.toLong()
+    return position.x.toLong() >= x.toLong() && position.x.toLong() < right &&
+        position.y.toLong() >= y.toLong() && position.y.toLong() < bottom
+}
+
+private fun readCursorPosition(): PhysicalPosition = Arena.ofConfined().use { arena ->
+    val point = arena.allocate(8, 4)
+    check(GetCursorPos(point) != 0) { "GetCursorPos failed: ${GetLastError()}" }
+    PhysicalPosition(
+        point.get(ValueLayout.JAVA_INT, 0),
+        point.get(ValueLayout.JAVA_INT, 4),
+    )
+}
+
+private fun readCursorClip(): Win32WindowRect = Arena.ofConfined().use { arena ->
+    val rect = arena.allocate(16, 4)
+    check(GetClipCursor(rect) != 0) { "GetClipCursor failed: ${GetLastError()}" }
+    val left = rect.get(ValueLayout.JAVA_INT, 0).toLong()
+    val top = rect.get(ValueLayout.JAVA_INT, 4).toLong()
+    val right = rect.get(ValueLayout.JAVA_INT, 8).toLong()
+    val bottom = rect.get(ValueLayout.JAVA_INT, 12).toLong()
+    Win32WindowRect(
+        left.toInt(),
+        top.toInt(),
+        Math.toIntExact(right - left),
+        Math.toIntExact(bottom - top),
+    )
 }
 
 private fun createOwnedWindow(host: ApplicationHost, title: String): Window {

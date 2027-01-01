@@ -36,8 +36,8 @@ import org.graphiks.kadre.PlatformName
  * hardware-certified. Pointer input covers movement, buttons, entry/leave,
  * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
  * per window. Pointer lock combines foreground raw input with owner-scoped cursor confinement,
- * coalesced raw motion and focus/close restoration. Cursor positioning and exclusive fullscreen
- * remain unimplemented.
+ * coalesced raw motion and focus/close restoration. Cursor positioning uses physical screen
+ * coordinates and preserves the active clip; exclusive fullscreen remains unimplemented.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -61,6 +61,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.KEYBOARD,
             Capability.POINTER,
             Capability.CURSOR_ICON,
+            Capability.CURSOR_POSITION,
             Capability.POINTER_LOCK,
             Capability.GAMEPAD,
         )

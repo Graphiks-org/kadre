@@ -19,6 +19,16 @@ class Win32CursorProcessTest {
 
     @Test
     fun systemIconsAndVisibilityAreCertifiedOnHiddenWindows() {
+        runCursorScenario("cursor-state")
+    }
+
+    @Test
+    fun physicalPositionIsCertifiedWithReversibleNativeOptIn() {
+        assumeTrue(System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1")
+        runCursorScenario("cursor-position")
+    }
+
+    private fun runCursorScenario(scenario: String) {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
             java,
@@ -26,7 +36,7 @@ class Win32CursorProcessTest {
             "-cp",
             System.getProperty("java.class.path"),
             "org.graphiks.kadre.win32.Win32CursorDriverKt",
-            "cursor-state",
+            scenario,
         )
             .redirectErrorStream(true)
             .start()
@@ -34,7 +44,7 @@ class Win32CursorProcessTest {
         val drain = Thread {
             process.inputStream.bufferedReader().forEachLine(lines::add)
         }.apply {
-            name = "win32-cursor-state-output"
+            name = "win32-cursor-$scenario-output"
             isDaemon = true
             start()
         }
@@ -59,6 +69,7 @@ class Win32CursorProcessTest {
         assertTrue(finished, "the cursor scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
         assertEquals(0, process.exitValue(), "the cursor scenario failed:\n$output")
         assertTrue("Exception in thread" !in output, "the cursor scenario reported an uncaught exception:\n$output")
+        assertTrue("$scenario completed" in output, "the wrong cursor scenario ran:\n$output")
         assertTrue("RESULT ok" in output, "the cursor scenario never reported RESULT ok:\n$output")
     }
 

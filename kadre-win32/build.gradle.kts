@@ -153,7 +153,7 @@ tasks.register<JavaExec>("win32Pointer") {
 
 tasks.register<JavaExec>("win32Cursor") {
     group = "verification"
-    description = "Drives Win32 cursor icons and visibility in a separate native process."
+    description = "Drives Win32 cursor state and explicitly authorized positioning in a separate native process."
 
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets["test"].runtimeClasspath
@@ -162,9 +162,11 @@ tasks.register<JavaExec>("win32Cursor") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     outputs.upToDateWhen { false }
 
-    onlyIf("Win32 cursor scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+    onlyIf("Win32 cursor scenarios require integration and positioning requires its native gate") {
         System.getProperty("os.name").startsWith("Windows") &&
-            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1" &&
+            (win32CursorScenario != "cursor-position" ||
+                System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1")
     }
 }
 
