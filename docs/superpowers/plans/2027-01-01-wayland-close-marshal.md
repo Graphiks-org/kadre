@@ -188,7 +188,7 @@ Add a third test where `queue.offer(command) { throw signalFailure }` returns `Q
 
 Run: `./gradlew :kadre-wayland:test --tests 'org.graphiks.kadre.wayland.WaylandCloseQueueTest' --no-daemon --console=plain`
 
-Expected: both tests pass, including exactly one destruction after duplicate drain/sweep delivery.
+Expected: all three tests pass, including exactly one destruction after duplicate drain/sweep delivery and wake-failure recording without command loss.
 
 - [ ] **Step 5: Commit**
 
@@ -685,7 +685,7 @@ git commit -m "fix(kadre): marshal Wayland window close onto event loop"
 
 - [ ] **Step 1: Add the close-marshal driver**
 
-Implement `main(args)` with scenario `close-marshal`. The application creates one `decorations = true` window under `ControlFlow.Wait`. On the first `SurfaceEvent.Created`, it starts one worker thread that calls `window.close()`, checks `window.surface.current == null` after the call, records `closeReturned = true` and prints `PHASE close-returned`. `onAboutToWait()` exits only after `closeReturned`; `onExit()` prints `PHASE onExit` and increments a counter. The main function uses a daemon watchdog that fails after 10 seconds, closes the loop/toolchain in `finally`, verifies one `onExit`, and prints `RESULT ok` only when all checks pass.
+Implement `main(args)` with scenario `close-marshal`. The application creates one `decorations = true` window under `ControlFlow.Wait`. On the first `SurfaceEvent.Created`, it starts one worker thread that calls `window.close()`, checks `window.surface.current == null` after the call, records `closeReturned = true`, prints `PHASE close-returned`, and then calls `loop.wakeUp()` on the captured `EventLoop` to guarantee a later `onAboutToWait` even if the close signal was already consumed. `onAboutToWait()` exits only after `closeReturned`; `onExit()` prints `PHASE onExit` and increments a counter. The main function uses a daemon watchdog that fails after 10 seconds, closes the loop/toolchain in `finally`, verifies one `onExit`, and prints `RESULT ok` only when all checks pass.
 
 - [ ] **Step 2: Run the scenario with wire debugging and a host-side timeout**
 
@@ -748,7 +748,7 @@ bash docker/wayland-preview/run-native-suite.sh \
 
 Expected: all thirteen scenarios end in `RESULT ok`; close-marshal additionally passes the wire-order/before-`onExit` assertions. If Docker/sway cannot run locally, record that explicitly and rely on the `wayland-native` CI job and its artifact.
 
-- [ ] **Step 5: Commit and open the draft PR**
+- [ ] **Step 5: Commit the native scenario**
 
 ```bash
 git add kadre-wayland/src/test/kotlin/org/graphiks/kadre/wayland/WaylandCloseDriver.kt \
@@ -758,4 +758,4 @@ git add kadre-wayland/src/test/kotlin/org/graphiks/kadre/wayland/WaylandCloseDri
 git commit -m "test(kadre): prove Wayland close marshal on sway"
 ```
 
-Rebase on latest `master`, push and open the draft PR with the required headings and exactly one change type. Record the changelog decision and the kffi native-destruction reporting limitation in `Additional Notes`. Wait for `PR policy`, `build-and-test` and `wayland-native`; keep the PR draft with no auto-merge until explicit tranche approval.
+Do not push or open the PR in this task. After the SDD final whole-branch review, `finishing-a-development-branch` handles the rebase, push and draft PR with the required headings and exactly one change type. Record the changelog decision and the kffi native-destruction reporting limitation in `Additional Notes`. Wait for `PR policy`, `build-and-test` and `wayland-native`; keep the PR draft with no auto-merge until explicit tranche approval.
