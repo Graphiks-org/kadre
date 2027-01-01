@@ -220,8 +220,7 @@ internal class WaylandHost(
 
     /** Destroy the closes offered since the last drain, on the loop thread. */
     override fun drainCloseCommands() {
-        val (commands, failures) = closeQueue.drain()
-        destroyCommands(commands, failures)
+        destroyCloseCommands(closeQueue.drain())
     }
 
     /**
@@ -230,25 +229,24 @@ internal class WaylandHost(
      * [openWindows], so a window already queued for close is not filtered out.
      */
     override fun cutOffAndDestroyWindows() {
-        val (commands, failures) = closeQueue.cutOffAndSweep()
-        destroyCommands(commands, failures)
+        destroyCloseCommands(closeQueue.cutOffAndSweep())
     }
+}
 
-    /**
-     * Attempt every command's destruction even after a failure: the first failure is thrown and
-     * later ones are attached as suppressed. [WaylandCloseCommand.destroyOnLoop] is idempotent, so
-     * a command already destroyed by an earlier drain is a no-op here.
-     */
-    private fun destroyCommands(
-        commands: List<WaylandCloseCommand>,
-        failures: List<Throwable>,
-    ) {
-        val allFailures = failures.toMutableList()
-        for (command in commands) {
-            try { command.destroyOnLoop() } catch (failure: Throwable) { allFailures += failure }
-        }
-        throwCombinedFailures(allFailures)
+/**
+ * Attempt every drained or swept command's destruction even after a failure: the first failure is
+ * thrown and later ones are attached as suppressed. Shared by [WaylandHost] and the event-loop
+ * test fake so both use one destruction/aggregation path. [WaylandCloseCommand.destroyOnLoop] is
+ * idempotent, so a command already destroyed by an earlier drain is a no-op here.
+ */
+internal fun destroyCloseCommands(
+    result: Pair<List<WaylandCloseCommand>, List<Throwable>>,
+) {
+    val failures = result.second.toMutableList()
+    for (command in result.first) {
+        try { command.destroyOnLoop() } catch (failure: Throwable) { failures += failure }
     }
+    throwCombinedFailures(failures)
 }
 
 private class PendingWindowEvent(

@@ -59,16 +59,8 @@ class WaylandEventLoopCloseTest {
         override fun dispatchRequests(application: Application): Int = 0
         override fun terminate(application: Application) { exitRequested = true }
         override fun clearQueue() {}
-        override fun drainCloseCommands() = destroy(closeQueue.drain())
-        override fun cutOffAndDestroyWindows() = destroy(closeQueue.cutOffAndSweep())
-
-        private fun destroy(result: Pair<List<WaylandCloseCommand>, List<Throwable>>) {
-            val failures = result.second.toMutableList()
-            for (command in result.first) {
-                try { command.destroyOnLoop() } catch (failure: Throwable) { failures += failure }
-            }
-            throwCombinedFailures(failures)
-        }
+        override fun drainCloseCommands() = destroyCloseCommands(closeQueue.drain())
+        override fun cutOffAndDestroyWindows() = destroyCloseCommands(closeQueue.cutOffAndSweep())
     }
 
     private class FakeDisplay : WaylandDisplayOps {
