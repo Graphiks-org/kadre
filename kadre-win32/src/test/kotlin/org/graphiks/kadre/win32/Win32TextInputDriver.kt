@@ -114,6 +114,8 @@ private fun runCommittedInput(loop: EventLoop) {
                 post(hwnd, WIN32_WM_CHAR, 0xD83DL, 1L)
                 post(hwnd, WIN32_WM_CHAR, 0xDE00L, 1L)
                 post(hwnd, WIN32_WM_CHAR, 'x'.code.toLong(), 1L)
+                post(hwnd, WIN32_WM_CHAR, 0x01L, 1L)
+                post(hwnd, WIN32_WM_CHAR, 0x1BL, 1L)
                 post(hwnd, WIN32_WM_CHAR, '\r'.code.toLong(), 1L)
                 post(hwnd, WIN32_WM_UNICHAR, 0x1F642L, 1L)
                 post(hwnd, WIN32_WM_KILLFOCUS)

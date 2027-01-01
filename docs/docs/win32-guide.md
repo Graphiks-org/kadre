@@ -234,7 +234,9 @@ remains `null`.
 
 Keyboard text is committed through a per-window TSF receiver. Preedit is not
 emitted as committed text, and composition is cancelled on focus loss or close.
-Real IME behavior and candidate placement remain manual validation. Logical key
+Ctrl, Alt and Win shortcuts do not emit `Text`; accepted document writeback is
+preserved, and printable right-Alt AltGr input remains allowed. Real modifier and
+IME behavior, including candidate placement, remains manual validation. Logical key
 translation uses the active layout; physical layout coverage remains manual.
 
 Cursor icons and visibility are per window. Pointer lock is claimed, but its

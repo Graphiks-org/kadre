@@ -175,6 +175,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   path. That text-input change initially left logical keys null; the active-layout mapping is
   described above. Real Japanese/Chinese IME, AZERTY/AltGr and dead-key hardware validation
   remains manual and is not claimed from the synthetic native scenarios.
+- `kadre-win32` filters public `WindowEvent.Text` delivery for Ctrl, Alt and Win shortcuts
+  without changing accepted TSF document writeback. Ordinary text and Return remain allowed;
+  printable right-Alt AltGr input is retained, while ISO-control commits are rejected. Real
+  modifier and IME hardware validation remains manual.
 - `Monitor.bounds` (`LogicalBounds?`, default `null`) and the new
   `LogicalBounds(origin, size)` value expose a display's full bounds in the global,
   primary-relative, top-left logical point space that `WindowChrome.setPosition` consumes.
