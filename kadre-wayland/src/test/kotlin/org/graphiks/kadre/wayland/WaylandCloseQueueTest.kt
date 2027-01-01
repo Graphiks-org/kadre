@@ -5,6 +5,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -73,5 +74,25 @@ class WaylandCloseQueueTest {
         drained.forEach(WaylandCloseCommand::destroyOnLoop)
         drained.forEach(WaylandCloseCommand::destroyOnLoop)
         assertEquals(1, destructions.get())
+    }
+
+    @Test
+    fun offeringAnUnregisteredCommandThrowsAndLeavesLifecycleOpen() {
+        val queue = WaylandCloseQueue()
+        val lifecycle = WaylandWindowLifecycle()
+        val command = WaylandCloseCommand(lifecycle) {}
+
+        assertFailsWith<IllegalStateException> { queue.offer(command) {} }
+        assertTrue(lifecycle.isOpen)
+    }
+
+    @Test
+    fun registerAfterCutoffThrows() {
+        val queue = WaylandCloseQueue()
+        queue.cutOffAndSweep()
+
+        assertFailsWith<IllegalStateException> {
+            queue.register(WaylandCloseCommand(WaylandWindowLifecycle()) {})
+        }
     }
 }

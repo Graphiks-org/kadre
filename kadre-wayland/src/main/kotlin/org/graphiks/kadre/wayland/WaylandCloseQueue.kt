@@ -16,7 +16,7 @@ internal class WaylandWindowLifecycle {
     fun markClosed() { state.set(WindowLifecycleState.CLOSED) }
 }
 
-internal enum class CloseOffer { QUEUED, DEFERRED_TO_SWEEP, ALREADY_CLOSED }
+internal enum class CloseOffer { QUEUED, ALREADY_CLOSED }
 
 internal class WaylandCloseCommand(
     val lifecycle: WaylandWindowLifecycle,
@@ -41,15 +41,11 @@ internal class WaylandCloseQueue {
     }
 
     fun offer(command: WaylandCloseCommand, signal: () -> Unit): CloseOffer = synchronized(lock) {
-        when {
-            !command.lifecycle.tryQueue() -> CloseOffer.ALREADY_CLOSED
-            cutOff -> CloseOffer.DEFERRED_TO_SWEEP
-            else -> {
-                pending.addLast(command)
-                try { signal() } catch (failure: Throwable) { failures.add(failure) }
-                CloseOffer.QUEUED
-            }
-        }
+        check(command in registered) { "command must be registered before offer" }
+        if (!command.lifecycle.tryQueue()) return@synchronized CloseOffer.ALREADY_CLOSED
+        pending.addLast(command)
+        try { signal() } catch (failure: Throwable) { failures.add(failure) }
+        CloseOffer.QUEUED
     }
 
     fun drain(): Pair<List<WaylandCloseCommand>, List<Throwable>> = synchronized(lock) {
