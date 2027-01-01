@@ -29,6 +29,7 @@ internal class Win32EventLoop(
 
         val host = Win32Host(onWakeUp = ::wakeUp)
         var messagePump: Win32MessagePump? = null
+        var textRuntime: Win32TextRuntime? = null
         var started = false
         var dpiContextToRestore: Win32DpiContext? = null
         try {
@@ -50,6 +51,9 @@ internal class Win32EventLoop(
                     ),
                 ) { "the Win32 per-monitor DPI context could not be established" }
             }
+            val createdTextRuntime = Win32TextRuntime.open(onWakeUp = ::wakeUp)
+            textRuntime = createdTextRuntime
+            host.textRuntime = createdTextRuntime
             val createdPump = Win32MessagePump.open(
                 ownerThread = ownerThread,
                 onMessage = { message ->
@@ -75,6 +79,7 @@ internal class Win32EventLoop(
                 val result = createdPump.poll(timeoutMillis)
                 // A secondary-thread close wins over any queued application callback.
                 if (closed.get()) break
+                createdTextRuntime.rethrowFailure()
                 if (result == Win32PumpResult.QUIT) host.exit()
                 host.dispatchPending(application)
                 if (host.exitRequested || closed.get()) break
@@ -94,7 +99,11 @@ internal class Win32EventLoop(
             } finally {
                 host.clearQueue()
                 try {
-                    messagePump?.close()
+                    try {
+                        textRuntime?.close()
+                    } finally {
+                        messagePump?.close()
+                    }
                 } finally {
                     pump = null
                     running.set(false)

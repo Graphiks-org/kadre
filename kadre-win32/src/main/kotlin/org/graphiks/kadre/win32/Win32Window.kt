@@ -39,12 +39,15 @@ internal class Win32Window private constructor(
     private val deliver: (Win32Window, WindowEvent) -> Unit,
     private val wakeUp: () -> Unit,
     private val pointerLocks: Win32PointerLockManager,
+    private val textRuntime: Win32TextRuntime?,
 ) : Window {
     private lateinit var native: Win32ManagedWindow
     private var surfaceHost: Win32SurfaceHost? = null
     private val windowChrome = Win32WindowChrome(this, attributes)
     private val fullscreenController = Win32FullscreenController(this, windowChrome)
     private val keyboardInput = Win32KeyboardInput()
+    private var textInput: Win32TextInput? = null
+    private var textCleanupFailure: Throwable? = null
     private var pointerInput: Win32PointerInput? = null
     private var cursorControl: Win32CursorControl? = null
     private var pointerLockControl: Win32WindowPointerLock? = null
@@ -117,9 +120,7 @@ internal class Win32Window private constructor(
         cleanupStarted = true
         fullscreenController.close()
         enqueueLoss()
-        keyboardInput.clear()
-        cursorControl?.markClosed()
-        var failure: Throwable? = null
+        var failure: Throwable? = textCleanupFailure
         fun cleanup(action: () -> Unit) {
             try {
                 action()
@@ -128,6 +129,8 @@ internal class Win32Window private constructor(
                 if (previous == null) failure = error else previous.addSuppressed(error)
             }
         }
+        keyboardInput.clear()
+        cursorControl?.markClosed()
         cleanup { pointerLockControl?.markClosed() }
         cleanup { pointerInput?.close() }
         cleanup { native.close() }
@@ -298,6 +301,7 @@ internal class Win32Window private constructor(
             sizePx = PhysicalSize(snapshot.clientWidth, snapshot.clientHeight),
             scale = currentScale,
         )
+        textInput = textRuntime?.createInput(created.hwnd, ::enqueue)
         if (attributes.visible) created.setVisible(true)
     }
 
@@ -314,12 +318,13 @@ internal class Win32Window private constructor(
     }
 
     /** Called by the pump before TranslateMessage; application callbacks still run later. */
-    internal fun onKeyboardMessage(message: Win32NativeMessage) {
+    internal fun onKeyboardMessage(message: Win32NativeMessage): Boolean {
         checkOwnerThread()
-        if (isClosed || !::native.isInitialized || message.hwnd != hwnd) return
-        if (!isWin32KeyMessage(message.message)) return
-        val snapshot = Win32Keyboard.read(message.wParam.toInt(), message.lParam) ?: return
-        enqueue(keyboardInput.key(snapshot))
+        if (isClosed || !::native.isInitialized || message.hwnd != hwnd) return false
+        if (!isWin32KeyMessage(message.message)) return false
+        val snapshot = Win32Keyboard.read(message.wParam.toInt(), message.lParam)
+        if (snapshot != null) enqueue(keyboardInput.key(snapshot))
+        return textInput?.filterKey(message.message, message.wParam, message.lParam) == true
     }
 
     private fun onNativeMessage(hwnd: Long, message: Int, wParam: Long, lParam: Long): Long =
@@ -417,9 +422,21 @@ internal class Win32Window private constructor(
                 }
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
+            WIN32_WM_CHAR,
+            WIN32_WM_UNICHAR,
+            WIN32_WM_IME_CHAR,
+            -> {
+                val handled = if (!isClosed) {
+                    textInput?.handleCharacter(message, wParam, lParam)
+                } else {
+                    null
+                }
+                handled ?: DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+            }
             WIN32_WM_SETFOCUS -> {
                 if (!isClosed) {
                     pointerLockControl?.onFocus(true)
+                    textInput?.setFocused(true)
                     keyboardInput.onFocus(true).forEach(::enqueue)
                 }
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
@@ -427,6 +444,7 @@ internal class Win32Window private constructor(
             WIN32_WM_KILLFOCUS -> {
                 if (!isClosed) {
                     pointerLockControl?.onFocus(false)
+                    textInput?.setFocused(false)
                     keyboardInput.onFocus(false).forEach(::enqueue)
                     pointerInput?.onFocusLost()
                 }
@@ -535,9 +553,27 @@ internal class Win32Window private constructor(
     private fun enqueueLoss() {
         if (lossEmitted) return
         lossEmitted = true
+        closeTextInput()
         isClosed = true
         surfaceHost?.invalidate()
         enqueue(WindowEvent.Surface(SurfaceEvent.Lost))
+    }
+
+    /** Closes TSF while the HWND is still valid, including on a native WM_DESTROY path. */
+    private fun closeTextInput() {
+        val input = textInput ?: return
+        textInput = null
+        try {
+            input.close()
+        } catch (error: Throwable) {
+            val previous = textCleanupFailure
+            textCleanupFailure = if (previous == null) {
+                error
+            } else {
+                previous.addSuppressed(error)
+                previous
+            }
+        }
     }
 
     private fun scaleFactor(dpi: Int): ScaleFactor {
@@ -597,6 +633,7 @@ internal class Win32Window private constructor(
             deliver: (Win32Window, WindowEvent) -> Unit,
             wakeUp: () -> Unit,
             pointerLocks: Win32PointerLockManager,
+            textRuntime: Win32TextRuntime?,
         ): RequestResult<Win32Window> {
             validateAttributes(attributes)?.let { error ->
                 return RequestResult.Failure(error)
@@ -614,6 +651,7 @@ internal class Win32Window private constructor(
                 deliver = deliver,
                 wakeUp = wakeUp,
                 pointerLocks = pointerLocks,
+                textRuntime = textRuntime,
             )
             var native: Win32ManagedWindow? = null
             try {
@@ -624,7 +662,7 @@ internal class Win32Window private constructor(
                 if (fullscreen != null) {
                     val transition = window.setFullscreen(fullscreen)
                     if (transition is RequestResult.Failure) {
-                        val cleanupFailure = runCatching { created.close() }.exceptionOrNull()
+                        val cleanupFailure = runCatching { window.close() }.exceptionOrNull()
                         if (cleanupFailure != null) {
                             return RequestResult.Failure(
                                 RequestError.Platform(
@@ -638,20 +676,20 @@ internal class Win32Window private constructor(
                     }
                 }
                 if (window.isClosed) {
-                    created.close()
+                    window.close()
                     return RequestResult.Failure(
                         RequestError.Platform(0L, "the HWND was destroyed during creation"),
                     )
                 }
                 return RequestResult.Success(window)
             } catch (failure: IllegalArgumentException) {
-                val cleanupFailure = runCatching { native?.close() }.exceptionOrNull()
+                val cleanupFailure = runCatching { if (native != null) window.close() }.exceptionOrNull()
                 if (cleanupFailure != null) failure.addSuppressed(cleanupFailure)
                 return RequestResult.Failure(
                     RequestError.Invalid(failure.message ?: "invalid Win32 window attributes"),
                 )
             } catch (failure: IllegalStateException) {
-                val cleanupFailure = runCatching { native?.close() }.exceptionOrNull()
+                val cleanupFailure = runCatching { if (native != null) window.close() }.exceptionOrNull()
                 if (cleanupFailure != null) failure.addSuppressed(cleanupFailure)
                 return RequestResult.Failure(
                     RequestError.Platform(0L, failure.message ?: "Win32 window creation failed"),

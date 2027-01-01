@@ -177,7 +177,9 @@ private fun verifyInitialEvents(events: List<WindowEvent>) {
         "unexpected initial key delivery: ${keys.map(::KeyObservation)}"
     }
     check(keys.all { it.logical == null }) { "a translation became a logical key: $keys" }
-    check(events.none { it is WindowEvent.Text }) { "posted keys produced committed text: $events" }
+    check(events.filterIsInstance<WindowEvent.Text>().map { it.text } == listOf("q", "q", "0")) {
+        "posted keys produced unexpected committed text: $events"
+    }
 }
 
 private fun verifyFocusLossEvents(events: List<WindowEvent>) {

@@ -39,7 +39,7 @@ internal enum class Win32PumpResult {
 internal class Win32MessagePump private constructor(
     private val control: Win32ControlWindow,
     private val ownerThread: Thread,
-    private val beforeTranslate: (Win32NativeMessage) -> Unit,
+    private val beforeTranslate: (Win32NativeMessage) -> Boolean,
 ) : AutoCloseable {
     private val lock = ReentrantLock()
 
@@ -52,7 +52,7 @@ internal class Win32MessagePump private constructor(
         fun open(
             ownerThread: Thread,
             onMessage: (Win32NativeMessage) -> Unit,
-            beforeTranslate: (Win32NativeMessage) -> Unit = {},
+            beforeTranslate: (Win32NativeMessage) -> Boolean = { false },
         ): Win32MessagePump {
             check(Thread.currentThread() === ownerThread) {
                 "a Win32 message pump must be opened on its owner thread"
@@ -144,10 +144,11 @@ internal class Win32MessagePump private constructor(
                     quit = true
                     break
                 }
+                var consumed = false
                 if (isWin32KeyMessage(messageType)) {
-                    // Keyboard snapshots must observe the packet before TranslateMessage changes
-                    // the thread's translation state. Other messages allocate no scalar copy.
-                    beforeTranslate(
+                    // Keyboard snapshots and the TSF filter observe the packet before
+                    // TranslateMessage changes the thread's translation state.
+                    consumed = beforeTranslate(
                         Win32NativeMessage(
                             Win32Structs.msg.getHwnd(message),
                             messageType,
@@ -156,8 +157,10 @@ internal class Win32MessagePump private constructor(
                         ),
                     )
                 }
-                TranslateMessage(message)
-                DispatchMessageW(message)
+                if (!consumed) {
+                    TranslateMessage(message)
+                    DispatchMessageW(message)
+                }
                 dispatched++
             }
         }

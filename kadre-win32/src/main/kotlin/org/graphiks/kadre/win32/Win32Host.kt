@@ -35,6 +35,7 @@ internal class Win32Host(
     private val windowRegistry: MutableList<Win32Window> = mutableListOf()
     private val displayTopology = Win32DisplayTopology()
     private val pointerLocks = Win32PointerLockManager()
+    internal var textRuntime: Win32TextRuntime? = null
     private var nextWindowId: Long = 1L
     private var finished: Boolean = false
 
@@ -60,6 +61,7 @@ internal class Win32Host(
             deliver = ::enqueueWindow,
             wakeUp = onWakeUp,
             pointerLocks = pointerLocks,
+            textRuntime = textRuntime,
         )
         when (created) {
             is RequestResult.Failure -> return created
@@ -103,13 +105,13 @@ internal class Win32Host(
         onWakeUp()
     }
 
-    /** Reads a key packet on the queue thread before TranslateMessage, then routes it by HWND. */
-    internal fun beforeTranslate(message: Win32NativeMessage) {
-        if (!isWin32KeyMessage(message.message)) return
+    /** Reads a key packet and offers it to TSF before TranslateMessage, then routes it by HWND. */
+    internal fun beforeTranslate(message: Win32NativeMessage): Boolean {
+        if (!isWin32KeyMessage(message.message)) return false
         val window = windowRegistry.firstOrNull {
             !it.isClosed && it.hwnd == message.hwnd
-        } ?: return
-        window.onKeyboardMessage(message)
+        } ?: return false
+        return window.onKeyboardMessage(message)
     }
 
     internal fun enqueue(command: Win32HostCommand) {

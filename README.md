@@ -145,6 +145,10 @@ injection for consumer tests. `kadre-appkit` and `kadre-wayland` are JVM
 backends; the latter creates real `xdg_toplevel` surfaces through `kffi-wayland`.
 `kadre-evdev` carries the Linux evdev `KEY_*` numbering of the key vocabulary,
 kept out of the portable core so its ABI stays platform-free.
+`kadre-win32` delivers committed text through a per-window TSF receiver, with
+deferred writeback and composition cancellation on focus loss or close. Preedit
+is not emitted as committed text; logical keys remain null. Real IME and
+keyboard-layout validation remains manual.
 The library exposes native handles and capabilities, not a rendering API.
 
 ## Versioning and publication
