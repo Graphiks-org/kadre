@@ -42,6 +42,9 @@ val win32ExclusivePresentationScenario = providers.gradleProperty("win32Exclusiv
 val win32ExclusiveLifecycleScenario = providers.gradleProperty("win32ExclusiveLifecycleScenario")
     .orElse("hidden-guards")
     .get()
+val win32SuspendResumeScenario = providers.gradleProperty("win32SuspendResumeScenario")
+    .orElse("initial-hidden")
+    .get()
 
 tasks.register<JavaExec>("win32WindowLifecycle") {
     group = "verification"
@@ -209,6 +212,23 @@ tasks.register<JavaExec>("win32ExclusiveLifecycle") {
     outputs.upToDateWhen { false }
 
     onlyIf("Exclusive lifecycle scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32SuspendResume") {
+    group = "verification"
+    description = "Drives one owned-HWND suspend/resume scenario with simulated cloaking."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32SuspendResumeDriverKt")
+    args(win32SuspendResumeScenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Suspend/resume scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
     }

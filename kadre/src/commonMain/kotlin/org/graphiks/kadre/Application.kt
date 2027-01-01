@@ -74,7 +74,9 @@ public interface Application {
      * [WindowEvent.RedrawRequested] followed by [onSuspended] and then this call; see [onSuspended]
      * for the consumer's rendering responsibility in that turn. On AppKit, no
      * [WindowEvent.RedrawRequested] and no call to this callback occur during final teardown or
-     * after [EventLoop.runBlocking] returns.
+     * after [EventLoop.runBlocking] returns. On Win32, actual suspend/resume edges follow window
+     * and device callbacks and precede this call. Close or exit requests cancel normal delivery
+     * between edges and leave later edges queued for terminal delivery.
      */
     public fun onAboutToWait(host: ApplicationHost) {}
 
@@ -89,6 +91,13 @@ public interface Application {
      * suspend. The initial hidden state is sampled once after launch; occlusion is tracked from
      * notifications thereafter. On AppKit, an edge whose native notification races loop teardown may be
      * dropped: the suspended state is not guaranteed to be observed when the loop is already exiting.
+     *
+     * On Win32, this is delivered on the event-loop thread when no owned HWND is both visible and
+     * uncloaked, using `WS_VISIBLE` and `DWMWA_CLOAKED`. Hiding, cloaking, or closing the last such
+     * window can suspend. Power notifications and intra-application focus are not inputs: machine
+     * suspend is not treated as window occlusion. The initial aggregate is sampled after [onStart];
+     * exactly one initial call is queued when no owned HWND qualifies. Terminal teardown closes input
+     * before destroying windows, so it does not fabricate a new edge.
      *
      * Rendering while suspended is consumer policy, not backend-suppressed. On AppKit, a consumer
      * must not render from the [onAboutToWait] that follows this call, or from later turns, until
@@ -106,6 +115,10 @@ public interface Application {
      * synthetic [onResumed] is delivered at exit. On AppKit, that delivery before [onExit] holds unless
      * delivery itself fails or the loop never started, and edges still queued after the final drain are
      * discarded.
+     *
+     * On Win32, this is delivered on the event-loop thread when at least one owned HWND becomes visible
+     * and uncloaked after suspension. No synthetic initial call is queued for a visible launch, and no
+     * synthetic call is queued at exit. Actual pending edges retain FIFO order before [onExit].
      */
     public fun onResumed(host: ApplicationHost) {}
 
@@ -117,8 +130,11 @@ public interface Application {
      * suspend/resume edges are likewise delivered, in FIFO order, before this runs (never a synthetic
      * [onResumed]); see [onSuspended] and [onResumed]. On AppKit, those final callbacks are delivered on
      * every unwind path where delivery itself does not throw; anything still queued after the final
-     * drain is dropped rather than dispatched late. This remains the terminal callback: no callback
-     * is dispatched once [EventLoop.runBlocking] returns.
+     * drain is dropped rather than dispatched late.
+     *
+     * On Win32, final window and surface callbacks precede actual pending suspend/resume edges, and
+     * those edges precede this call. Terminal teardown never synthesizes [onResumed]. This remains the
+     * terminal callback: no callback is dispatched once [EventLoop.runBlocking] returns.
      */
     public fun onExit(host: ApplicationHost) {}
 }

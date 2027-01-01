@@ -53,6 +53,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend delivers `Application.onSuspended` and `Application.onResumed`
+  from owned-HWND visibility and DWM cloaking. The application is suspended when
+  no owned HWND is both visible and uncloaked, with the initial aggregate sampled
+  after `onStart`; one visible uncloaked HWND resumes it. Actual edges are
+  delivered FIFO on the event-loop thread, with terminal pending edges ordered
+  after final surface losses and before `onExit`. Power notifications and
+  intra-application focus are deliberately excluded, so machine suspend is not
+  treated as window occlusion. Automated coverage uses owned HWND and simulated
+  cloaking, not real power or cloaking transitions. No public ABI change is
+  introduced.
 - The Win32 backend publishes immutable display topologies with non-null,
   process-unique `MonitorId` values and delivers `DisplayEvent.Added`,
   `Changed` and `Removed` through `Capability.DISPLAY_HOTPLUG`. Initial

@@ -1,6 +1,7 @@
 package org.graphiks.kadre.win32
 
 import java.lang.foreign.MemorySegment
+import java.lang.foreign.ValueLayout
 import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.NativeAddress
@@ -41,6 +42,7 @@ internal class Win32Window private constructor(
     private val pointerLocks: Win32PointerLockManager,
     private val textRuntime: Win32TextRuntime?,
     exclusiveServices: Win32ExclusiveServices? = null,
+    private val onSuspendWindowsChanged: () -> Unit = {},
 ) : Window {
     private lateinit var native: Win32ManagedWindow
     private var surfaceHost: Win32SurfaceHost? = null
@@ -123,6 +125,7 @@ internal class Win32Window private constructor(
         cleanupStarted = true
         fullscreenController.closeBorderless()
         enqueueLoss()
+        onSuspendWindowsChanged()
         var failure: Throwable? = textCleanupFailure
         fun cleanup(action: () -> Unit) {
             try {
@@ -156,7 +159,11 @@ internal class Win32Window private constructor(
     internal fun setNativeVisible(visible: Boolean) {
         checkOwnerThread()
         if (!visible) pointerLockControl?.onVisibilityChanged(false)
-        native.setVisible(visible)
+        try {
+            native.setVisible(visible)
+        } finally {
+            onSuspendWindowsChanged()
+        }
     }
 
     internal fun updateStyle(resizable: Boolean, decorations: Boolean) {
@@ -345,6 +352,7 @@ internal class Win32Window private constructor(
             }
             WM_DESTROY -> {
                 enqueueLoss()
+                onSuspendWindowsChanged()
                 DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
             }
             WM_PAINT -> {
@@ -364,6 +372,17 @@ internal class Win32Window private constructor(
             WM_SIZE -> {
                 val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
                 reconcileGeometry()
+                result
+            }
+            WM_WINDOWPOSCHANGED -> {
+                val visibilityChange = isVisibilityChange(lParam)
+                val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                if (!isClosed && visibilityChange) onSuspendWindowsChanged()
+                result
+            }
+            WM_CLOAKED_STATE_CHANGED -> {
+                val result = DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
+                if (!isClosed) onSuspendWindowsChanged()
                 result
             }
             WM_DPICHANGED -> {
@@ -461,6 +480,14 @@ internal class Win32Window private constructor(
             }
             else -> DefWindowProcW(MemorySegment.ofAddress(hwnd), message, wParam, lParam)
         }
+
+    private fun isVisibilityChange(lParam: Long): Boolean {
+        if (lParam == 0L) return true
+        val flags = MemorySegment.ofAddress(lParam)
+            .reinterpret(WINDOWPOS_BYTE_SIZE)
+            .get(ValueLayout.JAVA_INT, WINDOWPOS_FLAGS_OFFSET)
+        return flags and (SWP_SHOWWINDOW or SWP_HIDEWINDOW) != 0
+    }
 
     internal fun reconcileGeometry() {
         val host = surfaceHost ?: return
@@ -627,13 +654,20 @@ internal class Win32Window private constructor(
         private const val WM_SIZE: Int = 0x0005
         private const val WM_PAINT: Int = 0x000F
         private const val WM_GETMINMAXINFO: Int = 0x0024
+        private const val WM_WINDOWPOSCHANGED: Int = 0x0047
         private const val WM_DPICHANGED: Int = 0x02E0
+        private const val WM_CLOAKED_STATE_CHANGED: Int = 0x03F9
         private const val DEFAULT_DPI: Int = 96
+        // Win64 WINDOWPOS: two pointers, four 32-bit geometry values, then flags.
+        private const val WINDOWPOS_BYTE_SIZE: Long = 36L
+        private const val WINDOWPOS_FLAGS_OFFSET: Long = 32L
         private const val HWND_TOP: Long = 0L
         private const val HWND_BOTTOM: Long = 1L
         private const val SWP_NOSIZE: Int = 0x0001
         private const val SWP_NOMOVE: Int = 0x0002
         private const val SWP_NOACTIVATE: Int = 0x0010
+        private const val SWP_SHOWWINDOW: Int = 0x0040
+        private const val SWP_HIDEWINDOW: Int = 0x0080
         private const val SWP_NOOWNERZORDER: Int = 0x0200
 
         fun create(
@@ -644,6 +678,7 @@ internal class Win32Window private constructor(
             pointerLocks: Win32PointerLockManager,
             textRuntime: Win32TextRuntime?,
             exclusiveServices: Win32ExclusiveServices? = null,
+            onSuspendWindowsChanged: () -> Unit = {},
         ): RequestResult<Win32Window> {
             validateAttributes(attributes, exclusiveServices)?.let { error ->
                 return RequestResult.Failure(error)
@@ -663,6 +698,7 @@ internal class Win32Window private constructor(
                 pointerLocks = pointerLocks,
                 textRuntime = textRuntime,
                 exclusiveServices = exclusiveServices,
+                onSuspendWindowsChanged = onSuspendWindowsChanged,
             )
             var native: Win32ManagedWindow? = null
             try {
