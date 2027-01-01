@@ -6,8 +6,17 @@ import java.lang.foreign.MemorySegment
 import java.lang.foreign.ValueLayout
 import kotlin.system.exitProcess
 import org.graphiks.kffi.objc.CAMetalLayer
+import org.graphiks.kffi.objc.MTLCommandBufferStatus
+import org.graphiks.kffi.objc.MTLLoadAction
+import org.graphiks.kffi.objc.MTLRenderPassColorAttachmentDescriptor
+import org.graphiks.kffi.objc.MTLRenderPassColorAttachmentDescriptorArray
+import org.graphiks.kffi.objc.MTLRenderPassDescriptor
+import org.graphiks.kffi.objc.MTLStoreAction
 import org.graphiks.kffi.objc.ObjCRuntime
 import org.graphiks.kffi.objc.ObjCRuntime.autoreleasePool
+import org.graphiks.kffi.objc.asMTLCommandBuffer
+import org.graphiks.kffi.objc.asMTLCommandQueue
+import org.graphiks.kffi.objc.asMTLDevice
 import org.graphiks.kffi.objc.managed.release
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
@@ -21,6 +30,8 @@ import org.graphiks.kadre.WindowAttributes
 import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 
+// kffi build 20 has no pointer adapters for CAMetalDrawable/MTLDrawable or MTLCommandEncoder.
+// Direct msgSend calls below are limited to those protocols; all available Metal adapters are used.
 private const val CREATED_TURN_LIMIT: Int = 240
 private const val ACQUISITION_TIMEOUT_NANOS: Long = 2_000_000_000L
 private const val PRESENTATION_TIMEOUT_NANOS: Long = 5_000_000_000L
@@ -299,11 +310,7 @@ private class MetalSmokeDriver : Application {
         var queue = MemorySegment.NULL
         commitCalled = false
         try {
-            queue = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                device,
-                ObjCRuntime.sel("newCommandQueue"),
-            ) as MemorySegment
+            queue = device.asMTLDevice().newCommandQueue()
             verify(
                 "newCommandQueue returns a non-NULL queue",
                 queue != MemorySegment.NULL,
@@ -311,11 +318,7 @@ private class MetalSmokeDriver : Application {
             )
             if (queue == MemorySegment.NULL) return
 
-            commandBuffer = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                queue,
-                ObjCRuntime.sel("commandBuffer"),
-            ) as MemorySegment
+            commandBuffer = queue.asMTLCommandQueue().commandBuffer()
             verify(
                 "commandBuffer returns a non-NULL command buffer",
                 commandBuffer != MemorySegment.NULL,
@@ -323,19 +326,8 @@ private class MetalSmokeDriver : Application {
             )
             if (commandBuffer == MemorySegment.NULL) return
 
-            val descriptorClass = ObjCRuntime.getClass("MTLRenderPassDescriptor")
-            verify(
-                "MTLRenderPassDescriptor class is non-NULL",
-                descriptorClass != MemorySegment.NULL,
-                "class=${descriptorClass.address()}",
-            )
-            if (descriptorClass == MemorySegment.NULL) return
-
-            val descriptor = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                descriptorClass,
-                ObjCRuntime.sel("renderPassDescriptor"),
-            ) as MemorySegment
+            val metalCommandBuffer = commandBuffer.asMTLCommandBuffer()
+            val descriptor = MTLRenderPassDescriptor.renderPassDescriptor()
             verify(
                 "renderPassDescriptor returns a non-NULL descriptor",
                 descriptor != MemorySegment.NULL,
@@ -343,11 +335,7 @@ private class MetalSmokeDriver : Application {
             )
             if (descriptor == MemorySegment.NULL) return
 
-            val attachments = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                descriptor,
-                ObjCRuntime.sel("colorAttachments"),
-            ) as MemorySegment
+            val attachments = MTLRenderPassDescriptor(descriptor).colorAttachments()
             verify(
                 "colorAttachments returns a non-NULL attachment array",
                 attachments != MemorySegment.NULL,
@@ -355,12 +343,8 @@ private class MetalSmokeDriver : Application {
             )
             if (attachments == MemorySegment.NULL) return
 
-            val attachment = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                attachments,
-                ObjCRuntime.sel("objectAtIndexedSubscript:"),
-                0L,
-            ) as MemorySegment
+            val attachment = MTLRenderPassColorAttachmentDescriptorArray(attachments)
+                .objectAtIndexedSubscript(0L)
             verify(
                 "objectAtIndexedSubscript(0) returns a non-NULL attachment",
                 attachment != MemorySegment.NULL,
@@ -368,32 +352,12 @@ private class MetalSmokeDriver : Application {
             )
             if (attachment == MemorySegment.NULL) return
 
-            ObjCRuntime.msgSend(
-                null,
-                attachment,
-                ObjCRuntime.sel("setTexture:"),
-                texture,
-            )
-            // MTLLoadActionClear = 2 and MTLStoreActionStore = 1.
-            ObjCRuntime.msgSend(
-                null,
-                attachment,
-                ObjCRuntime.sel("setLoadAction:"),
-                2L,
-            )
-            ObjCRuntime.msgSend(
-                null,
-                attachment,
-                ObjCRuntime.sel("setStoreAction:"),
-                1L,
-            )
+            val colorAttachment = MTLRenderPassColorAttachmentDescriptor(attachment)
+            colorAttachment.setTexture(texture)
+            colorAttachment.setLoadAction(MTLLoadAction.MTLLoadActionClear)
+            colorAttachment.setStoreAction(MTLStoreAction.MTLStoreActionStore)
 
-            val encoder = ObjCRuntime.msgSend(
-                ValueLayout.ADDRESS,
-                commandBuffer,
-                ObjCRuntime.sel("renderCommandEncoderWithDescriptor:"),
-                descriptor,
-            ) as MemorySegment
+            val encoder = metalCommandBuffer.renderCommandEncoderWithDescriptor(descriptor)
             verify(
                 "renderCommandEncoderWithDescriptor returns a non-NULL encoder",
                 encoder != MemorySegment.NULL,
@@ -404,14 +368,9 @@ private class MetalSmokeDriver : Application {
             ObjCRuntime.msgSend(null, encoder, ObjCRuntime.sel("endEncoding"))
 
             val presentationStart = System.nanoTime()
-            ObjCRuntime.msgSend(
-                null,
-                commandBuffer,
-                ObjCRuntime.sel("presentDrawable:"),
-                drawable,
-            )
+            metalCommandBuffer.presentDrawable(drawable)
             commitCalled = true
-            ObjCRuntime.msgSend(null, commandBuffer, ObjCRuntime.sel("commit"))
+            metalCommandBuffer.commit()
             pollPresentation(drawable, commandBuffer, presentationStart)
         } catch (error: Throwable) {
             verify(
@@ -447,7 +406,7 @@ private class MetalSmokeDriver : Application {
                     "status=$status elapsedMillis=${elapsed / 1_000_000.0}",
             )
 
-            if (status == 5L) {
+            if (status == MTLCommandBufferStatus.MTLCommandBufferStatusError.rawValue) {
                 verify(
                     "commandBuffer status Error (5) fails immediately",
                     false,
@@ -456,7 +415,10 @@ private class MetalSmokeDriver : Application {
                 )
                 return
             }
-            if (presentedTime != 0.0 && status == 4L && elapsed < PRESENTATION_TIMEOUT_NANOS) {
+            if (presentedTime != 0.0 &&
+                status == MTLCommandBufferStatus.MTLCommandBufferStatusCompleted.rawValue &&
+                elapsed < PRESENTATION_TIMEOUT_NANOS
+            ) {
                 verify(
                     successLabel,
                     true,
@@ -524,11 +486,7 @@ private class MetalSmokeDriver : Application {
 
             if (!isTerminalStatus(decisiveStatus)) {
                 try {
-                    ObjCRuntime.msgSend(
-                        null,
-                        commandBuffer,
-                        ObjCRuntime.sel("waitUntilCompleted"),
-                    )
+                    commandBuffer.asMTLCommandBuffer().waitUntilCompleted()
                 } catch (error: Throwable) {
                     verify(
                         "cleanup waitUntilCompleted completes",
@@ -601,14 +559,12 @@ private class MetalSmokeDriver : Application {
     }
 
     private fun readCommandBufferStatus(commandBuffer: MemorySegment): Long =
-        ObjCRuntime.msgSend(
-            ValueLayout.JAVA_LONG,
-            commandBuffer,
-            ObjCRuntime.sel("status"),
-        ) as Long
+        commandBuffer.asMTLCommandBuffer().status().rawValue
 }
 
-private fun isTerminalStatus(status: Long?): Boolean = status == 4L || status == 5L
+private fun isTerminalStatus(status: Long?): Boolean =
+    status == MTLCommandBufferStatus.MTLCommandBufferStatusCompleted.rawValue ||
+        status == MTLCommandBufferStatus.MTLCommandBufferStatusError.rawValue
 
 /** Uses a nested run-loop pool; the caller's outer pool remains open across this call. */
 private fun turnRunLoopAndSleep(startNanos: Long, timeoutNanos: Long) {
