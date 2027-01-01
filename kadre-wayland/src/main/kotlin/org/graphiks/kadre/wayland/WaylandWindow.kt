@@ -134,20 +134,17 @@ internal class WaylandWindow(
     override fun requestRedraw() {
         if (isClosed || redrawRequested) return
         redrawRequested = true
-        // Best-effort wake: a failed signal only delays delivery to the loop's next turn and the
-        // request flag is already set, so the failure is reported rather than thrown. These have no
-        // error channel; close() is the checked variant that records the failure on the queue.
-        if (!wakeUp()) {
-            System.err.println("kadre: redraw wakeup failed for window ${id.raw}")
-        }
+        // Fire-and-forget wake: the Boolean result is deliberately discarded. A failed signal only
+        // delays delivery to the loop's next turn, and the request flag above is already set, so
+        // there is nothing to recover; close() is the checked variant that records wake failures.
+        wakeUp().let { }
     }
 
     override fun requestClose() {
         if (isClosed || closeRequested) return
         closeRequested = true
-        if (!wakeUp()) {
-            System.err.println("kadre: close-request wakeup failed for window ${id.raw}")
-        }
+        // Fire-and-forget wake, as in requestRedraw(): the result is deliberately discarded.
+        wakeUp().let { }
     }
 
     /**
