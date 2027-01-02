@@ -706,6 +706,8 @@ Implement `main(args)` with scenario `close-marshal`. The application creates on
 
 - [ ] **Step 2: Run the scenario with wire debugging and a host-side timeout**
 
+*Amended by the PR #83 CI fix wave (user ruling: "Fusion dans le conteneur"): the helper now merges the container's stdout/stderr inside the container and fails when any container stderr reaches the Docker CLI. All destruction/order/timeout requirements are unchanged.*
+
 Add this helper to `run-native-suite.sh` after `run_scenario`:
 
 ```bash
@@ -714,16 +716,43 @@ run_wire_scenario() {
   shift
   local display
   display=$(docker exec "$MAIN" cat /tmp/kadre-wayland-display)
-  run_scenario "$name" timeout 20s docker exec \
+  # Separate-stream regression guard: the Docker CLI preserves order within
+  # each container stream but not between them, and the wire log mixes Java
+  # markers (container stdout) with WAYLAND_DEBUG (container stderr). The
+  # container command must therefore merge its own streams before Docker
+  # multiplexes them; this helper captures the CLI streams separately and
+  # fails when any container stderr reaches the CLI unmerged. The capture
+  # file lives outside LOG_DIR so artifact counts do not change, is printed
+  # on failure, and is removed on every path. The exit-code and final
+  # RESULT ok checks mirror run_scenario.
+  local log="$LOG_DIR/$name.log"
+  local err_file
+  err_file=$(mktemp "${TMPDIR:-/tmp}/kadre-wire-stderr.XXXXXX")
+  local rc
+  if timeout 20s docker exec \
     -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
     -e WAYLAND_DISPLAY="$display" \
     -e WAYLAND_DEBUG=1 \
-    "$MAIN" /opt/java/openjdk/bin/java \
+    "$MAIN" sh -c 'exec "$@" 2>&1' sh \
+    /opt/java/openjdk/bin/java \
     --enable-native-access=ALL-UNNAMED \
     -cp '/opt/kadre-conformance:/opt/kadre-conformance/*' \
-    "$@"
+    "$@" >"$log" 2>"$err_file"; then rc=0; else rc=$?; fi
+  if [ -s "$err_file" ]; then
+    printf 'run_wire_scenario: %s: container stderr reached the Docker CLI unmerged:\n' "$name" >&2
+    cat "$err_file" >&2
+    rm -f "$err_file"
+    die "$name: container stderr was not merged inside the container"
+  fi
+  rm -f "$err_file"
+  [ "$rc" -eq 0 ] || die "$name exit=$rc"
+  [ "$(awk 'NF { last=$0 } END { print last }' "$log")" = 'RESULT ok' ] || die "$name missing RESULT ok"
 }
 ```
+
+Why the merge must occur inside the container: `run_scenario` redirects at the Docker CLI (`>"$log" 2>&1`), and Docker preserves order within each container stream but not between them. The wire log mixes Java phase/PASS/RESULT markers (container stdout) with libwayland `WAYLAND_DEBUG` lines (container stderr), so a CLI-level merge can place `PHASE onExit` before the wire destroys even though the bytecode emits cleanup first — exactly the PR #83 `wayland-native` failure (run `53222294636`, job `164815595667`) that the same-SHA push run did not reproduce. The inner `sh -c 'exec "$@" 2>&1' sh` joins container stderr to stdout before Docker multiplexes the streams, so the log reflects true emission order; `timeout 20s docker exec` stays outside.
+
+How the separate-capture assertion prevents regression: the helper captures the Docker CLI's stdout and stderr separately — the temporary stderr file lives outside `LOG_DIR` so artifact counts do not change, is printed on failure, and is removed on every path — and fails the scenario when the captured CLI stderr is non-empty. Any future change that drops the inner merge, or writes to container stderr outside it, fails deterministically instead of flaking the wire-order assertions. The exit-code and final-`RESULT ok` checks are preserved.
 
 Call `run_wire_scenario close-marshal org.graphiks.kadre.wayland.WaylandCloseDriverKt close-marshal` on the main container. After it returns, assert with `grep -n -m1` that the first destroy lines for `zxdg_toplevel_decoration_v1`, `xdg_toplevel`, `xdg_surface` and `wl_surface` exist, are strictly ordered in that sequence, and all precede the line containing `PHASE onExit`. Fail the scenario if any line is absent or out of order.
 
