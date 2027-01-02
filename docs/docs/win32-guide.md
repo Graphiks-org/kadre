@@ -64,7 +64,7 @@ remain the authoritative API check; the enum is the diagnostic summary.
 | `DISPLAY_HOTPLUG` | Yes | `DisplayEvent` delivery with fresh immutable snapshots and non-null process-local monitor IDs. Physical unplug/replug is not hardware-certified. |
 | `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key hardware layouts remain manual validation. |
 | `POINTER` | Yes | Movement, buttons, entry/leave, drag capture and line/pixel scrolling. |
-| `EXCLUSIVE_FULLSCREEN` | **No** | Creation and runtime requests report `RequestError.Unsupported`; no production exclusive opener is wired. |
+| `EXCLUSIVE_FULLSCREEN` | Yes | Exclusive entry and exit on the requested monitor and native mode: read-only resolution, refusal before any capture for unknown monitors and unavailable or ambiguous modes, restoration of the opening display mode, placement, styles, visibility and stacking on exit; incomplete cleanups stay owned and are retried by the loop before any new work. Exclusive creation requires a visible window and a direct borderless ↔ exclusive switch is refused. Real hardware certification runs through a separate opt-in native scenario. |
 | `POINTER_LOCK` | Yes | Owner-scoped cursor confinement and foreground raw motion with focus/close restoration. Interactive certification is a separate explicit opt-in. |
 | `CURSOR_ICON` | Yes | System cursor icons and visibility are independent per window. |
 | `CURSOR_POSITION` | Yes | Physical virtual-screen positioning with clip preflight and exact position/clip readback. Real movement requires explicit opt-in; interactive pointer lock is separate. |
@@ -79,8 +79,13 @@ backend does not read back a persistent bottom flag.
 Borderless fullscreen has no separate enum value. It is implemented as a manual
 transition over the current monitor bounds, preserving the HWND and surface and
 restoring placement, styles, visibility and stacking. Win32 accepts hidden and
-fixed-size windows for this borderless path. Exclusive fullscreen remains
-unclaimed and `Unsupported`.
+fixed-size windows for this borderless path. Exclusive fullscreen is wired to the real
+KFFI services (display-mode lease and HWND presentation lease): a request resolves one
+current monitor and one enumerated native mode from read-only samples, refuses unknown
+monitors and unavailable or ambiguous modes before any capture, presents the owned HWND
+over the chosen monitor, and restores the opening display mode, placement, styles,
+visibility and stacking on exit. An incomplete cleanup stays owned and the loop retries
+it before any new fullscreen work.
 
 ### Creation attributes that are not Win32 guarantees
 

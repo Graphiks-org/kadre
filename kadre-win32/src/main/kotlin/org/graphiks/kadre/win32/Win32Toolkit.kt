@@ -37,7 +37,16 @@ import org.graphiks.kadre.PlatformName
  * multi-button drag capture and line/pixel scrolling. Cursor icons and visibility are independent
  * per window. Pointer lock combines foreground raw input with owner-scoped cursor confinement,
  * coalesced raw motion and focus/close restoration. Cursor positioning uses physical screen
- * coordinates and preserves the active clip; exclusive fullscreen remains unimplemented.
+ * coordinates and preserves the active clip. Exclusive fullscreen runs on KFFI's display-mode
+ * lease and HWND presentation lease: a request resolves one current monitor and one enumerated
+ * native mode from read-only samples, refuses unknown monitors and unavailable or ambiguous modes
+ * before any capture, presents the owned HWND over the chosen monitor, and restores the opening
+ * display mode, placement, frame styles, visibility and stacking on exit. A partial entry or exit
+ * keeps every unrestored lease owned, and the event loop retries that cleanup before any new
+ * fullscreen work. Creation with an exclusive request still requires a visible window, and a
+ * direct borderless ↔ exclusive switch is refused. Routine automated coverage uses injected fakes
+ * and read-only guards; real exclusive apply/restore on physical hardware is exercised by a
+ * dedicated opt-in native scenario, so the routine suite never changes display modes.
  */
 public class Win32Toolkit : DesktopToolkit {
     override val platform: PlatformName get() = PlatformName.WINDOWS
@@ -64,6 +73,7 @@ public class Win32Toolkit : DesktopToolkit {
             Capability.CURSOR_POSITION,
             Capability.POINTER_LOCK,
             Capability.GAMEPAD,
+            Capability.EXCLUSIVE_FULLSCREEN,
         )
     }
 }

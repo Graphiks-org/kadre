@@ -62,6 +62,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend wires exclusive fullscreen to KFFI's real display-mode and
+  window-presentation services and claims `Capability.EXCLUSIVE_FULLSCREEN`.
+  A `FullscreenMode.Exclusive` request resolves one current monitor and one
+  enumerated native mode from read-only samples, refuses unknown monitors and
+  unavailable or ambiguous modes before any capture, presents the owned HWND
+  over the chosen monitor, and restores the opening display mode, placement,
+  frame styles, visibility and stacking on exit. A partial entry or exit keeps
+  every unrestored lease owned, and the event loop retries that cleanup before
+  any new fullscreen work. Creation with an exclusive request still requires a
+  visible window, and a direct borderless ↔ exclusive switch is refused with
+  `RequestError.Invalid`. Routine automated coverage uses injected fakes and
+  read-only guards; real exclusive apply/restore on physical hardware is
+  exercised by a dedicated opt-in native scenario, so the routine suite never
+  changes display modes. No public ABI change is introduced.
 - The Win32 consumer guide and capability matrix document publication, owner-thread
   confinement, multi-window state routing, redraw/wake guarantees, suspend/resume
   and manual hardware limits. Process-isolated conformance covers A/A/B redraw
@@ -251,9 +265,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   combines foreground Raw Input with owner-scoped cursor confinement, emits
   coalesced raw motion, updates confinement on geometry changes, and releases
   on unlock, focus loss, hide and close; foreign cursor clips and raw-input
-  registrations are refused. Exclusive fullscreen remains unimplemented; window chrome,
+  registrations are refused. Exclusive fullscreen is wired to KFFI's display-mode
+  and window-presentation services as described in its own entry above; window chrome,
   positioning, decorations, display topology, keyboard, pointer, cursor icon, cursor
-  position and pointer lock capabilities are advertised.
+  position, pointer lock and exclusive fullscreen capabilities are advertised.
 - `kadre-win32` implements `CursorControl.setPosition(PhysicalPosition)` and advertises
   `Capability.CURSOR_POSITION`. Positions use global physical virtual-screen coordinates;
   requests outside the current clip are invalid before a native write, and success requires

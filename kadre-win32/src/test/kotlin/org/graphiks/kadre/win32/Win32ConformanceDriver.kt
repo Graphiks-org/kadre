@@ -114,8 +114,8 @@ private class ConformanceApplication(
         val exclusive = host.createWindow(
             WindowAttributes(fullscreen = FullscreenMode.Exclusive()),
         )
-        check(exclusive is RequestResult.Failure && exclusive.error is RequestError.Unsupported) {
-            "exclusive creation must remain Unsupported: $exclusive"
+        check(exclusive is RequestResult.Failure && exclusive.error is RequestError.Invalid) {
+            "hidden exclusive creation must be refused as Invalid before native work: $exclusive"
         }
         check(host.windows().isEmpty()) { "rejected exclusive creation left a window behind" }
 
@@ -132,13 +132,27 @@ private class ConformanceApplication(
         check(host.window(createdFirst.id) === createdFirst)
         check(host.window(createdSecond.id) === createdSecond)
 
-        val runtimeExclusive = firstChrome?.setFullscreen(FullscreenMode.Exclusive())
+        // A hidden runtime probe reaches the wired exclusive path but is refused by the
+        // visible-window guard before any display-mode or presentation lease work.
+        val hiddenProbe = host.createWindow(
+            WindowAttributes(
+                title = "kadre-win32-conformance-hidden-probe",
+                visible = false,
+            ),
+        )
+        check(hiddenProbe is RequestResult.Success) { "hidden probe creation failed: $hiddenProbe" }
+        val hiddenWindow = hiddenProbe.value
+        val runtimeExclusive = hiddenWindow.chrome?.setFullscreen(FullscreenMode.Exclusive())
         check(
             runtimeExclusive is RequestResult.Failure &&
-                runtimeExclusive.error is RequestError.Unsupported,
+                runtimeExclusive.error is RequestError.Invalid,
         ) {
-            "exclusive runtime request must remain Unsupported: $runtimeExclusive"
+            "hidden runtime exclusive request must be refused as Invalid before native work: " +
+                "$runtimeExclusive"
         }
+        hiddenWindow.close()
+        check(host.windows().size == 2) { "the closed hidden probe window is still listed" }
+
         deadline = host.now() + INITIAL_TIMEOUT
         initialDeadline = deadline
     }
@@ -375,6 +389,7 @@ private val EXPECTED_CAPABILITIES = setOf(
     Capability.CURSOR_POSITION,
     Capability.POINTER_LOCK,
     Capability.GAMEPAD,
+    Capability.EXCLUSIVE_FULLSCREEN,
 )
 
 private val INITIAL_TIMEOUT = 10.seconds

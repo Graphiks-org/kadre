@@ -31,6 +31,7 @@ class Win32ToolkitTest {
             Capability.CURSOR_POSITION,
             Capability.POINTER_LOCK,
             Capability.GAMEPAD,
+            Capability.EXCLUSIVE_FULLSCREEN,
         )
         assertEquals(expected, Capability.entries.filter { toolkit.supports(it) }.toSet())
     }

@@ -89,7 +89,7 @@ internal class Win32FullscreenController(
 
     private fun enterExclusive(request: FullscreenMode.Exclusive): RequestResult<Unit> {
         val controller = exclusiveController ?: return RequestResult.Failure(
-            RequestError.Unsupported("Win32 exclusive fullscreen is not implemented"),
+            RequestError.Unsupported("Win32 exclusive fullscreen services are not wired for this window"),
         )
         if (state != FullscreenState.WINDOWED) {
             return RequestResult.Failure(RequestError.Invalid(BORDERLESS_ACTIVE))

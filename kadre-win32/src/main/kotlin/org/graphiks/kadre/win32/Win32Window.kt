@@ -770,7 +770,9 @@ internal class Win32Window private constructor(
             }
             if (attributes.fullscreen is FullscreenMode.Exclusive) {
                 if (exclusiveServices == null) {
-                    return RequestError.Unsupported("Win32 exclusive fullscreen is not implemented")
+                    return RequestError.Unsupported(
+                        "Win32 exclusive fullscreen services are not wired for this window",
+                    )
                 }
                 if (!attributes.visible) {
                     return RequestError.Invalid("exclusive fullscreen requires a visible window")
