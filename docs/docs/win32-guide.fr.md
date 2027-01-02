@@ -66,7 +66,7 @@ fournit le diagnostic synthétique.
 | `DECORATIONS` | Oui | Mise à jour runtime des styles décoré/redimensionnable avec préservation de la taille cliente. |
 | `DISPLAY_TOPOLOGY` | Oui | Moniteurs et modes vidéo immuables en lecture seule ; les moniteurs initiaux sont disponibles dans `onStart`. `Monitor.bounds` est calculé pour les topologies à échelle uniforme et reste `null` en DPI mixte ; `Monitor.boundsPx` est rempli pour toute topologie, DPI mixte inclus, depuis les rectangles physiques natifs. |
 | `DISPLAY_HOTPLUG` | Oui | Événements `DisplayEvent` avec snapshots immuables frais et identifiants de moniteur non nuls locaux au processus. Le débranchement/rebranchement physique n’est pas certifié. |
-| `KEYBOARD` | Oui | Identité physique par scan code et traduction logique depuis la disposition active. Les claviers AZERTY, AltGr et touches mortes restent une validation manuelle. |
+| `KEYBOARD` | Oui | Identité physique par scan code et traduction logique depuis la disposition active. Le comportement AZERTY, AltGr et touches mortes est certifié contre un champ de texte Windows témoin par un scénario natif opt-in ; une passe avec clavier physique reste manuelle. |
 | `POINTER` | Oui | Déplacement, boutons, entrée/sortie, capture de glisser et défilement ligne/pixel. |
 | `EXCLUSIVE_FULLSCREEN` | Oui | Entrée et sortie du mode exclusif sur l’écran et le mode natif demandés : résolution par lectures seules, refus avant toute capture des écrans inconnus et des modes indisponibles ou ambigus, restauration du mode d’affichage, du placement, des styles, de la visibilité et de l’empilement à la sortie ; les nettoyages incomplets restent possédés et sont réessayés par la boucle avant tout nouveau travail. La création exclusif exige une fenêtre visible et un basculement direct borderless ↔ exclusif est refusé. La certification matérielle réelle passe par un scenario natif opt-in séparé. |
 | `POINTER_LOCK` | Oui | Confinement du curseur par propriétaire et mouvement brut au premier plan avec restauration focus/fermeture. La certification interactive est un opt-in explicite séparé. |
@@ -255,7 +255,10 @@ fermeture. Les raccourcis Ctrl, Alt et Win n’émettent pas de `Text` ; le writ
 accepté du document est préservé et la saisie imprimeurable avec AltGr (Alt droit)
 reste autorisée. Le comportement réel des modificateurs et des IME, y compris le
 placement des candidats, reste une validation manuelle. La traduction des touches logiques
-utilise la disposition active ; la couverture des claviers physiques reste manuelle.
+utilise la disposition active ; le scénario opt-in `azerty-layout` certifie les rangées
+AZERTY, les chiffres avec Shift, les combinaisons AltGr et la composition des touches
+mortes contre un champ de texte Windows témoin sous la disposition fr-FR de la session,
+sans lettre dupliquée ou perdue ; une passe avec clavier physique reste manuelle.
 
 Les icônes et la visibilité du curseur sont par fenêtre.
 `CursorControl.setPosition` accepte une `PhysicalPosition` dans les coordonnées
