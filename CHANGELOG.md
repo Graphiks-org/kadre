@@ -262,6 +262,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   opt-in `KADRE_WIN32_CURSOR_POSITION_NATIVE=1` runs a one-pixel move with initial-position
   restoration in `finally`; interactive pointer lock remains a different opt-in and is not
   required by this scenario. No public ABI change is introduced.
+- `kadre-win32` adds the interactive `pointer-lock-cursor-reposition` scenario, gated by
+  `KADRE_WIN32_INTEGRATION=1`, `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1` and
+  `KADRE_WIN32_CURSOR_POSITION_NATIVE=1` because it moves the real cursor. Under an active
+  pointer lock it certifies that in-clip `CursorControl.setPosition` warps read back exactly
+  and keep the confinement clip and lock ownership, that an out-of-clip warp is refused as
+  `Invalid` before any native write without moving the cursor, and that raw motion stays
+  owned afterwards; unlock restores the desktop clip and the driver restores the initial
+  foreground window, cursor position, cursor handle and clip. Every step prints a PROOF
+  line. Routine runs and CI never execute the interactive scenarios. No public ABI change
+  is introduced.
 - Public windowing contract in `org.graphiks.kadre`: windows, native surfaces,
   input events, optional capabilities and typed request results, with no
   rendering API dependency.

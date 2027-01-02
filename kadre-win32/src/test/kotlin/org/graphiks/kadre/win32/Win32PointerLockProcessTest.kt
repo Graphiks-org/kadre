@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-/** Runs the explicitly authorized interactive scenario in a separate, reapable process. */
+/** Runs the explicitly authorized interactive scenarios in separate, reapable processes. */
 class Win32PointerLockProcessTest {
     @BeforeTest
     fun nativeGate() {
@@ -20,6 +20,17 @@ class Win32PointerLockProcessTest {
 
     @Test
     fun rawMotionConfinementFocusAndRestoreAreCertified() {
+        runScenario("pointer-lock-state")
+    }
+
+    @Test
+    fun cursorRepositionUnderActiveLockIsCertified() {
+        // This scenario moves the real cursor, so it needs the separate positioning opt-in too.
+        assumeTrue(System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1")
+        runScenario("pointer-lock-cursor-reposition")
+    }
+
+    private fun runScenario(scenario: String) {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
             java,
@@ -27,7 +38,7 @@ class Win32PointerLockProcessTest {
             "-cp",
             System.getProperty("java.class.path"),
             "org.graphiks.kadre.win32.Win32PointerLockDriverKt",
-            "pointer-lock-state",
+            scenario,
         )
             .redirectErrorStream(true)
             .start()
@@ -35,7 +46,7 @@ class Win32PointerLockProcessTest {
         val drain = Thread {
             process.inputStream.bufferedReader().forEachLine(lines::add)
         }.apply {
-            name = "win32-pointer-lock-state-output"
+            name = "win32-pointer-lock-$scenario-output"
             isDaemon = true
             start()
         }
@@ -55,12 +66,25 @@ class Win32PointerLockProcessTest {
         }
 
         val output = synchronized(lines) { lines.joinToString(System.lineSeparator()) }
-        assertTrue(reaped && !process.isAlive, "could not reap the pointer-lock scenario:\n$output")
-        assertTrue(drain.isAlive.not(), "the pointer-lock output drain did not finish:\n$output")
-        assertTrue(finished, "the pointer-lock scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
-        assertEquals(0, process.exitValue(), "the pointer-lock scenario failed:\n$output")
-        assertTrue("Exception in thread" !in output, "the pointer-lock scenario reported an uncaught exception:\n$output")
-        assertTrue("RESULT ok" in output, "the pointer-lock scenario never reported RESULT ok:\n$output")
+        assertTrue(reaped && !process.isAlive, "could not reap the $scenario scenario:\n$output")
+        assertTrue(drain.isAlive.not(), "the $scenario output drain did not finish:\n$output")
+        assertTrue(finished, "the $scenario scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
+        assertEquals(0, process.exitValue(), "the $scenario scenario failed:\n$output")
+        assertTrue(
+            "Exception in thread" !in output,
+            "the $scenario scenario reported an uncaught exception:\n$output",
+        )
+        assertTrue("RESULT ok" in output, "the $scenario scenario never reported RESULT ok:\n$output")
+        if (scenario == "pointer-lock-cursor-reposition") {
+            assertTrue(
+                "PROOF  reposition-center-under-lock" in output,
+                "the $scenario scenario never proved the in-lock reposition:\n$output",
+            )
+            assertTrue(
+                "PROOF  refused-out-of-clip-under-lock" in output,
+                "the $scenario scenario never proved the out-of-clip refusal:\n$output",
+            )
+        }
     }
 
     private companion object {

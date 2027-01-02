@@ -257,8 +257,14 @@ inchangé, sans libérer ni réécrire le confinement du pointer lock. Le scéna
 réversible déplace le curseur d’un pixel et restaure sa position initiale dans
 `finally` ; il nécessite l’opt-in séparé `KADRE_WIN32_CURSOR_POSITION_NATIVE=1`.
 Le pointer lock est déclaré, mais son scénario interactif raw-input/confinement
-nécessite l’autre opt-in `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1`. Le mapping XInput
-standard couvre 16 boutons et 6 axes ; les sous-types non standard sont ignorés, le
+nécessite l’autre opt-in `KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1`. Le
+repositionnement du curseur pendant un pointer lock actif est certifié par le
+scenario séparé `pointer-lock-cursor-reposition`, qui nécessite les deux opt-ins
+interactifs plus `KADRE_WIN32_CURSOR_POSITION_NATIVE=1` car il déplace le vrai
+curseur : les déplacements dans le clip sont relus exactement et conservent le
+clip de confinement et la possession du verrou, un déplacement hors clip est refusé
+avant toute écriture native, et le motion brut reste possédé ensuite. Le mapping
+XInput standard couvre 16 boutons et 6 axes ; les sous-types non standard sont ignorés, le
 rumble est non supporté et la connexion/reconnexion d’une manette physique n’est pas
 déclarée validée.
 
@@ -282,6 +288,24 @@ export KADRE_WIN32_INTEGRATION=1
 export KADRE_WIN32_CURSOR_POSITION_NATIVE=1
 unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
 ./gradlew :kadre-win32:win32Cursor -Pwin32CursorScenario=cursor-position
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+```
+
+Les scenarios interactifs de pointer lock prennent la fenêtre au premier plan et
+confinent le vrai curseur, puis restaurent la fenêtre au premier plan initiale, la
+position du curseur, le handle du curseur et le clip. Le scenario de
+repositionnement sous verrou déplace en plus le vrai curseur, il nécessite donc
+l’opt-in de positionnement aussi :
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+export KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+./gradlew :kadre-win32:win32PointerLock -Pwin32PointerLockScenario=pointer-lock-state
+
+export KADRE_WIN32_CURSOR_POSITION_NATIVE=1
+./gradlew :kadre-win32:win32PointerLock -Pwin32PointerLockScenario=pointer-lock-cursor-reposition
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
 unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ```
 
