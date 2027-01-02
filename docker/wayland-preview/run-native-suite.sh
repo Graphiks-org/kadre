@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# run-native-suite.sh — run the twelve-scenario native Wayland conformance
+# run-native-suite.sh — run the thirteen-scenario native Wayland conformance
 # suite against disposable Docker containers.
 #
 # Usage: bash docker/wayland-preview/run-native-suite.sh <dist-dir> <image> <log-dir>
@@ -19,13 +19,14 @@
 # exact name $PREFIX-main, $PREFIX-topo2, $PREFIX-hotplug, $PREFIX-disconnect
 # (never by returned container IDs). Every registered container is removed
 # with its own `docker rm -f` call on exit, on success and on failure alike.
-# The script exits 0 only when all twelve scenarios pass; any failure aborts
+# The script exits 0 only when all thirteen scenarios pass; any failure aborts
 # through die() and still cleans up every container created so far.
 #
 # Scenario order (fixed): conformance, wake, redraw, close, appid, ssd,
-# opt-out, creation-failure, resize on the main container, then topo2,
-# hotplug, and disconnect — each on a fresh container, disconnect last and
-# gated on its READY line before the single `pkill -TERM -x sway`.
+# opt-out, creation-failure, resize, close-marshal on the main container,
+# then topo2, hotplug, and disconnect — each on a fresh container,
+# disconnect last and gated on its READY line before the single
+# `pkill -TERM -x sway`.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -157,9 +158,24 @@ run_scenario() {
   [ "$(awk 'NF { last=$0 } END { print last }' "$log")" = 'RESULT ok' ] || die "$name missing RESULT ok"
 }
 
-# --- Main container: nine scenarios ------------------------------------------
+run_wire_scenario() {
+  local name=$1
+  shift
+  local display
+  display=$(docker exec "$MAIN" cat /tmp/kadre-wayland-display)
+  run_scenario "$name" timeout 20s docker exec \
+    -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
+    -e WAYLAND_DISPLAY="$display" \
+    -e WAYLAND_DEBUG=1 \
+    "$MAIN" /opt/java/openjdk/bin/java \
+    --enable-native-access=ALL-UNNAMED \
+    -cp '/opt/kadre-conformance:/opt/kadre-conformance/*' \
+    "$@"
+}
 
-printf '== main container: nine scenarios ==\n'
+# --- Main container: ten scenarios -------------------------------------------
+
+printf '== main container: ten scenarios ==\n'
 new_container main
 MAIN=$NEW_CONTAINER
 
@@ -190,6 +206,31 @@ run_scenario ssd "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandDecorationDriv
 run_scenario opt-out "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandDecorationDriverKt opt-out
 run_scenario creation-failure "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandDecorationDriverKt creation-failure
 run_scenario resize "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandResizeDriverKt resize /tmp/resize-after.png
+
+# close-marshal needs the wire log, so it bypasses run-test-main.sh like appid
+# and runs with WAYLAND_DEBUG=1 under a host-side timeout.
+run_wire_scenario close-marshal org.graphiks.kadre.wayland.WaylandCloseDriverKt close-marshal
+
+# Wire-order proof: the first destroy of each window proxy must exist, must
+# follow decoration -> toplevel -> xdg_surface -> wl_surface, and all four
+# must precede the PHASE onExit line. grep -n -m1 prints "line:content"; cut
+# keeps the 1-based line number, and an absent match leaves the variable empty.
+close_log="$LOG_DIR/close-marshal.log"
+deco_line=$(grep -n -m1 'zxdg_toplevel_decoration_v1@.*\.destroy' "$close_log" | cut -d: -f1 || true)
+toplevel_line=$(grep -n -m1 'xdg_toplevel@.*\.destroy' "$close_log" | cut -d: -f1 || true)
+xdg_surface_line=$(grep -n -m1 'xdg_surface@.*\.destroy' "$close_log" | cut -d: -f1 || true)
+wl_surface_line=$(grep -n -m1 'wl_surface@.*\.destroy' "$close_log" | cut -d: -f1 || true)
+on_exit_line=$(grep -n -m1 'PHASE onExit' "$close_log" | cut -d: -f1 || true)
+[ -n "$deco_line" ] || die "close-marshal: no zxdg_toplevel_decoration_v1 destroy in $close_log"
+[ -n "$toplevel_line" ] || die "close-marshal: no xdg_toplevel destroy in $close_log"
+[ -n "$xdg_surface_line" ] || die "close-marshal: no xdg_surface destroy in $close_log"
+[ -n "$wl_surface_line" ] || die "close-marshal: no wl_surface destroy in $close_log"
+[ -n "$on_exit_line" ] || die "close-marshal: no PHASE onExit in $close_log"
+if [ "$deco_line" -ge "$toplevel_line" ] || [ "$toplevel_line" -ge "$xdg_surface_line" ] || [ "$xdg_surface_line" -ge "$wl_surface_line" ]; then
+  die "close-marshal: wire destruction out of order: decoration=$deco_line toplevel=$toplevel_line xdg_surface=$xdg_surface_line wl_surface=$wl_surface_line"
+fi
+[ "$wl_surface_line" -lt "$on_exit_line" ] \
+  || die "close-marshal: wl_surface destroy at line $wl_surface_line does not precede PHASE onExit at line $on_exit_line"
 
 # --- topo2: fresh container, second output via sway IPC -----------------------
 
@@ -261,4 +302,4 @@ grep -q 'onExit=1' "$LOG_DIR/disconnect.log" || die "disconnect: missing onExit=
 [ "$(awk 'NF { last=$0 } END { print last }' "$LOG_DIR/disconnect.log")" = 'RESULT ok' ] \
   || die "disconnect missing RESULT ok"
 
-printf 'PASS: all twelve native Wayland scenarios passed\n'
+printf 'PASS: all thirteen native Wayland scenarios passed\n'

@@ -34,7 +34,7 @@ import org.graphiks.kffi.wayland.managed.WaylandShmBuffer
  * - `creation-failure`: a child probe refuses an `activateOnShow = false` creation and an
  *   exclusive-fullscreen creation; the parent reads the child's `WAYLAND_DEBUG=1` log to prove
  *   the first refusal created no window proxy at all and that the second destroyed every proxy
- *   it had already created, in order.
+ *   it had already created, in order, before the probe's post-close-turn marker.
  *
  * IPC assertions run on the settled compositor state: [SettleTracker] requires two reads at least
  * [SETTLE_INTERVAL] apart with identical nodes, inside the five-second deadline, and
@@ -378,9 +378,11 @@ private class MappingApplication(
  *
  * The child refuses an exclusive-fullscreen creation with `decorations = true`, then creates and
  * closes a valid window — proving the refused creation's cleanup did not kill the connection. The
- * log must show every proxy of the refused window destroyed, decoration first, then the manager
- * when the toolkit closes. The child is bounded by [CHILD_TIMEOUT_SECONDS] seconds and destroyed
- * forcibly on timeout, so a hung probe fails the run instead of hanging it.
+ * log must show every proxy of the refused window destroyed, decoration first, all of it before
+ * the probe's `PHASE post-close-turn` marker: the first pump after `onStart` drains both queued
+ * closes, so the destruction belongs to that later turn and not to loop teardown. The manager
+ * itself is destroyed when the toolkit closes. The child is bounded by [CHILD_TIMEOUT_SECONDS]
+ * seconds and destroyed forcibly on timeout, so a hung probe fails the run instead of hanging it.
  */
 private fun runCreationFailureScenario() {
     val log = Files.createTempFile("kadre-creation-failure", ".log").toFile()
@@ -453,6 +455,12 @@ private fun runCreationFailureScenario() {
         "the destruction order is decoration, toplevel, xdg_surface, wl_surface",
         positions.all { it >= 0 } && positions.zipWithNext().all { (first, second) -> first < second },
         positions.toString(),
+    )
+    val marker = lines.indexOfFirst { line -> line.contains("PHASE post-close-turn") }
+    verify(
+        "all wire destructions precede the post-close turn",
+        marker >= 0 && positions.all { it >= 0 && it < marker },
+        "marker=$marker positions=$positions",
     )
     verify(
         "the decoration manager is destroyed when the toolkit closes",
