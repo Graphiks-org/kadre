@@ -62,6 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- `Monitor` gains an additive `boundsPx: PhysicalBounds?` property (with the new
+  `PhysicalBounds` core geometry type) reporting the full display bounds in the global
+  physical pixel space: primary-relative top-left origin, y growing down, exact native
+  pixel size. Win32 fills it for every topology, mixed DPI included, because native
+  monitor rectangles are already physical pixels; AppKit derives it from the exact
+  logical bounds only when every display shares one scale and keeps it `null` in
+  mixed-scale topologies rather than fabricating an origin; Wayland and the headless
+  backend keep it `null` (integer-only `wl_output.scale` cannot yield an honest
+  physical origin under fractional scaling). `MonitorSnapshot` equality and `hashCode`
+  cover the property through a new secondary constructor; no existing signature
+  changes and `Monitor.bounds` keeps its logical contract.
 - The Win32 backend adds an opt-in real D3D12 exclusive-fullscreen smoke scenario
   (`win32ExclusiveD3D12`, gated by `KADRE_WIN32_INTEGRATION=1` and the explicit
   `KADRE_WIN32_EXCLUSIVE_NATIVE=1`). The scenario refuses an unknown monitor and an

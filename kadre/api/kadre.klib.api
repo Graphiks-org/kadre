@@ -429,6 +429,8 @@ abstract interface org.graphiks.kadre/Monitor { // org.graphiks.kadre/Monitor|nu
         abstract fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/Monitor.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
     open val bounds // org.graphiks.kadre/Monitor.bounds|{}bounds[0]
         open fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/Monitor.bounds.<get-bounds>|<get-bounds>(){}[0]
+    open val boundsPx // org.graphiks.kadre/Monitor.boundsPx|{}boundsPx[0]
+        open fun <get-boundsPx>(): org.graphiks.kadre/PhysicalBounds? // org.graphiks.kadre/Monitor.boundsPx.<get-boundsPx>|<get-boundsPx>(){}[0]
     open val id // org.graphiks.kadre/Monitor.id|{}id[0]
         open fun <get-id>(): org.graphiks.kadre/MonitorId? // org.graphiks.kadre/Monitor.id.<get-id>|<get-id>(){}[0]
 
@@ -1419,6 +1421,7 @@ final class org.graphiks.kadre/LogicalSize { // org.graphiks.kadre/LogicalSize|n
 
 final class org.graphiks.kadre/MonitorSnapshot : org.graphiks.kadre/Monitor { // org.graphiks.kadre/MonitorSnapshot|null[0]
     constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?, org.graphiks.kadre/LogicalBounds? = ...) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?;org.graphiks.kadre.LogicalBounds?){}[0]
+    constructor <init>(org.graphiks.kadre/MonitorId, kotlin/String?, org.graphiks.kadre/PhysicalSize, org.graphiks.kadre/ScaleFactor, kotlin.collections/List<org.graphiks.kadre/VideoMode>, org.graphiks.kadre/VideoMode?, org.graphiks.kadre/LogicalBounds?, org.graphiks.kadre/PhysicalBounds?) // org.graphiks.kadre/MonitorSnapshot.<init>|<init>(org.graphiks.kadre.MonitorId;kotlin.String?;org.graphiks.kadre.PhysicalSize;org.graphiks.kadre.ScaleFactor;kotlin.collections.List<org.graphiks.kadre.VideoMode>;org.graphiks.kadre.VideoMode?;org.graphiks.kadre.LogicalBounds?;org.graphiks.kadre.PhysicalBounds?){}[0]
 
     final val bounds // org.graphiks.kadre/MonitorSnapshot.bounds|{}bounds[0]
         final fun <get-bounds>(): org.graphiks.kadre/LogicalBounds? // org.graphiks.kadre/MonitorSnapshot.bounds.<get-bounds>|<get-bounds>(){}[0]
@@ -1431,10 +1434,29 @@ final class org.graphiks.kadre/MonitorSnapshot : org.graphiks.kadre/Monitor { //
     final val sizePx // org.graphiks.kadre/MonitorSnapshot.sizePx|{}sizePx[0]
         final fun <get-sizePx>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/MonitorSnapshot.sizePx.<get-sizePx>|<get-sizePx>(){}[0]
 
+    final var boundsPx // org.graphiks.kadre/MonitorSnapshot.boundsPx|{}boundsPx[0]
+        final fun <get-boundsPx>(): org.graphiks.kadre/PhysicalBounds? // org.graphiks.kadre/MonitorSnapshot.boundsPx.<get-boundsPx>|<get-boundsPx>(){}[0]
+
     final fun currentVideoMode(): org.graphiks.kadre/VideoMode? // org.graphiks.kadre/MonitorSnapshot.currentVideoMode|currentVideoMode(){}[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/MonitorSnapshot.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // org.graphiks.kadre/MonitorSnapshot.hashCode|hashCode(){}[0]
     final fun videoModes(): kotlin.collections/List<org.graphiks.kadre/VideoMode> // org.graphiks.kadre/MonitorSnapshot.videoModes|videoModes(){}[0]
+}
+
+final class org.graphiks.kadre/PhysicalBounds { // org.graphiks.kadre/PhysicalBounds|null[0]
+    constructor <init>(org.graphiks.kadre/PhysicalPosition, org.graphiks.kadre/PhysicalSize) // org.graphiks.kadre/PhysicalBounds.<init>|<init>(org.graphiks.kadre.PhysicalPosition;org.graphiks.kadre.PhysicalSize){}[0]
+
+    final val origin // org.graphiks.kadre/PhysicalBounds.origin|{}origin[0]
+        final fun <get-origin>(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/PhysicalBounds.origin.<get-origin>|<get-origin>(){}[0]
+    final val size // org.graphiks.kadre/PhysicalBounds.size|{}size[0]
+        final fun <get-size>(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/PhysicalBounds.size.<get-size>|<get-size>(){}[0]
+
+    final fun component1(): org.graphiks.kadre/PhysicalPosition // org.graphiks.kadre/PhysicalBounds.component1|component1(){}[0]
+    final fun component2(): org.graphiks.kadre/PhysicalSize // org.graphiks.kadre/PhysicalBounds.component2|component2(){}[0]
+    final fun copy(org.graphiks.kadre/PhysicalPosition = ..., org.graphiks.kadre/PhysicalSize = ...): org.graphiks.kadre/PhysicalBounds // org.graphiks.kadre/PhysicalBounds.copy|copy(org.graphiks.kadre.PhysicalPosition;org.graphiks.kadre.PhysicalSize){}[0]
+    final fun equals(kotlin/Any?): kotlin/Boolean // org.graphiks.kadre/PhysicalBounds.equals|equals(kotlin.Any?){}[0]
+    final fun hashCode(): kotlin/Int // org.graphiks.kadre/PhysicalBounds.hashCode|hashCode(){}[0]
+    final fun toString(): kotlin/String // org.graphiks.kadre/PhysicalBounds.toString|toString(){}[0]
 }
 
 final class org.graphiks.kadre/PhysicalPosition { // org.graphiks.kadre/PhysicalPosition|null[0]

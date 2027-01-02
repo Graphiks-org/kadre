@@ -9,6 +9,8 @@ import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.MonitorId
+import org.graphiks.kadre.PhysicalBounds
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
 
@@ -88,6 +90,76 @@ class Win32DisplayBoundsTest {
         )
 
         assertEquals(samples.single().bounds, tracker.topology().monitors().single().bounds)
+    }
+
+    @Test
+    fun uniformScaleComputesExactPhysicalBounds() {
+        val primary = sample(
+            monitor = 1, primary = true,
+            left = 100, top = -200, right = 1700, bottom = 880, scale = 1.5,
+        )
+        val secondary = sample(
+            monitor = 2,
+            left = -500, top = 400, right = 300, bottom = 1000, scale = 1.5,
+        )
+
+        val result = listOf(primary, secondary).withWin32PhysicalBounds()
+
+        assertEquals(
+            PhysicalBounds(origin = PhysicalPosition(0, 0), size = PhysicalSize(1600, 1080)),
+            result[0].boundsPx,
+        )
+        assertEquals(
+            PhysicalBounds(origin = PhysicalPosition(-600, 600), size = PhysicalSize(800, 600)),
+            result[1].boundsPx,
+        )
+    }
+
+    @Test
+    fun mixedScaleFillsPhysicalBoundsWhileLogicalBoundsStayNull() {
+        val result = listOf(
+            sample(monitor = 1, primary = true, left = 0, top = 0, right = 3440, bottom = 1440, scale = 1.0),
+            sample(monitor = 2, left = 3440, top = 0, right = 5360, bottom = 1080, scale = 1.5),
+        )
+            .withWin32LogicalBounds()
+            .withWin32PhysicalBounds()
+
+        assertTrue(result.all { it.bounds == null }, "mixed-DPI logical bounds must stay null")
+        assertEquals(
+            PhysicalBounds(origin = PhysicalPosition(0, 0), size = PhysicalSize(3440, 1440)),
+            result[0].boundsPx,
+        )
+        assertEquals(
+            PhysicalBounds(origin = PhysicalPosition(3440, 0), size = PhysicalSize(1920, 1080)),
+            result[1].boundsPx,
+        )
+    }
+
+    @Test
+    fun missingPrimaryKeepsPhysicalBoundsNull() {
+        val result = listOf(sample(monitor = 1, left = 100, top = 200))
+            .withWin32PhysicalBounds()
+
+        assertNull(result.single().boundsPx)
+    }
+
+    @Test
+    fun trackerPublishesPhysicalBoundsInMonitorSnapshots() {
+        val samples = listOf(
+            sample(monitor = 1, primary = true, left = 100, top = -200, right = 1700, bottom = 880, scale = 1.5),
+        ).withWin32PhysicalBounds()
+        var nextId = 0L
+        val tracker = Win32DisplayTracker(
+            allocateId = { MonitorId("bounds-px-${++nextId}") },
+            read = { samples },
+        )
+
+        val monitor = tracker.topology().monitors().single()
+        assertEquals(samples.single().boundsPx, monitor.boundsPx)
+        assertEquals(
+            PhysicalBounds(origin = PhysicalPosition(0, 0), size = PhysicalSize(1600, 1080)),
+            monitor.boundsPx,
+        )
     }
 }
 

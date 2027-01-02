@@ -206,7 +206,10 @@ other displays keep positive or negative coordinates, and backing scale factors 
 rescale the space. `Monitor.bounds` is `null` when the backend cannot honestly provide that
 space — never substitute a fabricated `(0, 0)` origin — and its size is the exact logical
 size of the native sample, not a value derived back from the rounded `sizePx`, which would
-lose fractional points at non-integer scales. The example places the debug window 24/32
+lose fractional points at non-integer scales. `Monitor.boundsPx` exposes the same sample in
+physical pixels: it derives from the exact logical bounds only when every display shares one
+scale, rounding the origin the same way the physical size rounds, and stays `null` in
+mixed-scale topologies rather than fabricating a physical origin. The example places the debug window 24/32
 points inside the first secondary display that reports bounds:
 
 ```kotlin

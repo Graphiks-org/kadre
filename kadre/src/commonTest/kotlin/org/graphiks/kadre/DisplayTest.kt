@@ -157,6 +157,7 @@ class DisplayTest {
 
         assertNull(snapshot.name)
         assertNull(snapshot.bounds)
+        assertNull(snapshot.boundsPx)
         assertNull(snapshot.currentVideoMode())
         assertTrue(snapshot.videoModes().isEmpty())
     }

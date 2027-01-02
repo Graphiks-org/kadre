@@ -9,6 +9,8 @@ import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.Monitor
 import org.graphiks.kadre.MonitorId
 import org.graphiks.kadre.MonitorSnapshot
+import org.graphiks.kadre.PhysicalBounds
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
 import org.graphiks.kadre.VideoMode
@@ -197,6 +199,7 @@ private fun Win32DisplaySample.toMonitorSnapshot(id: MonitorId): MonitorSnapshot
     sizePx = sizePx,
     scale = scale,
     bounds = bounds,
+    boundsPx = boundsPx,
     modes = modes.map(Win32NativeVideoMode::toVideoMode).distinct(),
     currentMode = current?.toVideoMode(),
 )
@@ -216,6 +219,7 @@ internal data class Win32DisplaySample(
     val modes: List<Win32NativeVideoMode>,
     val current: Win32NativeVideoMode?,
     val bounds: LogicalBounds? = null,
+    val boundsPx: PhysicalBounds? = null,
 ) {
     internal companion object {
         fun from(snapshot: Win32DisplaySnapshotValue): Win32DisplaySample = fromValues(
@@ -346,4 +350,35 @@ internal data class Win32NativeVideoMode(
 }
 
 internal fun readWin32Displays(): List<Win32DisplaySample> =
-    Win32Displays.snapshotWithIdentities().map(Win32DisplaySample::from).withWin32LogicalBounds()
+    Win32Displays.snapshotWithIdentities().map(Win32DisplaySample::from)
+        .withWin32LogicalBounds()
+        .withWin32PhysicalBounds()
+
+/**
+ * Computes global physical bounds in every topology from the exact native monitor rectangles.
+ *
+ * Unlike [withWin32LogicalBounds], the physical space needs no scale division: the Win32 virtual
+ * screen is already physical pixels and globally coherent, even when scale factors differ between
+ * displays, so mixed-DPI topologies are filled too. The origin stays primary-relative like the
+ * logical pass (the primary display sits at (0, 0) in virtual-screen coordinates, so the
+ * subtraction is a no-op there but keeps the contract formulation identical). A topology without
+ * a primary display keeps null bounds rather than fabricating an origin.
+ */
+internal fun List<Win32DisplaySample>.withWin32PhysicalBounds(): List<Win32DisplaySample> {
+    if (isEmpty()) return this
+    val primary = firstOrNull { it.primary } ?: return map { it.copy(boundsPx = null) }
+    return map { sample ->
+        val originX = sample.left.toLong() - primary.left.toLong()
+        val originY = sample.top.toLong() - primary.top.toLong()
+        require(
+            originX >= Int.MIN_VALUE.toLong() && originX <= Int.MAX_VALUE.toLong() &&
+                originY >= Int.MIN_VALUE.toLong() && originY <= Int.MAX_VALUE.toLong(),
+        ) { "the Win32 physical display origin is outside the integer range" }
+        sample.copy(
+            boundsPx = PhysicalBounds(
+                origin = PhysicalPosition(originX.toInt(), originY.toInt()),
+                size = sample.sizePx,
+            ),
+        )
+    }
+}

@@ -60,7 +60,7 @@ remain the authoritative API check; the enum is the diagnostic summary.
 | `WINDOW_CHROME` | Yes | Title, visibility, resizable state, decorations and stacking level on owned windows. |
 | `WINDOW_POSITION` | Yes | Programmatic outer-frame positioning in logical coordinates. |
 | `DECORATIONS` | Yes | Runtime decorated/resizable style updates with client-size preservation. |
-| `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. `Monitor.bounds` is computed for single-scale topologies and remains `null` for mixed DPI. |
+| `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. `Monitor.bounds` is computed for single-scale topologies and remains `null` for mixed DPI; `Monitor.boundsPx` is filled for every topology, mixed DPI included, from the native physical rectangles. |
 | `DISPLAY_HOTPLUG` | Yes | `DisplayEvent` delivery with fresh immutable snapshots and non-null process-local monitor IDs. Physical unplug/replug is not hardware-certified. |
 | `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key hardware layouts remain manual validation. |
 | `POINTER` | Yes | Movement, buttons, entry/leave, drag capture and line/pixel scrolling. |
@@ -238,7 +238,8 @@ Display snapshots and mode inventories are read-only. Canonical QDC/GDI identity
 join and notification coalescing are covered with owned HWND values and simulated
 notifications; physical monitor unplug/replug, unobserved ABA transitions and
 mixed-DPI logical bounds are not certified, and mixed-DPI `Monitor.bounds`
-remains `null`.
+remains `null`, while `Monitor.boundsPx` is still filled from the native physical
+rectangles (real multi-monitor and mixed-DPI certification remains manual).
 
 Keyboard text is committed through a per-window TSF receiver. Preedit is not
 emitted as committed text, and composition is cancelled on focus loss or close.

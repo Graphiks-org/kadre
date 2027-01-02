@@ -566,6 +566,7 @@ public final class org/graphiks/kadre/Modifiers$Companion {
 public abstract interface class org/graphiks/kadre/Monitor {
 	public abstract fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
 	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
+	public fun getBoundsPx ()Lorg/graphiks/kadre/PhysicalBounds;
 	public fun getId-DUHcoyE ()Ljava/lang/String;
 	public abstract fun getName ()Ljava/lang/String;
 	public abstract fun getScale-bYRMArA ()D
@@ -575,6 +576,7 @@ public abstract interface class org/graphiks/kadre/Monitor {
 
 public final class org/graphiks/kadre/Monitor$DefaultImpls {
 	public static fun getBounds (Lorg/graphiks/kadre/Monitor;)Lorg/graphiks/kadre/LogicalBounds;
+	public static fun getBoundsPx (Lorg/graphiks/kadre/Monitor;)Lorg/graphiks/kadre/PhysicalBounds;
 	public static fun getId-DUHcoyE (Lorg/graphiks/kadre/Monitor;)Ljava/lang/String;
 }
 
@@ -595,9 +597,11 @@ public final class org/graphiks/kadre/MonitorId {
 public final class org/graphiks/kadre/MonitorSnapshot : org/graphiks/kadre/Monitor {
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lorg/graphiks/kadre/PhysicalSize;DLjava/util/List;Lorg/graphiks/kadre/VideoMode;Lorg/graphiks/kadre/LogicalBounds;Lorg/graphiks/kadre/PhysicalBounds;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public fun currentVideoMode ()Lorg/graphiks/kadre/VideoMode;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun getBounds ()Lorg/graphiks/kadre/LogicalBounds;
+	public fun getBoundsPx ()Lorg/graphiks/kadre/PhysicalBounds;
 	public synthetic fun getId-DUHcoyE ()Ljava/lang/String;
 	public fun getId-zIhw2DI ()Ljava/lang/String;
 	public fun getName ()Ljava/lang/String;
@@ -742,6 +746,19 @@ public final class org/graphiks/kadre/NativeSurface$Xlib : org/graphiks/kadre/Na
 	public fun equals (Ljava/lang/Object;)Z
 	public final fun getDisplay-wZWzAzM ()J
 	public final fun getWindow ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class org/graphiks/kadre/PhysicalBounds {
+	public fun <init> (Lorg/graphiks/kadre/PhysicalPosition;Lorg/graphiks/kadre/PhysicalSize;)V
+	public final fun component1 ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun component2 ()Lorg/graphiks/kadre/PhysicalSize;
+	public final fun copy (Lorg/graphiks/kadre/PhysicalPosition;Lorg/graphiks/kadre/PhysicalSize;)Lorg/graphiks/kadre/PhysicalBounds;
+	public static synthetic fun copy$default (Lorg/graphiks/kadre/PhysicalBounds;Lorg/graphiks/kadre/PhysicalPosition;Lorg/graphiks/kadre/PhysicalSize;ILjava/lang/Object;)Lorg/graphiks/kadre/PhysicalBounds;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getOrigin ()Lorg/graphiks/kadre/PhysicalPosition;
+	public final fun getSize ()Lorg/graphiks/kadre/PhysicalSize;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
 }
