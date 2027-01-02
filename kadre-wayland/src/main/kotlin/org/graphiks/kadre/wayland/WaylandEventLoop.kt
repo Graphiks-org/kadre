@@ -16,21 +16,27 @@ import org.graphiks.kffi.wayland.managed.WaylandSeat
  * [ControlFlow.Poll], -1 for [ControlFlow.Wait], the remaining time for [ControlFlow.WaitUntil].
  */
 internal class WaylandEventLoop(
-    private val client: WaylandClient,
+    private val display: WaylandDisplayOps,
     private val tracker: WaylandOutputTracker,
-    seat: WaylandSeat?,
-    capabilities: SeatCapabilities,
+    private val host: WaylandHostOps,
+    private val poller: DisplayPoller,
+    private val wakeup: PosixWakeup,
 ) : EventLoop {
 
-    private val wakeup: PosixWakeup = PosixWakeup.open()
-
-    private val poller: DisplayPoller = DisplayPoller(
-        displayFd = client.fileDescriptor,
-        wakeFd = wakeup.readFd,
-        drainWake = { wakeup.drain() },
-    )
-
-    private val host: WaylandHost = WaylandHost(client, tracker, wakeup, seat, capabilities)
+    internal companion object {
+        fun create(
+            client: WaylandClient,
+            tracker: WaylandOutputTracker,
+            seat: WaylandSeat?,
+            capabilities: SeatCapabilities,
+        ): WaylandEventLoop {
+            val wakeup = PosixWakeup.open()
+            val display = KffiWaylandDisplayOps(client)
+            val poller = DisplayPoller(display.fileDescriptor, wakeup.readFd, drainWake = { wakeup.drain() })
+            val host = WaylandHost(client, tracker, wakeup, seat, capabilities)
+            return WaylandEventLoop(display, tracker, host, poller, wakeup)
+        }
+    }
 
     init {
         // Output upcalls only record raw events and wake the loop; the drain happens here, on
@@ -43,17 +49,27 @@ internal class WaylandEventLoop(
 
     override fun runBlocking(application: Application) {
         check(!closed) { "this event loop has been closed" }
-
-        host.install()
-        application.onStart(host)
-
-        while (!host.exitRequested) {
-            pump(application)
-            if (host.exitRequested) break
-            application.onAboutToWait(host)
+        var failure: Throwable? = null
+        try {
+            host.install()
+            application.onStart(host)
+            while (!host.exitRequested) {
+                pump(application)
+                if (host.exitRequested) break
+                application.onAboutToWait(host)
+            }
+        } catch (thrown: Throwable) {
+            failure = thrown
         }
-
-        host.clearQueue()
+        // Normal destruction finishes before onExit; exceptional unwinding preserves the primary
+        // exception and suppresses the cleanup failure. PR2 expands this to the full callback policy.
+        try { host.cutOffAndDestroyWindows() } catch (cleanup: Throwable) {
+            failure = accumulateFailure(failure, cleanup)
+        }
+        try { host.clearQueue() } catch (cleanup: Throwable) {
+            failure = accumulateFailure(failure, cleanup)
+        }
+        if (failure != null) throw failure
         application.onExit(host)
     }
 
@@ -81,16 +97,20 @@ internal class WaylandEventLoop(
         while (true) {
             // Flush before waiting: a request still sitting in the client's queue is invisible to
             // the compositor we are about to block on, which turns a wait into a deadlock.
-            client.flush()
+            display.flush()
             val outcome = awaitEvents(pollTimeoutMillis(flow, host.now()))
-            if (outcome == PollOutcome.FAILED || client.hasError()) {
+            if (outcome == PollOutcome.FAILED || display.hasError()) {
                 host.terminate(application)
                 return
             }
-            if (!client.dispatchPending()) {
+            if (!display.dispatchPending()) {
                 host.terminate(application)
                 return
             }
+
+            // Closes offered from any thread are destroyed here, on the loop thread, after the
+            // native dispatch that may have queued them and before the batch is delivered.
+            host.drainCloseCommands()
 
             // The dispatch above ran every pending upcall, which only recorded raw events; the
             // drain below binds, publishes and coalesces on this thread, outside native dispatch.
@@ -120,20 +140,20 @@ internal class WaylandEventLoop(
      * next `wl_display_prepare_read` fail and wedges the connection.
      */
     private fun awaitEvents(timeoutMillis: Int): PollOutcome {
-        if (client.prepareRead() != 0) {
+        if (display.prepareRead() != 0) {
             // The queue is not empty, or the display already failed: dispatching is the answer, and
             // a failed display is caught by the caller. No read was armed, so none must be cancelled.
             return PollOutcome.INTERRUPTED
         }
         return when (val outcome = poller.poll(timeoutMillis)) {
-            PollOutcome.DISPLAY_READY -> if (client.readEvents()) {
+            PollOutcome.DISPLAY_READY -> if (display.readEvents()) {
                 PollOutcome.DISPLAY_READY
             } else {
                 PollOutcome.FAILED
             }
 
             else -> {
-                client.cancelRead()
+                display.cancelRead()
                 outcome
             }
         }

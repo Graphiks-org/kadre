@@ -1,8 +1,10 @@
 package org.graphiks.kadre.wayland
 
 import kotlin.system.exitProcess
+import kotlin.time.Duration.Companion.milliseconds
 import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
+import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.FullscreenMode
 import org.graphiks.kadre.RequestError
 import org.graphiks.kadre.RequestResult
@@ -14,8 +16,9 @@ import org.graphiks.kadre.WindowAttributes
  * Run by the parent scenario with `WAYLAND_DEBUG=1` and its output redirected to a log: the parent
  * reads that log to prove the `activateOnShow = false` refusal created no window proxy at all
  * (nothing appears before [ACTIVATION_REFUSAL_MARKER]), and that the exclusive-fullscreen refusal
- * destroyed every proxy it had already created, in order, and that the connection survived. Any
- * failed [check] exits non-zero, which the parent reports as a failure.
+ * destroyed every proxy it had already created, in order, before the `PHASE post-close-turn`
+ * marker, and that the connection survived. Any failed [check] exits non-zero, which the parent
+ * reports as a failure.
  */
 public object WaylandCreationFailureWireProbe {
 
@@ -38,6 +41,7 @@ public object WaylandCreationFailureWireProbe {
             is RequestResult.Success -> connected.value.use { toolkit ->
                 val application = object : Application {
                     override fun onStart(host: ApplicationHost) {
+                        host.controlFlow = ControlFlow.WaitUntil(host.now() + 16.milliseconds)
                         // Refused in the host before the first proxy exists: nothing may reach
                         // the wire for this request.
                         val activationRefused = host.createWindow(
@@ -59,6 +63,10 @@ public object WaylandCreationFailureWireProbe {
                         val valid = host.createWindow(WindowAttributes(decorations = false))
                         check(valid is RequestResult.Success)
                         valid.value.close()
+                    }
+
+                    override fun onAboutToWait(host: ApplicationHost) {
+                        println("PHASE post-close-turn")
                         host.exit()
                     }
                 }

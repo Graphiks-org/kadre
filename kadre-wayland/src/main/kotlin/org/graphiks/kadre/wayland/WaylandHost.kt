@@ -3,7 +3,6 @@ package org.graphiks.kadre.wayland
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.nanoseconds
 import org.graphiks.kadre.Application
-import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.ControlFlow
 import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.ExternalSurface
@@ -29,12 +28,13 @@ internal class WaylandHost(
     private val wakeup: PosixWakeup,
     seat: WaylandSeat?,
     capabilities: SeatCapabilities,
-) : ApplicationHost {
+) : WaylandHostOps {
 
     override var controlFlow: ControlFlow = ControlFlow.Wait
 
     private val windows: MutableList<WaylandWindow> = mutableListOf()
     private val pending: ArrayDeque<PendingWindowEvent> = ArrayDeque()
+    private val closeQueue = WaylandCloseQueue()
     private val originNanos: Long = System.nanoTime()
     private var nextWindowId: Long = 1L
 
@@ -44,7 +44,7 @@ internal class WaylandHost(
      */
     private val input: WaylandInput? = seat?.let { bound -> WaylandInput(bound, capabilities, ::windowAt, ::enqueue) }
 
-    var exitRequested: Boolean = false
+    override var exitRequested: Boolean = false
         private set
 
     private var terminated: Boolean = false
@@ -76,18 +76,20 @@ internal class WaylandHost(
                 backend = WaylandWindowBackend(client, newSurface, newXdgSurface, newToplevel),
                 attributes = attributes,
                 deliver = ::enqueue,
-                wakeUp = { wakeup.signal() },
+                closeQueue = closeQueue,
+                wakeUp = wakeup::signal,
             )
             window = newWindow
+            // Register before installation: once the window exists, including when installation
+            // fails below, its destruction goes through the close queue rather than inline.
+            closeQueue.register(newWindow.closeCommand)
+            windows.add(newWindow)
             val installed = newWindow.install()
             if (installed is RequestResult.Failure) {
                 newWindow.close()
                 return RequestResult.Failure(installed.error)
             }
-            // The commit precedes the registration: an exception here must not leave a closed
-            // window in the list.
             newWindow.requestFirstConfigure()
-            windows.add(newWindow)
             return RequestResult.Success(newWindow)
         } catch (failure: Exception) {
             val created = window
@@ -139,7 +141,7 @@ internal class WaylandHost(
     internal fun openWindows(): List<WaylandWindow> = windows.filterNot(WaylandWindow::isClosed)
 
     /** Subscribe to the seat. Idempotent per event loop; the listeners die with the host. */
-    internal fun install() {
+    override fun install() {
         input?.install()
     }
 
@@ -167,7 +169,7 @@ internal class WaylandHost(
      * A closed window keeps its id but must not receive anything: the queue can hold events for a
      * window the application closed while they were already in flight.
      */
-    internal fun dispatchQueued(application: Application): Int {
+    override fun dispatchQueued(application: Application): Int {
         // Input is converted at the end of the batch, so that a key sees the modifier state its own
         // batch ends on rather than the one that preceded it.
         input?.flush()
@@ -183,7 +185,7 @@ internal class WaylandHost(
     }
 
     /** Emit at most one redraw and one close request per window, coalescing repeats. */
-    internal fun dispatchRequests(application: Application): Int {
+    override fun dispatchRequests(application: Application): Int {
         var delivered = 0
         for (window in openWindows()) {
             if (window.consumeRedrawRequest()) {
@@ -199,7 +201,7 @@ internal class WaylandHost(
     }
 
     /** Invalidate every live surface, deliver `Lost`, then let `runBlocking` return through `onExit`. */
-    internal fun terminate(application: Application) {
+    override fun terminate(application: Application) {
         if (terminated) return
         terminated = true
         input?.flush()
@@ -212,9 +214,39 @@ internal class WaylandHost(
         wakeup.signal()
     }
 
-    internal fun clearQueue() {
+    override fun clearQueue() {
         pending.clear()
     }
+
+    /** Destroy the closes offered since the last drain, on the loop thread. */
+    override fun drainCloseCommands() {
+        destroyCloseCommands(closeQueue.drain())
+    }
+
+    /**
+     * Cut the queue off and sweep every registered window — including still-`OPEN` ones — so
+     * teardown destroys them all on the loop thread. The sweep reads the queue's registry, never
+     * [openWindows], so a window already queued for close is not filtered out.
+     */
+    override fun cutOffAndDestroyWindows() {
+        destroyCloseCommands(closeQueue.cutOffAndSweep())
+    }
+}
+
+/**
+ * Attempt every drained or swept command's destruction even after a failure: the first failure is
+ * thrown and later ones are attached as suppressed. Shared by [WaylandHost] and the event-loop
+ * test fake so both use one destruction/aggregation path. [WaylandCloseCommand.destroyOnLoop] is
+ * idempotent, so a command already destroyed by an earlier drain is a no-op here.
+ */
+internal fun destroyCloseCommands(
+    result: Pair<List<WaylandCloseCommand>, List<Throwable>>,
+) {
+    val failures = result.second.toMutableList()
+    for (command in result.first) {
+        try { command.destroyOnLoop() } catch (failure: Throwable) { failures += failure }
+    }
+    throwCombinedFailures(failures)
 }
 
 private class PendingWindowEvent(

@@ -44,7 +44,7 @@ public class WaylandToolkit private constructor(
         check(config.anyThread || Thread.currentThread() === ownerThread) {
             "a Wayland event loop must run on the thread that connected, unless EventLoopConfig.anyThread is set"
         }
-        return WaylandEventLoop(client, tracker, seat, capabilities)
+        return WaylandEventLoop.create(client, tracker, seat, capabilities)
     }
 
     override fun close() {
