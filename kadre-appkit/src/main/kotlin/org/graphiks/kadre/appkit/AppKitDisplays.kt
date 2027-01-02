@@ -12,6 +12,8 @@ import org.graphiks.kadre.DisplayTopology
 import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalSize
 import org.graphiks.kadre.Monitor
+import org.graphiks.kadre.PhysicalBounds
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
 import org.graphiks.kadre.VideoMode
@@ -29,6 +31,7 @@ internal data class ScreenReading(
     val scale: ScaleFactor,
     val sizePx: PhysicalSize,
     val bounds: LogicalBounds? = null,
+    val boundsPx: PhysicalBounds? = null,
     val displayId: Int? = null,
 )
 
@@ -155,7 +158,7 @@ internal object AppKitScreens {
         // CGDirectDisplayID is a macOS 26 selector. Calling it on an older system raises an
         // unrecognized-selector exception, so sample the OS gate once before reading any screen.
         val displayIdsAvailable = appKitIsMacOs26OrLater()
-        return autoreleasePool {
+        val readings = autoreleasePool {
             val array = NSArray(NSScreen.screens())
             val count = array.count()
             val mainHeight = mainDisplayHeight()
@@ -183,6 +186,7 @@ internal object AppKitScreens {
                 )
             }
         }
+        return readings.withAppKitPhysicalBounds()
     }
 
     private fun readName(screen: NSScreen): String? {
@@ -209,6 +213,9 @@ internal class AppKitMonitor(
     override var bounds: LogicalBounds? = reading.bounds
         private set
 
+    override var boundsPx: PhysicalBounds? = reading.boundsPx
+        private set
+
     private var sampledDisplayId: Int? = reading.displayId
 
     /** The CoreGraphics display ID of this screen, null when the system did not report one. */
@@ -220,6 +227,7 @@ internal class AppKitMonitor(
         scale = reading.scale
         sizePx = reading.sizePx
         bounds = reading.bounds
+        boundsPx = reading.boundsPx
         sampledDisplayId = reading.displayId
     }
 
@@ -243,5 +251,40 @@ internal class AppKitMonitor(
             // This also covers conversion and owner-close failures; no native pointer escapes.
             null
         }
+    }
+}
+
+/**
+ * Computes global physical bounds when one scale factor describes the whole topology.
+ *
+ * The AppKit global space is logical points, coherent across displays; a global PHYSICAL pixel
+ * space is only coherent when every screen shares one scale factor, so mixed-DPI topologies keep
+ * null physical bounds rather than fabricating an origin. Under a uniform scale the physical
+ * bounds derive from the exact logical bounds — origin × scale, rounded the same way
+ * [captureScreenFrameGeometry] rounds the physical size — and the rounded [ScreenReading.sizePx].
+ * A reading without honest logical bounds keeps null physical bounds too.
+ */
+internal fun List<ScreenReading>.withAppKitPhysicalBounds(): List<ScreenReading> {
+    if (isEmpty()) return this
+    forEach { reading ->
+        require(reading.scale.value.isFinite() && reading.scale.value > 0.0) {
+            "an AppKit display scale must be finite and positive"
+        }
+    }
+    val scale = first().scale.value
+    if (any { it.scale.value != scale }) return map { it.copy(boundsPx = null) }
+    return map { reading ->
+        val bounds = reading.bounds ?: return@map reading.copy(boundsPx = null)
+        val originX = bounds.origin.x * scale
+        val originY = bounds.origin.y * scale
+        require(originX.isFinite() && originY.isFinite()) {
+            "the AppKit physical display origin is not finite"
+        }
+        reading.copy(
+            boundsPx = PhysicalBounds(
+                origin = PhysicalPosition(originX.roundToInt(), originY.roundToInt()),
+                size = reading.sizePx,
+            ),
+        )
     }
 }

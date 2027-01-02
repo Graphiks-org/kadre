@@ -25,7 +25,13 @@ internal class WaylandDisplays(
     override val primary: Monitor? get() = snapshots.firstOrNull()
 }
 
-/** Builds the portable snapshot of one output state under the identity its binding was given. */
+/**
+ * Builds the portable snapshot of one output state under the identity its binding was given.
+ *
+ * Both bounds stay null on Wayland for honesty reasons: the compositor geometry is logical, and
+ * `wl_output.scale` is an integer ceiling, so multiplying them would fabricate a physical origin
+ * under fractional scaling. Physical bounds are revisited when fractional scale tracking lands.
+ */
 internal fun WaylandOutputState.toMonitorSnapshot(id: MonitorId): MonitorSnapshot {
     val videoModes = modes.map { VideoMode(PhysicalSize(it.width, it.height), it.refreshMillihertz) }
     // -1 is the documented "no current mode yet"; getOrNull keeps it from reading the last entry.

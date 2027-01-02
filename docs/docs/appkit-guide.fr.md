@@ -213,7 +213,11 @@ les facteurs d’échelle de backing ne remettent pas cet espace à l’échelle
 espace — il ne faut jamais substituer une origine `(0, 0)` fabriquée — et ses
 dimensions sont les dimensions logiques exactes de l’échantillon natif, et non une
 valeur redérivée du `sizePx` arrondi, ce qui ferait perdre des points fractionnaires
-avec des échelles non entières. L’exemple place la fenêtre de débogage à 24/32
+avec des échelles non entières. `Monitor.boundsPx` expose le même échantillon en pixels
+physiques : il dérive des bornes logiques exactes uniquement lorsque tous les écrans
+partagent une même échelle, en arrondissant l’origine comme la taille physique, et reste
+`null` dans les topologies à échelles mixtes plutôt que de fabriquer une origine
+physique. L’exemple place la fenêtre de débogage à 24/32
 points à l’intérieur du premier écran secondaire qui rapporte des bornes :
 
 ```kotlin

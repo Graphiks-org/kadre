@@ -46,6 +46,34 @@ public class MonitorSnapshot(
     private val modes: List<VideoMode> = modes.toList()
     private val currentMode: VideoMode? = currentMode
 
+    /**
+     * The physical bounds captured at construction, `null` when the backend did not sample them.
+     *
+     * Held outside the primary constructor so its signature — and every binary compiled against
+     * it — is unchanged; only the secondary constructor below sets it, which keeps the
+     * immutability promise of this class.
+     */
+    override var boundsPx: PhysicalBounds? = null
+        private set
+
+    /**
+     * Constructs a snapshot that also carries [boundsPx]. The primary constructor signature is
+     * unchanged, so binaries compiled against it keep linking; the physical bounds are captured at
+     * construction like every other field.
+     */
+    public constructor(
+        id: MonitorId,
+        name: String?,
+        sizePx: PhysicalSize,
+        scale: ScaleFactor,
+        modes: List<VideoMode>,
+        currentMode: VideoMode?,
+        bounds: LogicalBounds?,
+        boundsPx: PhysicalBounds?,
+    ) : this(id, name, sizePx, scale, modes, currentMode, bounds) {
+        this.boundsPx = boundsPx
+    }
+
     override fun videoModes(): List<VideoMode> = modes
 
     override fun currentVideoMode(): VideoMode? = currentMode
@@ -58,6 +86,7 @@ public class MonitorSnapshot(
             sizePx == other.sizePx &&
             scale == other.scale &&
             bounds == other.bounds &&
+            boundsPx == other.boundsPx &&
             modes == other.modes &&
             currentMode == other.currentMode
     }
@@ -68,6 +97,7 @@ public class MonitorSnapshot(
         result = 31 * result + sizePx.hashCode()
         result = 31 * result + scale.hashCode()
         result = 31 * result + (bounds?.hashCode() ?: 0)
+        result = 31 * result + (boundsPx?.hashCode() ?: 0)
         result = 31 * result + modes.hashCode()
         result = 31 * result + (currentMode?.hashCode() ?: 0)
         return result
@@ -99,6 +129,20 @@ public interface Monitor {
      * native display frame keep this default.
      */
     public val bounds: LogicalBounds? get() = null
+
+    /**
+     * Full display bounds in the global physical pixel space: the primary display's top-left
+     * corner is the origin, x grows right, y grows down, and [PhysicalBounds.size] carries the
+     * same whole-pixel values [sizePx] reports.
+     *
+     * `null` when the backend cannot honestly provide that space, and a consumer must not
+     * substitute a fabricated origin such as `(0, 0)`. A backend whose native geometry is already
+     * physical and globally coherent (the Win32 virtual screen) fills it in every topology,
+     * including mixed-DPI ones. A backend whose global space is logical (AppKit points, Wayland
+     * compositor space) fills it only when one scale factor describes the whole topology and
+     * leaves it `null` otherwise, rather than fabricating a physical origin.
+     */
+    public val boundsPx: PhysicalBounds? get() = null
 
     public fun videoModes(): List<VideoMode>
 

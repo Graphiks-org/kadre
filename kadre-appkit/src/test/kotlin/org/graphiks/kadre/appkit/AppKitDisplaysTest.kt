@@ -10,6 +10,8 @@ import kotlin.test.assertTrue
 import org.graphiks.kadre.LogicalBounds
 import org.graphiks.kadre.LogicalPosition
 import org.graphiks.kadre.LogicalSize
+import org.graphiks.kadre.PhysicalBounds
+import org.graphiks.kadre.PhysicalPosition
 import org.graphiks.kadre.PhysicalSize
 import org.graphiks.kadre.ScaleFactor
 
@@ -92,10 +94,19 @@ class AppKitDisplaysTest {
     }
 
     @Test
+    fun physicalBoundsAreExposedOnTheHandle() {
+        val boundsPx = PhysicalBounds(PhysicalPosition(3840, -240), PhysicalSize(2880, 1800))
+        reading = listOf(screen(address = 1, boundsPx = boundsPx))
+
+        assertEquals(boundsPx, displays.monitors().single().boundsPx)
+    }
+
+    @Test
     fun aMonitorWithoutSampledGeometryReportsNull() {
         reading = listOf(screen(address = 1))
 
         assertNull(displays.monitors().single().bounds)
+        assertNull(displays.monitors().single().boundsPx)
     }
 
     @Test
@@ -209,12 +220,14 @@ class AppKitDisplaysTest {
         height: Int = 500,
         name: String = "Screen $address",
         bounds: LogicalBounds? = null,
+        boundsPx: PhysicalBounds? = null,
     ) = ScreenReading(
         address = address,
         name = name,
         scale = ScaleFactor(1.0),
         sizePx = PhysicalSize(width, height),
         bounds = bounds,
+        boundsPx = boundsPx,
     )
 
     private companion object {

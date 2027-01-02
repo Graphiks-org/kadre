@@ -67,6 +67,17 @@ public data class LogicalBounds(
 )
 
 /**
+ * Full bounds of a display in the global physical pixel space described by [Monitor.boundsPx]:
+ * the primary display's top-left corner is the origin, x grows right, y grows down, and both
+ * values are whole physical pixels. [size] carries the same rounded pixel values [Monitor.sizePx]
+ * reports, so the two never disagree.
+ */
+public data class PhysicalBounds(
+    public val origin: PhysicalPosition,
+    public val size: PhysicalSize,
+)
+
+/**
  * System-owned margins that reduce the usable area of a surface: status bar, navigation bar,
  * display cutout, keyboard area.
  *

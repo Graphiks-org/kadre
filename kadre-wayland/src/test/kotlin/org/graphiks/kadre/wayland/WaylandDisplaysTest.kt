@@ -51,6 +51,17 @@ class WaylandDisplaysTest {
     }
 
     @Test
+    fun physicalBoundsStayNullWhileOnlyIntegerScalesAreTracked() {
+        val snapshot = state(currentModeIndex = 1, scale = 2)
+            .toMonitorSnapshot(MonitorId("wayland-output-1"))
+
+        assertNull(
+            snapshot.boundsPx,
+            "an integer wl_output scale cannot honor a physical origin under fractional scaling",
+        )
+    }
+
+    @Test
     fun aCallerMutatingTheModesListCannotChangeAPublishedSnapshot() {
         val modes = mutableListOf(VideoMode(PhysicalSize(1280, 720), 60_000))
         val snapshot = MonitorSnapshot(

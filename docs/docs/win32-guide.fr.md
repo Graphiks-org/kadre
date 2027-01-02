@@ -64,7 +64,7 @@ fournit le diagnostic synthétique.
 | `WINDOW_CHROME` | Oui | Titre, visibilité, état redimensionnable, décorations et niveau d’empilement des fenêtres possédées. |
 | `WINDOW_POSITION` | Oui | Positionnement programmatique du cadre externe en coordonnées logiques. |
 | `DECORATIONS` | Oui | Mise à jour runtime des styles décoré/redimensionnable avec préservation de la taille cliente. |
-| `DISPLAY_TOPOLOGY` | Oui | Moniteurs et modes vidéo immuables en lecture seule ; les moniteurs initiaux sont disponibles dans `onStart`. `Monitor.bounds` est calculé pour les topologies à échelle uniforme et reste `null` en DPI mixte. |
+| `DISPLAY_TOPOLOGY` | Oui | Moniteurs et modes vidéo immuables en lecture seule ; les moniteurs initiaux sont disponibles dans `onStart`. `Monitor.bounds` est calculé pour les topologies à échelle uniforme et reste `null` en DPI mixte ; `Monitor.boundsPx` est rempli pour toute topologie, DPI mixte inclus, depuis les rectangles physiques natifs. |
 | `DISPLAY_HOTPLUG` | Oui | Événements `DisplayEvent` avec snapshots immuables frais et identifiants de moniteur non nuls locaux au processus. Le débranchement/rebranchement physique n’est pas certifié. |
 | `KEYBOARD` | Oui | Identité physique par scan code et traduction logique depuis la disposition active. Les claviers AZERTY, AltGr et touches mortes restent une validation manuelle. |
 | `POINTER` | Oui | Déplacement, boutons, entrée/sortie, capture de glisser et défilement ligne/pixel. |
@@ -245,7 +245,9 @@ jointure d’identité QDC/GDI canonique et la coalescence des notifications son
 couvertes avec des HWND possédés et des notifications simulées ; le
 débranchement/rebranchement physique, les transitions ABA non observées et les
 bounds logiques multi-DPI ne sont pas certifiés, et `Monitor.bounds` multi-DPI
-reste `null`.
+reste `null`, tandis que `Monitor.boundsPx` reste rempli depuis les rectangles
+physiques natifs (la certification réelle multi-écrans et DPI mixte demeure
+manuelle).
 
 Le texte clavier est commité via un receiver TSF par fenêtre. Le preedit n’est pas
 émis comme texte commité et la composition est annulée à la perte de focus ou à la
