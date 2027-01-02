@@ -122,7 +122,7 @@ tasks.register<JavaExec>("win32Displays") {
 
 tasks.register<JavaExec>("win32Keyboard") {
     group = "verification"
-    description = "Drives posted Win32 keyboard and focus messages in a separate native process."
+    description = "Drives posted Win32 keyboard messages, or explicitly authorized real AZERTY input, in a separate native process."
 
     dependsOn(tasks.named("testClasses"))
     classpath = sourceSets["test"].runtimeClasspath
@@ -131,9 +131,11 @@ tasks.register<JavaExec>("win32Keyboard") {
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     outputs.upToDateWhen { false }
 
-    onlyIf("Win32 keyboard scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
+    onlyIf("Win32 keyboard scenarios require integration and azerty requires its native gate") {
         System.getProperty("os.name").startsWith("Windows") &&
-            System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1" &&
+            (win32KeyboardScenario != "azerty-layout" ||
+                System.getenv("KADRE_WIN32_AZERTY_NATIVE") == "1")
     }
 }
 

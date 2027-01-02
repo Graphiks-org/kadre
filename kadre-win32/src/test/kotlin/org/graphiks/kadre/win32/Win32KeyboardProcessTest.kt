@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import org.junit.jupiter.api.Assumptions.assumeTrue
 
-/** Forks posted keyboard delivery so native cleanup and callback failures are checked at exit. */
+/** Forks keyboard scenarios so native cleanup and callback failures are checked at exit. */
 class Win32KeyboardProcessTest {
     @BeforeTest
     fun nativeGate() {
@@ -19,6 +19,16 @@ class Win32KeyboardProcessTest {
 
     @Test
     fun postedKeysAndFocusLossReachAHiddenWindow() {
+        runScenario("posted-input", "win32-keyboard-posted-input-output", SCENARIO_TIMEOUT_SECONDS)
+    }
+
+    @Test
+    fun azertyLayoutMatchesTheWindowsWitnessField() {
+        assumeTrue(System.getenv("KADRE_WIN32_AZERTY_NATIVE") == "1")
+        runScenario("azerty-layout", "win32-keyboard-azerty-output", AZERTY_TIMEOUT_SECONDS)
+    }
+
+    private fun runScenario(scenario: String, drainName: String, timeoutSeconds: Long) {
         val java = File(System.getProperty("java.home"), "bin/java").path
         val process = ProcessBuilder(
             java,
@@ -26,7 +36,7 @@ class Win32KeyboardProcessTest {
             "-cp",
             System.getProperty("java.class.path"),
             "org.graphiks.kadre.win32.Win32KeyboardDriverKt",
-            "posted-input",
+            scenario,
         )
             .redirectErrorStream(true)
             .start()
@@ -34,7 +44,7 @@ class Win32KeyboardProcessTest {
         val drain = Thread {
             process.inputStream.bufferedReader().forEachLine(lines::add)
         }.apply {
-            name = "win32-keyboard-posted-input-output"
+            name = drainName
             isDaemon = true
             start()
         }
@@ -42,7 +52,7 @@ class Win32KeyboardProcessTest {
         var finished = false
         var reaped = false
         try {
-            finished = process.waitFor(SCENARIO_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
             if (!finished) process.destroyForcibly()
             reaped = process.waitFor(CLEANUP_TIMEOUT_SECONDS, TimeUnit.SECONDS)
         } finally {
@@ -56,7 +66,7 @@ class Win32KeyboardProcessTest {
         val output = synchronized(lines) { lines.joinToString(System.lineSeparator()) }
         assertTrue(reaped && !process.isAlive, "could not reap the keyboard scenario:\n$output")
         assertTrue(drain.isAlive.not(), "the keyboard output drain did not finish:\n$output")
-        assertTrue(finished, "the keyboard scenario exceeded ${SCENARIO_TIMEOUT_SECONDS}s:\n$output")
+        assertTrue(finished, "the keyboard scenario exceeded ${timeoutSeconds}s:\n$output")
         assertEquals(0, process.exitValue(), "the keyboard scenario failed:\n$output")
         assertTrue("Exception in thread" !in output, "the keyboard scenario reported an uncaught exception:\n$output")
         assertTrue("RESULT ok" in output, "the keyboard scenario never reported RESULT ok:\n$output")
@@ -64,6 +74,7 @@ class Win32KeyboardProcessTest {
 
     private companion object {
         const val SCENARIO_TIMEOUT_SECONDS: Long = 45L
+        const val AZERTY_TIMEOUT_SECONDS: Long = 150L
         const val CLEANUP_TIMEOUT_SECONDS: Long = 5L
     }
 }

@@ -62,6 +62,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend adds an opt-in real-input AZERTY certification scenario
+  (`azerty-layout`, gated by `KADRE_WIN32_INTEGRATION=1` and the explicit
+  `KADRE_WIN32_AZERTY_NATIVE=1`). The scenario refuses to run unless the owner thread
+  layout is fr-FR, injects physical scan codes through SendInput into a visible kadre
+  window and into a real Windows Edit witness field, and requires the committed text
+  and the logical keys to match the witness exactly for the AZERTY letter rows, the
+  Shift+digit row, AltGr combinations and dead-key composition, with no duplicated or
+  lost letter. A held key must be released on real focus loss, a sentinel tap afterwards
+  must commit exactly one letter, and the scenario restores the initial foreground
+  window before exiting. Routine runs and CI never execute it.
 - `Monitor` gains an additive `boundsPx: PhysicalBounds?` property (with the new
   `PhysicalBounds` core geometry type) reporting the full display bounds in the global
   physical pixel space: primary-relative top-left origin, y growing down, exact native

@@ -28,10 +28,12 @@ import org.graphiks.kadre.WindowEvent
 import org.graphiks.kadre.WindowId
 import org.graphiks.kffi.win32.generated.PostMessageW
 
-/** Drives posted keyboard and focus messages through the real owner-thread pump. */
+/** Drives posted keyboard and focus messages, or real AZERTY input, through the owner-thread pump. */
 public fun main(args: Array<String>): Unit {
-    require(args.size == 1 && args.single() == "posted-input") {
-        "expected the Win32 keyboard posted-input scenario"
+    require(args.size == 1) { "expected one Win32 keyboard scenario" }
+    val scenario = args.single()
+    check(scenario == "posted-input" || scenario == "azerty-layout") {
+        "unknown Win32 keyboard scenario: $scenario"
     }
     check(System.getProperty("os.name").startsWith("Windows")) {
         "Win32 keyboard scenarios require Windows"
@@ -39,14 +41,23 @@ public fun main(args: Array<String>): Unit {
     check(System.getenv("KADRE_WIN32_INTEGRATION") == "1") {
         "Win32 keyboard scenarios require KADRE_WIN32_INTEGRATION=1"
     }
+    if (scenario == "azerty-layout") {
+        check(System.getenv("KADRE_WIN32_AZERTY_NATIVE") == "1") {
+            "the azerty-layout scenario injects real keyboard input and requires explicit " +
+                "KADRE_WIN32_AZERTY_NATIVE=1 authorization"
+        }
+    }
     val failure = try {
-        verifyPostedInput()
+        when (scenario) {
+            "posted-input" -> verifyPostedInput()
+            else -> println("PASS  ${runAzertyLayoutScenario()}")
+        }
         null
     } catch (error: Throwable) {
         error
     }
     val ok = failure == null
-    println("${if (ok) "PASS" else "FAIL"}  posted-input completed${failure?.let { "  [$it]" } ?: ""}")
+    println("${if (ok) "PASS" else "FAIL"}  $scenario completed${failure?.let { "  [$it]" } ?: ""}")
     failure?.printStackTrace()
     println(if (ok) "RESULT ok" else "RESULT 1 failure(s)")
     exitProcess(if (ok) 0 else 1)

@@ -62,7 +62,7 @@ remain the authoritative API check; the enum is the diagnostic summary.
 | `DECORATIONS` | Yes | Runtime decorated/resizable style updates with client-size preservation. |
 | `DISPLAY_TOPOLOGY` | Yes | Read-only immutable monitors and video modes; initial monitors are available in `onStart`. `Monitor.bounds` is computed for single-scale topologies and remains `null` for mixed DPI; `Monitor.boundsPx` is filled for every topology, mixed DPI included, from the native physical rectangles. |
 | `DISPLAY_HOTPLUG` | Yes | `DisplayEvent` delivery with fresh immutable snapshots and non-null process-local monitor IDs. Physical unplug/replug is not hardware-certified. |
-| `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key hardware layouts remain manual validation. |
+| `KEYBOARD` | Yes | Scan-code physical identity and active-layout logical translation. AZERTY, AltGr and dead-key behavior is certified against a real Windows edit-field witness by an opt-in native scenario; a physical keyboard pass remains manual. |
 | `POINTER` | Yes | Movement, buttons, entry/leave, drag capture and line/pixel scrolling. |
 | `EXCLUSIVE_FULLSCREEN` | Yes | Exclusive entry and exit on the requested monitor and native mode: read-only resolution, refusal before any capture for unknown monitors and unavailable or ambiguous modes, restoration of the opening display mode, placement, styles, visibility and stacking on exit; incomplete cleanups stay owned and are retried by the loop before any new work. Exclusive creation requires a visible window and a direct borderless ↔ exclusive switch is refused. Real hardware certification runs through a separate opt-in native scenario. |
 | `POINTER_LOCK` | Yes | Owner-scoped cursor confinement and foreground raw motion with focus/close restoration. Interactive certification is a separate explicit opt-in. |
@@ -246,7 +246,10 @@ emitted as committed text, and composition is cancelled on focus loss or close.
 Ctrl, Alt and Win shortcuts do not emit `Text`; accepted document writeback is
 preserved, and printable right-Alt AltGr input remains allowed. Real modifier and
 IME behavior, including candidate placement, remains manual validation. Logical key
-translation uses the active layout; physical layout coverage remains manual.
+translation uses the active layout; the opt-in `azerty-layout` scenario certifies the
+AZERTY letter rows, the Shift+digit row, AltGr combinations and dead-key composition
+against a real Windows edit-field witness under the session's fr-FR layout, with no
+duplicated or lost letter; a physical keyboard pass remains manual.
 
 Cursor icons and visibility are per window. `CursorControl.setPosition` accepts a
 `PhysicalPosition` in global physical virtual-screen coordinates. Positions outside
