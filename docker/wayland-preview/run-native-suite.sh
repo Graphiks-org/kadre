@@ -163,14 +163,37 @@ run_wire_scenario() {
   shift
   local display
   display=$(docker exec "$MAIN" cat /tmp/kadre-wayland-display)
-  run_scenario "$name" timeout 20s docker exec \
+  # Separate-stream regression guard: the Docker CLI preserves order within
+  # each container stream but not between them, and the wire log mixes Java
+  # markers (container stdout) with WAYLAND_DEBUG (container stderr). The
+  # container command must therefore merge its own streams before Docker
+  # multiplexes them; this helper captures the CLI streams separately and
+  # fails when any container stderr reaches the CLI unmerged. The capture
+  # file lives outside LOG_DIR so artifact counts do not change, is printed
+  # on failure, and is removed on every path. The exit-code and final
+  # RESULT ok checks mirror run_scenario.
+  local log="$LOG_DIR/$name.log"
+  local err_file
+  err_file=$(mktemp "${TMPDIR:-/tmp}/kadre-wire-stderr.XXXXXX")
+  local rc
+  if timeout 20s docker exec \
     -e XDG_RUNTIME_DIR=/tmp/xdg-runtime \
     -e WAYLAND_DISPLAY="$display" \
     -e WAYLAND_DEBUG=1 \
-    "$MAIN" /opt/java/openjdk/bin/java \
+    "$MAIN" sh -c 'exec "$@" 2>&1' sh \
+    /opt/java/openjdk/bin/java \
     --enable-native-access=ALL-UNNAMED \
     -cp '/opt/kadre-conformance:/opt/kadre-conformance/*' \
-    "$@"
+    "$@" >"$log" 2>"$err_file"; then rc=0; else rc=$?; fi
+  if [ -s "$err_file" ]; then
+    printf 'run_wire_scenario: %s: container stderr reached the Docker CLI unmerged:\n' "$name" >&2
+    cat "$err_file" >&2
+    rm -f "$err_file"
+    die "$name: container stderr was not merged inside the container"
+  fi
+  rm -f "$err_file"
+  [ "$rc" -eq 0 ] || die "$name exit=$rc"
+  [ "$(awk 'NF { last=$0 } END { print last }' "$log")" = 'RESULT ok' ] || die "$name missing RESULT ok"
 }
 
 # --- Main container: ten scenarios -------------------------------------------
@@ -208,7 +231,10 @@ run_scenario creation-failure "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandD
 run_scenario resize "$RUN" "$MAIN" org.graphiks.kadre.wayland.WaylandResizeDriverKt resize /tmp/resize-after.png
 
 # close-marshal needs the wire log, so it bypasses run-test-main.sh like appid
-# and runs with WAYLAND_DEBUG=1 under a host-side timeout.
+# and runs with WAYLAND_DEBUG=1 under a host-side timeout. The helper merges
+# the container's stderr into its stdout inside the container (sh -c 'exec
+# "$@" 2>&1' sh) so the log preserves the true emission order of wire lines
+# and Java markers, and fails if any container stderr reaches the CLI.
 run_wire_scenario close-marshal org.graphiks.kadre.wayland.WaylandCloseDriverKt close-marshal
 
 # Wire-order proof: the first destroy of each window proxy must exist, must
