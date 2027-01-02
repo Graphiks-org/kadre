@@ -42,6 +42,9 @@ val win32ExclusivePresentationScenario = providers.gradleProperty("win32Exclusiv
 val win32ExclusiveLifecycleScenario = providers.gradleProperty("win32ExclusiveLifecycleScenario")
     .orElse("hidden-guards")
     .get()
+val win32ExclusiveD3D12Scenario = providers.gradleProperty("win32ExclusiveD3D12Scenario")
+    .orElse("exclusive-d3d12-roundtrip")
+    .get()
 val win32SuspendResumeScenario = providers.gradleProperty("win32SuspendResumeScenario")
     .orElse("initial-hidden")
     .get()
@@ -219,6 +222,24 @@ tasks.register<JavaExec>("win32ExclusiveLifecycle") {
     onlyIf("Exclusive lifecycle scenarios require Windows and KADRE_WIN32_INTEGRATION=1") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1"
+    }
+}
+
+tasks.register<JavaExec>("win32ExclusiveD3D12") {
+    group = "verification"
+    description = "Drives the explicitly authorized real D3D12 exclusive-fullscreen smoke scenario."
+
+    dependsOn(tasks.named("testClasses"))
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("org.graphiks.kadre.win32.Win32ExclusiveD3D12DriverKt")
+    args(win32ExclusiveD3D12Scenario)
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
+    outputs.upToDateWhen { false }
+
+    onlyIf("Real exclusive display-mode scenarios require Windows and both explicit native gates") {
+        System.getProperty("os.name").startsWith("Windows") &&
+            System.getenv("KADRE_WIN32_INTEGRATION") == "1" &&
+            System.getenv("KADRE_WIN32_EXCLUSIVE_NATIVE") == "1"
     }
 }
 

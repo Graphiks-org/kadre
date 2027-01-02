@@ -267,6 +267,7 @@ Run the complete JVM and Win32 checks on Windows with the native gate enabled:
 export KADRE_WIN32_INTEGRATION=1
 unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
 unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+unset KADRE_WIN32_EXCLUSIVE_NATIVE
 ./gradlew :kadre-win32:check :kadre:jvmTest
 ```
 
@@ -281,6 +282,27 @@ unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
 ./gradlew :kadre-win32:win32Cursor -Pwin32CursorScenario=cursor-position
 unset KADRE_WIN32_CURSOR_POSITION_NATIVE
 ```
+
+The real D3D12 exclusive-fullscreen smoke scenario is a separate explicit opt-in because it
+changes the target monitor's real display mode and restores it. It refuses an unknown monitor
+and an unavailable mode before any capture, opens a real D3D12 swapchain on the owned HWND,
+enters exclusive fullscreen on an unambiguous enumerated native mode, verifies the applied
+display mode and the swapchain's DXGI output, resizes and presents the swapchain on the
+exclusive monitor with a pixel-exact cleared-frame readback, exits, and proves the display
+modes and window state return to the exact baseline, re-checked once more after the loop
+exits:
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+export KADRE_WIN32_EXCLUSIVE_NATIVE=1
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+./gradlew :kadre-win32:win32ExclusiveD3D12 -Pwin32ExclusiveD3D12Scenario=exclusive-d3d12-roundtrip
+unset KADRE_WIN32_EXCLUSIVE_NATIVE
+```
+
+Every step prints a `PROOF` line; the process exit code is non-zero when any check fails or
+when the display modes differ from the baseline after the run. Routine runs never execute it.
 
 Run one public consumer scenario at a time:
 
