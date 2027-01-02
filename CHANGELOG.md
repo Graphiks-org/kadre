@@ -62,6 +62,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   public helper, display link or ABI change.
 
 ### Added
+- The Win32 backend adds an opt-in real D3D12 exclusive-fullscreen smoke scenario
+  (`win32ExclusiveD3D12`, gated by `KADRE_WIN32_INTEGRATION=1` and the explicit
+  `KADRE_WIN32_EXCLUSIVE_NATIVE=1`). The scenario refuses an unknown monitor and an
+  unavailable mode before any capture, opens a real D3D12 swapchain on the owned HWND,
+  enters exclusive fullscreen on an unambiguous enumerated native mode chosen from the
+  native mode inventory, verifies the applied display mode and the swapchain's DXGI
+  output, resizes and presents the swapchain on the exclusive monitor with a
+  pixel-exact cleared-frame readback, exits, and proves the display modes and window
+  state return to the exact baseline, re-checked once more after the loop exits. Every
+  step prints a PROOF line and the process exit code is non-zero on any failure or on
+  any baseline divergence. Routine runs never execute it.
 - The Win32 backend wires exclusive fullscreen to KFFI's real display-mode and
   window-presentation services and claims `Capability.EXCLUSIVE_FULLSCREEN`.
   A `FullscreenMode.Exclusive` request resolves one current monitor and one
