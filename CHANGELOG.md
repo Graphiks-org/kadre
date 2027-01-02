@@ -10,6 +10,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
+- Wayland `Window.close()` can now be called from any thread. Logical close and surface-handle
+  invalidation are immediate, while native destruction is idempotent and marshaled to the
+  event-loop thread on a later turn or during teardown. Cleanup attempts listeners, decoration,
+  toplevel, xdg-surface and surface in order, preserving the first observable Kotlin failure and
+  attaching later failures as `suppressed`. Other backends retain their threading contracts and
+  no public ABI changes. The incremental configure ack/commit window and kffi native-error
+  reporting limitation are documented in the PR notes.
 - Creation-attribute policy is now explicit on the AppKit, Win32 and Wayland backends instead of
   silently ignored. Wayland keeps applying a non-empty `WindowAttributes.appId`
   as the toplevel `app_id`, and AppKit keeps honoring `activateOnShow = false`.
