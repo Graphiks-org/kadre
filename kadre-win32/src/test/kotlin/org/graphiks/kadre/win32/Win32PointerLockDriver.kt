@@ -12,6 +12,7 @@ import org.graphiks.kadre.Application
 import org.graphiks.kadre.ApplicationHost
 import org.graphiks.kadre.Capability
 import org.graphiks.kadre.ControlFlow
+import org.graphiks.kadre.CursorControl
 import org.graphiks.kadre.DeviceEvent
 import org.graphiks.kadre.EventLoop
 import org.graphiks.kadre.EventLoopConfig
@@ -49,10 +50,12 @@ import org.graphiks.kffi.win32.managed.Win32RawInputFlags
 import org.graphiks.kffi.win32.managed.Win32WindowOperations
 import org.graphiks.kffi.win32.managed.Win32WindowRect
 
-/** Drives the explicitly authorized interactive pointer-lock scenario and restores global state. */
+/** Drives the explicitly authorized interactive pointer-lock scenarios and restores global state. */
 public fun main(args: Array<String>): Unit {
-    require(args.size == 1 && args.single() == "pointer-lock-state") {
-        "expected the Win32 pointer-lock pointer-lock-state scenario"
+    require(args.size == 1) { "expected one Win32 pointer-lock scenario" }
+    val scenario = args.single()
+    check(scenario == "pointer-lock-state" || scenario == "pointer-lock-cursor-reposition") {
+        "unknown Win32 pointer-lock scenario: $scenario"
     }
     check(System.getProperty("os.name").startsWith("Windows")) {
         "Win32 pointer-lock scenarios require Windows"
@@ -61,7 +64,13 @@ public fun main(args: Array<String>): Unit {
         "Win32 pointer-lock scenarios require KADRE_WIN32_INTEGRATION=1"
     }
     check(System.getenv("KADRE_WIN32_POINTER_LOCK_INTERACTIVE") == "1") {
-        "the interactive pointer-lock scenario requires explicit KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1 authorization"
+        "the interactive pointer-lock scenarios require explicit KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1 authorization"
+    }
+    if (scenario == "pointer-lock-cursor-reposition") {
+        check(System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1") {
+            "the cursor-reposition-under-lock scenario moves the real cursor and requires " +
+                "explicit KADRE_WIN32_CURSOR_POSITION_NATIVE=1 authorization"
+        }
     }
 
     val callbackFailures = Collections.synchronizedList(mutableListOf<Throwable>())
@@ -94,7 +103,10 @@ public fun main(args: Array<String>): Unit {
         }
         watchdog = createdWatchdog
         createdWatchdog.schedule({ createdLoop.close() }, 45L, TimeUnit.SECONDS)
-        summary = runPointerLockScenario(createdLoop)
+        summary = when (scenario) {
+            "pointer-lock-state" -> runPointerLockScenario(createdLoop)
+            else -> runCursorRepositionScenario(createdLoop)
+        }
         check(callbackFailures.isEmpty()) { "native callback failures: $callbackFailures" }
     } catch (error: Throwable) {
         record(error)
@@ -121,7 +133,7 @@ public fun main(args: Array<String>): Unit {
 
     val finalFailure = failure
     val ok = finalFailure == null
-    println("${if (ok) "PASS" else "FAIL"}  pointer-lock-state completed${finalFailure?.let { "  [$it]" } ?: ""}")
+    println("${if (ok) "PASS" else "FAIL"}  $scenario completed${finalFailure?.let { "  [$it]" } ?: ""}")
     if (ok) println("PASS  $summary")
     finalFailure?.printStackTrace()
     println(if (ok) "RESULT ok" else "RESULT 1 failure(s)")
@@ -135,6 +147,175 @@ private fun runPointerLockScenario(loop: EventLoop): String {
     check(application.lossCount(application.first.id) == 1) { "the first window must lose its surface once" }
     check(application.lossCount(application.second.id) == 1) { "the second window must lose its surface once" }
     return "rawEvents=${application.rawEvents.size}, visible HWND ${application.firstHwnd}/${application.secondHwnd}"
+}
+
+/**
+ * Certifies cursor repositioning while a pointer lock is active on real hardware: in-clip warps
+ * read back exactly and keep the confinement clip and lock ownership, an out-of-clip warp is
+ * refused before any native write, and raw motion stays owned afterwards.
+ */
+private fun runCursorRepositionScenario(loop: EventLoop): String {
+    val application = CursorRepositionApplication()
+    loop.runBlocking(application)
+    check(application.isFinished) { "the cursor-reposition scenario did not complete" }
+    return application.summary()
+}
+
+private class CursorRepositionApplication : Application {
+    private lateinit var host: ApplicationHost
+    private val steps = ArrayDeque<() -> Unit>()
+    private val rawEvents = mutableListOf<DeviceEvent.RawPointerMotion>()
+    private val rawLockStates = mutableListOf<Boolean>()
+    private lateinit var window: Window
+    private lateinit var lock: PointerLock
+    private lateinit var cursor: CursorControl
+    private var hwnd: Long = 0L
+    private var finished = false
+    private val proofLines = mutableListOf<String>()
+
+    override fun onStart(host: ApplicationHost) {
+        this.host = host
+        host.controlFlow = ControlFlow.Poll
+        check(Win32Toolkit().supports(Capability.CURSOR_POSITION)) {
+            "Win32 does not advertise cursor positioning"
+        }
+        window = createInteractiveWindow(host, "kadre-win32-pointer-lock-reposition", visible = true)
+        hwnd = window.hwnd()
+        lock = checkNotNull(window.pointerLock) { "the window has no pointer lock" }
+        cursor = checkNotNull(window.cursor) { "the window has no cursor control" }
+        checkNotNull(window.chrome).setPosition(LogicalPosition(80.0, 80.0)).requireSuccess()
+        steps.addLast(::activateWindow)
+    }
+
+    override fun onDeviceEvent(event: DeviceEvent) {
+        if (event !is DeviceEvent.RawPointerMotion) return
+        rawEvents += event
+        rawLockStates += lock.isLocked
+    }
+
+    override fun onAboutToWait(host: ApplicationHost) {
+        if (finished) {
+            host.exit()
+            return
+        }
+        val step = steps.removeFirstOrNull()
+            ?: throw IllegalStateException("the cursor-reposition scenario has no pending action")
+        step()
+    }
+
+    val isFinished: Boolean get() = finished
+
+    fun summary(): String = proofLines.joinToString(" | ")
+
+    private fun proof(label: String, detail: String) {
+        val line = "$label=$detail"
+        proofLines += line
+        println("PROOF  $line")
+    }
+
+    private fun activateWindow() {
+        activate(window, hwnd, ::lockAndReposition)
+    }
+
+    private fun lockAndReposition() {
+        lock.setLocked(true).requireSuccess()
+        check(lock.isLocked)
+        verifyConfinement(hwnd)
+        val clip = readClipRect()
+        proof("locked-confinement", "clip=$clip")
+
+        val client = clientScreenRect(hwnd)
+        val center = PhysicalPosition(client.x + client.width / 2, client.y + client.height / 2)
+        val first = cursor.setPosition(center)
+        check(first is RequestResult.Success) { "an in-clip reposition under lock failed: $first" }
+        check(readCursorPosition() == center) {
+            "the reposition readback differs: ${readCursorPosition()} != $center"
+        }
+        check(readClipRect() == clip) { "the confinement clip changed during repositioning" }
+        check(lock.isLocked) { "repositioning released the pointer lock" }
+        proof("reposition-center-under-lock", "position=$center clipUnchanged=true")
+
+        val corner = PhysicalPosition(client.x + 8, client.y + 8)
+        val second = cursor.setPosition(corner)
+        check(second is RequestResult.Success) { "a second in-clip reposition under lock failed: $second" }
+        check(readCursorPosition() == corner) {
+            "the second reposition readback differs: ${readCursorPosition()} != $corner"
+        }
+        check(readClipRect() == clip) { "the confinement clip changed during the second reposition" }
+        check(lock.isLocked) { "the second reposition released the pointer lock" }
+        proof("reposition-corner-under-lock", "position=$corner clipUnchanged=true")
+
+        val desktop = desktopRect()
+        val outside = PhysicalPosition(
+            desktop.x + desktop.width - 4,
+            desktop.y + desktop.height - 4,
+        )
+        check(!driverRectContains(clip, outside)) { "the out-of-clip probe target must be outside $clip" }
+        val before = readCursorPosition()
+        val refused = cursor.setPosition(outside)
+        check(
+            refused is RequestResult.Failure && refused.error is RequestError.Invalid,
+        ) { "an out-of-clip reposition under lock was not refused as Invalid: $refused" }
+        check(readCursorPosition() == before) { "a refused reposition moved the real cursor" }
+        check(readClipRect() == clip) { "a refused reposition changed the confinement clip" }
+        check(lock.isLocked) { "a refused reposition released the pointer lock" }
+        proof("refused-out-of-clip-under-lock", refused.toString())
+
+        rawEvents.clear()
+        rawLockStates.clear()
+        injectRelativeMotion(5, -4)
+        await("raw motion after repositioning", { rawEvents.isNotEmpty() }, ::unlockAndFinish)
+    }
+
+    private fun unlockAndFinish() {
+        check(rawLockStates.isNotEmpty() && rawLockStates.all { it }) {
+            "raw motion arrived without lock ownership after repositioning: $rawLockStates"
+        }
+        proof("raw-motion-owned-after-reposition", "events=${rawEvents.size}")
+        lock.setLocked(false).requireSuccess()
+        check(!lock.isLocked)
+        check(readClipRect() == desktopRect()) { "unlock did not restore the desktop clip" }
+        proof("unlock-restored-desktop-clip", "clip=${readClipRect()}")
+        window.close()
+        finished = true
+        host.exit()
+    }
+
+    private fun activate(window: Window, hwnd: Long, next: () -> Unit) {
+        checkNotNull(window.chrome).visible = true
+        val handle = MemorySegment.ofAddress(hwnd)
+        ShowWindow(handle, SW_MINIMIZE)
+        ShowWindow(handle, SW_RESTORE)
+        await(
+            "foreground HWND $hwnd",
+            { GetForegroundWindow().address() == hwnd },
+            next,
+        ) {
+            val foreground = GetForegroundWindow().address()
+            " (foreground=$foreground, targetValid=${IsWindow(handle)}, " +
+                "targetVisible=${IsWindowVisible(handle)})"
+        }
+    }
+
+    private fun await(
+        description: String,
+        condition: () -> Boolean,
+        next: () -> Unit,
+        diagnostics: () -> String = { "" },
+    ) {
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5L)
+        lateinit var poll: () -> Unit
+        poll = {
+            if (condition()) {
+                next()
+            } else if (System.nanoTime() >= deadline) {
+                throw IllegalStateException("timed out waiting for $description${diagnostics()}")
+            } else {
+                steps.addFirst(poll)
+            }
+        }
+        steps.addLast(poll)
+    }
 }
 
 private class PointerLockApplication : Application {
@@ -342,6 +523,15 @@ private fun RequestResult<Unit>.requireSuccess() {
 }
 
 private fun Window.hwnd(): Long = (surface.current as NativeSurface.Win32).hwnd.raw
+
+/** Half-open rectangle containment, mirroring the cursor control's clip preflight. */
+private fun driverRectContains(rect: Win32WindowRect, position: PhysicalPosition): Boolean {
+    if (rect.width <= 0 || rect.height <= 0) return false
+    val right = rect.x.toLong() + rect.width.toLong()
+    val bottom = rect.y.toLong() + rect.height.toLong()
+    return position.x.toLong() >= rect.x.toLong() && position.x.toLong() < right &&
+        position.y.toLong() >= rect.y.toLong() && position.y.toLong() < bottom
+}
 
 private data class InteractiveInitialState(
     val foreground: Long,
