@@ -187,7 +187,9 @@ tasks.register<JavaExec>("win32PointerLock") {
     onlyIf("Interactive pointer lock requires Windows and both explicit integration gates") {
         System.getProperty("os.name").startsWith("Windows") &&
             System.getenv("KADRE_WIN32_INTEGRATION") == "1" &&
-            System.getenv("KADRE_WIN32_POINTER_LOCK_INTERACTIVE") == "1"
+            System.getenv("KADRE_WIN32_POINTER_LOCK_INTERACTIVE") == "1" &&
+            (win32PointerLockScenario != "pointer-lock-cursor-reposition" ||
+                System.getenv("KADRE_WIN32_CURSOR_POSITION_NATIVE") == "1")
     }
 }
 

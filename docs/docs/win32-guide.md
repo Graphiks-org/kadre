@@ -255,7 +255,12 @@ confinement. The reversible native scenario moves the cursor by one pixel and
 restores its initial position in `finally`; it requires the separate
 `KADRE_WIN32_CURSOR_POSITION_NATIVE=1` opt-in. Pointer lock is claimed, but its
 interactive raw-input/confinement scenario requires the different
-`KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1` opt-in. Standard XInput mapping covers
+`KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1` opt-in. Repositioning the cursor while a
+pointer lock is active is certified by the separate `pointer-lock-cursor-reposition`
+scenario, which needs both interactive opt-ins plus `KADRE_WIN32_CURSOR_POSITION_NATIVE=1`
+because it moves the real cursor: in-clip warps read back exactly and keep the
+confinement clip and lock ownership, an out-of-clip warp is refused before any native
+write, and raw motion stays owned afterwards. Standard XInput mapping covers
 16 buttons and 6 axes; non-standard subtypes are ignored, rumble is unsupported,
 and physical gamepad connection/reconnection is not claimed as validated.
 
@@ -303,6 +308,23 @@ unset KADRE_WIN32_EXCLUSIVE_NATIVE
 
 Every step prints a `PROOF` line; the process exit code is non-zero when any check fails or
 when the display modes differ from the baseline after the run. Routine runs never execute it.
+
+The interactive pointer-lock scenarios take the foreground window and confine the
+real cursor, then restore the initial foreground, cursor position, cursor handle and
+clip. The reposition-under-lock scenario additionally moves the real cursor, so it
+needs the positioning opt-in too:
+
+```bash
+export KADRE_WIN32_INTEGRATION=1
+export KADRE_WIN32_POINTER_LOCK_INTERACTIVE=1
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+./gradlew :kadre-win32:win32PointerLock -Pwin32PointerLockScenario=pointer-lock-state
+
+export KADRE_WIN32_CURSOR_POSITION_NATIVE=1
+./gradlew :kadre-win32:win32PointerLock -Pwin32PointerLockScenario=pointer-lock-cursor-reposition
+unset KADRE_WIN32_POINTER_LOCK_INTERACTIVE
+unset KADRE_WIN32_CURSOR_POSITION_NATIVE
+```
 
 Run one public consumer scenario at a time:
 
